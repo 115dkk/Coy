@@ -23,6 +23,7 @@ const HELPER_CUT: &str = "the daemon restarted while this agent task was running
 /// What the owner of a background tool call the core's end cut reads.
 const CALL_CUT: &str = "the daemon restarted while this tool call was running";
 const SUMMARY: &str = "## Goal\nThe door by the sea.";
+const RECAP: &str = "door|fact\nThe user asked to remember the door, and the assistant noted that it is by the sea.";
 
 /// A command that notes in `file` that it ran, and then goes on for longer than any test.
 fn goes_on(file: &str) -> Value {
@@ -68,7 +69,9 @@ async fn an_answer_and_a_tool_cut_by_a_kill_say_so_once_and_the_waiting_messages
         last if last.contains("run it") => Reply::call("shell", goes_on("tool.txt")),
         _ => Reply::text("Noted"),
     });
-    let core = machine.start().await;
+    // A command goes to the background at a new message, and the model reads that at once: on a slow computer before the kill, and
+    // nothing waits any more. This one stays in front.
+    let core = machine.start_with(&[("COY_SHELL_AUTO_BACKGROUND_MS", "0")]).await;
     let (answer, tool) = (core.conversation(&machine).await, core.conversation(&machine).await);
     for (thread, prompt) in [(&answer, "tell me"), (&tool, "run it")] {
         core.open(thread).await;
@@ -164,6 +167,7 @@ async fn a_compaction_a_kill_cut_leaves_the_conversation_whole_and_one_asked_for
     let machine = Machine::new(settings, move |ask| match ask.last() {
         _ if ask.is_summary() && again.load(SeqCst) => Reply::text(SUMMARY),
         _ if ask.is_summary() => Reply::held("## Goal"),
+        _ if ask.is_recap() => Reply::text(RECAP),
         last if last.contains("tell me") => Reply::held("Half an answer"),
         last if last.contains("remember everything") => Reply::text(&at_length(7)),
         last if last.contains("remember") => Reply::text(&at_length(1)),
@@ -226,6 +230,7 @@ async fn a_compaction_a_kill_cut_leaves_the_conversation_whole_and_one_asked_for
 async fn a_compaction_whose_core_dies_right_after_its_commit_is_not_made_again() {
     let machine = Machine::new(json!({ "compaction": { "precompute": false } }), |ask| match ask.last() {
         _ if ask.is_summary() => Reply::text(SUMMARY),
+        _ if ask.is_recap() => Reply::text(RECAP),
         last if last.contains("remember") => Reply::text(&at_length(1)),
         _ => Reply::text("Noted"),
     });

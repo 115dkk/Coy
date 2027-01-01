@@ -240,6 +240,24 @@ impl HarnessMeta {
     }
 }
 
+/// The most an instruction file (a rule, a project's instructions, an agent's text) may hold.
+pub const FILE_MAX_BYTES: usize = 256 * 1024;
+
+/// `decodeInstructionFile`: the text, or why the bytes cannot serve.
+pub fn decode_file(bytes: &[u8]) -> Result<String, &'static str> {
+    if bytes.len() > FILE_MAX_BYTES {
+        return Err("too-large");
+    }
+    if holds_no_data(bytes) {
+        return Err("empty");
+    }
+    if bytes.contains(&0) {
+        return Err("not-text");
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "not-text")?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(text).to_owned())
+}
+
 /// Parses `harness.json` bytes, returning defaults on empty or unreadable input.
 pub fn parse_harness_meta(bytes: &[u8]) -> HarnessMeta {
     parse_harness_meta_strict(bytes).unwrap_or_default()
@@ -338,6 +356,38 @@ pub fn update_harness_meta_with<T, E>(
             Err(meta_error(error.error.to_string()))
         }
     }
+}
+
+/// The default order of the shipped shared rules (`rules/shared/<id>.md`): what decides an outcome, method, reference. A
+/// user's `order` is applied over it ([`apply_block_order`]).
+pub const SHARED_RULE_ORDER: [&str; 22] = [
+    "10-tool-workflow",
+    "30-destructive",
+    "20-implementation",
+    "25-editing",
+    "62-edit-authoring",
+    "64-patch-authoring",
+    "40-verification",
+    "45-delivery",
+    "05-tool-calls",
+    "15-exploration",
+    "56-explore-calls",
+    "58-explore-scope",
+    "35-execution",
+    "54-research",
+    "52-plan",
+    "50-skills",
+    "60-agents",
+    "66-worktrees",
+    "68-showing-visuals",
+    "70-recall",
+    "72-memory",
+    "90-bot-mode",
+];
+
+/// Sorts shared rules into [`SHARED_RULE_ORDER`]; ids it does not list, the user's own among them, follow as they stand.
+pub fn sort_shared_rules<T>(items: &mut [T], id_of: impl Fn(&T) -> &str) {
+    items.sort_by_key(|item| SHARED_RULE_ORDER.iter().position(|id| *id == id_of(item)).unwrap_or(SHARED_RULE_ORDER.len()));
 }
 
 /// Places items listed in `order` first in that order (ignoring unknown or duplicate ids),

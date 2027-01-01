@@ -122,6 +122,22 @@ impl ConfigVoiceEnabled {
 
 #[async_trait]
 impl VoiceEnabledStore for ConfigVoiceEnabled {
+    async fn write_model(&self, model: String, installed: bool) -> Result<(), String> {
+        let _turn = self.gate.acquire().await.map_err(|error| error.to_string())?;
+        self.config
+            .update(move |doc| {
+                let voice = object_at(doc, "voice");
+                object_at(voice, "transcription").insert("modelId".into(), Value::String(model));
+                if !installed {
+                    voice.insert("enabled".into(), Value::Bool(false));
+                }
+                Ok(())
+            })
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
     async fn write_enabled(&self, enabled: bool, proceed: &(dyn Fn() -> bool + Send + Sync)) -> Result<bool, String> {
         let _turn = self.gate.acquire().await.map_err(|error| error.to_string())?;
         if !proceed() {

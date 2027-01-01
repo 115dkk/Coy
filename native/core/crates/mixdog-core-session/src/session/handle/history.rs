@@ -236,14 +236,20 @@ impl SessionHandle {
         }
         // A fork that keeps a conversation reads it from the cache its source wrote; the notes the source's rows hold may be cut.
         if prompt.as_ref().is_none_or(|prompt| prompt.previous.is_some()) {
-            use super::super::thread_switches::{PREFIX_SENT_AT, retell_tool_list};
+            use super::super::thread_switches::PREFIX_SENT_AT;
             if let Some(sent) =
                 source.get("lastProviderSendAt").filter(|sent| sent.as_f64().is_some_and(|sent| sent > 0.0)).or_else(|| source.get(PREFIX_SENT_AT))
             {
                 header.insert(PREFIX_SENT_AT.into(), sent.clone());
             }
-            if let Some(change) = (prompt.is_some() || !left.is_empty()).then(|| retell_tool_list(&header)).flatten() {
-                mixdog_store::header_patch::apply(&mut header, &change);
+            if let Some(reroot) = super::super::worktree::heir_reroot(&source, &header) {
+                header.insert("workspaceReroot".into(), reroot);
+            }
+            if prompt.is_some() || !left.is_empty() {
+                let changes: Vec<_> = super::super::reminders::retell(&header).collect();
+                for change in changes {
+                    mixdog_store::header_patch::apply(&mut header, &change);
+                }
             }
         }
         // Forked ahead of the first prompt it is a new conversation, which that prompt names.

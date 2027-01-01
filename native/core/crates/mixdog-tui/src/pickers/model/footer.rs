@@ -103,6 +103,12 @@ fn parameter_footer_lines(selection: &mut RouteSelection, model: Option<&Value>)
     lines
 }
 
+/// The verification program that covers a Claude model for the account. It holds by itself, so the line names no key.
+fn program_footer_line(model: Option<&Value>) -> Option<FooterInput> {
+    let model = model.filter(|model| model["provider"] == "anthropic-oauth")?;
+    Some(line("\u{25c7}", theme_color(Key::Inactive), model["accessPrograms"][0].as_str()?.to_owned()))
+}
+
 /// `modelFooter(selection, model)`: the lines under the highlighted row (`None` when the list is empty).
 pub fn model_footer(selection: &mut RouteSelection, model: Option<&Value>) -> Vec<FooterInput> {
     let items = model.map_or_else(|| selection.provider_effort_items(), effort_items_for);
@@ -110,10 +116,12 @@ pub fn model_footer(selection: &mut RouteSelection, model: Option<&Value>) -> Ve
     let context_line = context_footer_line(selection, model);
     let fast_line = fast_footer_line(selection, model);
     let parameter_lines = parameter_footer_lines(selection, model);
+    let program_line = program_footer_line(model);
     let rest = |lines: &mut Vec<FooterInput>| {
         lines.extend(context_line.clone());
         lines.extend(fast_line.clone());
         lines.extend(parameter_lines.clone());
+        lines.extend(program_line.clone());
     };
     if values.is_empty() {
         let mut lines = Vec::new();

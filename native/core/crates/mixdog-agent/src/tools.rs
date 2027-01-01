@@ -1589,16 +1589,7 @@ async fn execute_gated(
                     drop(reuse_write);
                     drop(mutation_guard);
                     let running = Running { handle, cancel: tool_cancel, label, going_on, ask, order };
-                    return detached(
-                        env,
-                        &call.id,
-                        &execution_name,
-                        execution_cwd.as_path(),
-                        background,
-                        running,
-                        admission,
-                        (dispatch_started_at, execution_started_at),
-                    );
+                    return detached(env, &call.id, &execution_name, background, running, admission, (dispatch_started_at, execution_started_at));
                 }
                 Err(Some(waited)) => waited,
                 // Stopped by the turn, or refused the background (its turn is being undone): the call ends in the foreground.
@@ -1815,14 +1806,12 @@ fn detached(
     env: &CallEnv,
     call_id: &str,
     tool: &str,
-    cwd: &std::path::Path,
     background: &ToolBackground,
     running: Running,
-    admission: Admission,
+    mut admission: Admission,
     (dispatch_started_at, execution_started_at): (i64, i64),
 ) -> Executed {
     let Running { handle, cancel, label, going_on, ask, order } = running;
-    let mut admission = admission;
     admission.gather(env, background, order);
     let task_id = admission.task_id.clone();
     going_on.handed_on(&task_id);
@@ -1837,7 +1826,6 @@ fn detached(
             cancel.cancel();
             stop.abort();
         })),
-        cwd: Some(cwd.to_string_lossy().into_owned()),
         ..NewJob::default()
     };
     let (name, artifacts) = (tool.to_owned(), env.artifacts.clone());

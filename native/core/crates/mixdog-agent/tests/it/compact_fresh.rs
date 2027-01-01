@@ -123,7 +123,7 @@ async fn execution_dump_holds_sensitive_values_redacted() {
     .map(node_message)
     .collect();
     let out =
-        build_execution_tail(&ctx, &messages, &TailOptions { context_window: 40_000, preserve_conversation: false, ..Default::default() }).await.expect("tail");
+        build_execution_tail(&ctx, &messages, &TailOptions { context_window: 40_000, preserve_conversation: true, ..Default::default() }).await.expect("tail");
     let files = written.0.lock().unwrap().clone();
     assert!(files.len() >= 2, "the dump and the large result's blob: {}", files.len());
     for file in &files {
@@ -149,9 +149,8 @@ async fn a_wide_latest_group_compacts_to_one_reference_into_the_archive() {
     ];
     rows.extend((0..40).map(|i| serde_json::json!({ "role": "tool", "toolCallId": format!("c{i}"), "content": format!("result-{i} {}", "x".repeat(400)) })));
     let messages: Vec<_> = rows.iter().map(node_message).collect();
-    let options = TailOptions { context_window: 40_000, preserve_conversation: false, ..Default::default() };
+    let options = TailOptions { context_window: 40_000, preserve_conversation: true, ..Default::default() };
     let out = build_execution_tail(&ctx, &messages, &options).await.expect("a wide latest group must still compact");
-    assert_eq!(out.retained_groups, 1);
     assert!(out.messages.iter().all(|m| m.tool_calls().is_empty()), "the stand-in holds no call of its own");
     let reference = out.messages.iter().map(|m| m.text()).find(|t| t.contains("archived without interpretation")).expect("the reference");
     let path = reference.split(" at ").nth(1).unwrap().split(" (sha256").next().unwrap();
@@ -245,6 +244,44 @@ async fn a_goal_prefix_on_the_latest_request_rebinds_the_thinking_after_it() {
     assert_pairs(&body);
 }
 
+/// The prompt is composed anew after a compaction: a settings notice kept on the latest request could tell a value the
+/// settings moved on from.
+#[tokio::test]
+async fn the_latest_request_is_kept_without_its_settings_notice() {
+    let notice = "<system-reminder>\nSettings changed during this conversation; each section replaces the matching part of your system prompt.\n\n# Custom Rules\n+ Rule B.\n\n</system-reminder>";
+    let other = "<system-reminder>\nagent list\n</system-reminder>";
+    let suffix = format!("\n\n{notice}\n\n{other}");
+    let rows = [serde_json::json!({ "role": "user", "content": format!("go{suffix}"), "meta": { "runtimeUserContext": { "prefix": "", "suffix": suffix } } })];
+    for prefix in ["", "<system-reminder>\n<goal_state>ship it</goal_state>\n</system-reminder>"] {
+        let options = FreshOptions { context_window: 500_000, latest_user_prefix: prefix.into(), prompt_rebuilt: true, ..Default::default() };
+        let kept: String = compact_active_turn_with(&rows, options).await.iter().map(|m| m.text()).collect();
+        assert!(kept.contains("go") && kept.contains("agent list"), "{kept}");
+        assert!(!kept.contains("Rule B."), "{kept}");
+    }
+}
+
+/// A notice leaves the turn's message only where the rebuilt prompt states it, the settings' own; any other stays, also behind a
+/// prompt steered in.
+#[tokio::test]
+async fn the_turns_message_is_kept_with_the_notices_no_prompt_states() {
+    for told in ["Settings changed during this conversation; x", "# Workflow Changed", "# Orchestration Mode Changed", "# Working Folder Changed"] {
+        let suffix = format!(
+            "\n\n<system-reminder>\n{told}\nOld text with a </system-reminder> quoted.\n</system-reminder>\n\n<system-reminder>\nagent list\n</system-reminder>"
+        );
+        let rows = [
+            serde_json::json!({ "role": "user", "content": format!("go{suffix}"), "meta": { "runtimeUserContext": { "prefix": "", "suffix": suffix } } }),
+            serde_json::json!({ "role": "user", "content": "and this", "meta": { "source": "steering" } }),
+        ];
+        for (steered, prompt_rebuilt) in [(false, false), (false, true), (true, false), (true, true)] {
+            let options = FreshOptions { context_window: 500_000, prompt_rebuilt, ..Default::default() };
+            let kept: String = compact_active_turn_with(&rows[..=usize::from(steered)], options).await.iter().map(|m| m.text()).collect();
+            assert!(kept.contains("go") && kept.contains("and this") == steered && kept.contains("agent list"), "{kept}");
+            let stays = !(prompt_rebuilt && told.starts_with("Settings"));
+            assert_eq!((kept.contains("Old text"), kept.contains("quoted")), (stays, stays), "steered={steered} rebuilt={prompt_rebuilt}: {kept}");
+        }
+    }
+}
+
 /// Regression (#371): Compact drops a closed turn's replay (here a native web search result) without
 /// touching its text; the replay reached the wire, so the signed step after it is bound to a changed
 /// prefix and the round is ended.
@@ -286,7 +323,7 @@ async fn an_omitted_signed_step_ends_the_open_round() {
     assert_pairs(&body);
 }
 
-/// Regression (#343): in a 1,600-token window the recovery reminder and a reference to the latest
+/// Regression (#343): in a 1,200-token window the recovery reminder and a reference to the latest
 /// group do not both fit the tool-history budget; the reminder names the group's archived lines
 /// itself, and they lead back to the original calls and results.
 #[tokio::test]
@@ -300,15 +337,14 @@ async fn a_wide_latest_group_compacts_in_a_window_too_small_for_two_notices() {
     let mut rows = vec![serde_json::json!({ "role": "user", "content": "go" }), serde_json::json!({ "role": "assistant", "content": "", "toolCalls": calls })];
     rows.extend((0..40).map(|i| serde_json::json!({ "role": "tool", "toolCallId": format!("c{i}"), "content": format!("result-{i}") })));
     let messages: Vec<_> = rows.iter().map(node_message).collect();
-    let out = build_execution_tail(&ctx, &messages, &TailOptions { context_window: 1_600, preserve_conversation: false, ..Default::default() })
+    let out = build_execution_tail(&ctx, &messages, &TailOptions { context_window: 1_200, preserve_conversation: true, ..Default::default() })
         .await
         .expect("a wide latest group must compact in any window");
     assert!(out.tool_tokens <= out.tool_budget, "{} tokens", out.tool_tokens);
-    assert_eq!(out.retained_groups, 1);
     assert!(out.messages.iter().all(|m| m.tool_calls().is_empty() && m.role() != mixdog_core_api::domain::provider::Role::Tool));
     let reminder = out.messages.iter().map(|m| m.text()).find(|t| t.contains("The latest execution group")).expect("the named range");
     assert!(!out.messages.iter().any(|m| m.text().contains("archived without interpretation")), "one notice only");
-    let path = reminder.split("available at ").nth(1).unwrap().split(" (sha256").next().unwrap();
+    let path = reminder.split("missing details from ").nth(1).unwrap().split(" (JSONL").next().unwrap();
     let range = reminder.split("is on lines ").nth(1).unwrap().split('.').next().unwrap();
     let (first, last) = range.split_once('-').unwrap();
     let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
@@ -405,9 +441,8 @@ async fn another_providers_replay_is_left_as_recorded() {
     .iter()
     .map(node_message)
     .collect();
-    let out = build_execution_tail(&ctx, &messages, &TailOptions { context_window: 200_000, preserve_conversation: false, ..Default::default() })
-        .await
-        .expect("tail");
+    let out =
+        build_execution_tail(&ctx, &messages, &TailOptions { context_window: 200_000, preserve_conversation: true, ..Default::default() }).await.expect("tail");
     assert_eq!(out.messages.len(), 3, "no ack was added");
     assert_eq!(out.messages[1].message.provider_replay().len(), 1, "the recorded function-call parts stay");
 }
@@ -428,11 +463,14 @@ async fn rebind_ack_on_widened_budget_is_counted_before_fitting() {
         tail: TailContext { meter: &meter, rows: &Rows, archive: &archive, redactor: &compact_support::NoRedaction, preview: true },
         attachments: &NoAttachments,
     };
-    let handoff = "summary ".repeat(2_000);
     let options = FreshOptions {
         max_budget_tokens: 100_000,
         context_window: 40_000,
-        handoff_text: handoff.clone(),
+        beside: Some(mixdog_agent::compact::fresh::Beside {
+            kept: mixdog_agent::compact::kept::Kept { note: "summary ".repeat(2_000), ..Default::default() },
+            results: 10,
+            ..Default::default()
+        }),
         active_turn: true,
         force: true,
         ..Default::default()
@@ -475,7 +513,11 @@ async fn reconciled_dedup_stub_growth_is_counted_before_fitting() {
     let options = FreshOptions {
         max_budget_tokens: 100_000,
         context_window: 8_000,
-        handoff_text: "summary ".repeat(2_000),
+        beside: Some(mixdog_agent::compact::fresh::Beside {
+            kept: mixdog_agent::compact::kept::Kept { note: "summary ".repeat(2_000), ..Default::default() },
+            results: 1,
+            ..Default::default()
+        }),
         active_turn: true,
         force: true,
         ..Default::default()
@@ -527,7 +569,7 @@ async fn a_skill_the_newest_step_loaded_stays_whole_within_the_budget() {
 
 /// Regression: when the tool-history budget is tight, older groups that do not fit verbatim are omitted
 /// instead of turned into hollow stubs, and the latest group archives only the oversized outlier(s) so
-/// its other recent reads stay verbatim; an older read is cut, never a stub; archived stubs never invite re-reading.
+/// its other recent reads stay verbatim; archived stubs never invite re-reading.
 #[tokio::test]
 async fn execution_tail_keeps_recent_reads_verbatim_skips_older_stubs_and_never_invites_reread() {
     use mixdog_agent::compact::execution_tail::{TailOptions, build_execution_tail};
@@ -565,14 +607,13 @@ async fn execution_tail_keeps_recent_reads_verbatim_skips_older_stubs_and_never_
 
     // Context window 40_000 -> tool-history budget ~4,000 tokens: fits recovery + archived big1 + verbatim rec1,
     // but neither huge_read whole nor old_read whole.
-    let out = build_execution_tail(&ctx, &messages, &TailOptions { context_window: 40_000, preserve_conversation: false, ..Default::default() })
+    let out = build_execution_tail(&ctx, &messages, &TailOptions { context_window: 40_000, preserve_conversation: true, ..Default::default() })
         .await
         .expect("tail builds");
-    assert_eq!((out.retained_groups, out.omitted_groups), (2, 0));
+    assert_eq!(out.omitted_groups, 1);
 
     let tool_rows: Vec<(&str, String)> = out.messages.iter().filter_map(|m| m.tool_call_id().map(|id| (id, m.text()))).collect();
-    let (_, old_text) = tool_rows.iter().find(|(id, _)| *id == "old1").expect("old1 retained");
-    assert!(old_text.starts_with("[File content left out") && old_text.contains("line 3 of archive "), "a line names where it is: {old_text}");
+    assert!(tool_rows.iter().all(|(id, _)| *id != "old1"), "an older group that does not fit leaves whole");
     let (_, big_text) = tool_rows.iter().find(|(id, _)| *id == "big1").expect("big1 retained as stub");
     assert!(big_text.contains("archived without interpretation"), "the outlier is the one result archived: {big_text}");
     let (_, rec_text) = tool_rows.iter().find(|(id, _)| *id == "rec1").expect("rec1 retained verbatim");

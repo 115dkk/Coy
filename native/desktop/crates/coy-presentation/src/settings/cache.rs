@@ -1,5 +1,5 @@
 use super::words;
-use mixdog_app_protocol::v2::cache::{CacheBefore, CacheWhenGone, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
+use mixdog_app_protocol::v2::cache::{CacheBefore, CacheRule, CacheWhenGone, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
 /// The shares of the lifetime that the core takes, in percent.
 pub const SHARES: (u8, u8) = (2, 20);
 /// The least share at which the core begins a rewrite (`cache_keep::choose`), and the least time before the end at which it does
@@ -29,7 +29,7 @@ impl<T: Copy + PartialEq> Choices<T> {
 pub const BEFORE: Choices<CacheBefore> = Choices {
     id: "cache-before",
     all: &[
-        (CacheBefore::Refresh, words::REFRESH_THE_CACHE, ""),
+        (CacheBefore::Refresh, words::REFRESH_THE_CACHE, words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT),
         (CacheBefore::Compact, words::COMPACT_THE_CONVERSATION, ""),
         (CacheBefore::HeadEdits, words::THE_MODEL_TIDIES_ITS_CONTEXT, ""),
     ],
@@ -59,9 +59,9 @@ pub const WHEN_STOPPED_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_EVERYTHING_STA
 pub const WHEN_GONE_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_EVERYTHING_STAYS;
 
 /// Whether it is asked what is done once nothing refreshes the cache any more. Whoever compacts or tidies before the end has that done
-/// then too.
+/// then too, and where nothing is done before the end, there is nothing to ask.
 pub fn asks_when_stopped(settings: &PromptCacheSettings) -> bool {
-    settings.before == CacheBefore::Refresh || !settings.before_applies
+    settings.rule != CacheRule::Off && (settings.before == CacheBefore::Refresh || !settings.before_applies)
 }
 
 /// How long before the end the core does something, for a cache that lasts `ttl`.
@@ -86,6 +86,10 @@ mod tests {
         };
         assert_eq!(["refresh", "compact", "headEdits"].map(|before| asks(before, true)), [true, false, false]);
         assert!(asks("compact", false), "without Auto-compact it is refreshed all the same");
+        let off = json!({
+            "keep":false,"rule":"off","share":10,"before":"refresh","whenStopped":"headEdits","whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
+        });
+        assert!(!asks_when_stopped(&serde_json::from_value(off).unwrap()), "switched off, nothing is done before the end");
     }
 
     #[test]

@@ -95,6 +95,7 @@ pub(crate) struct WriterLimits {
     ordered_queue: usize,
     max_snapshot: usize,
     pub(crate) max_inbound: usize,
+    pub(crate) max_voice: usize,
     pub(crate) max_media: u64,
 }
 
@@ -106,6 +107,7 @@ impl WriterLimits {
             ordered_queue: limits.ordered_queue_bytes as usize,
             max_snapshot: limits.max_snapshot_bytes as usize,
             max_inbound: limits.max_inbound_frame_bytes as usize,
+            max_voice: limits.request_limit("voice/transcribeAudio") as usize,
             max_media: limits.max_media_frame_bytes,
         }
     }

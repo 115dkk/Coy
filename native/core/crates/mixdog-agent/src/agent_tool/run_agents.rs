@@ -234,10 +234,6 @@ impl TurnSessions for RunTurns {
         self.inner.assistant_texts(session_id, start).await
     }
 
-    fn not_done_report(&self, session_id: &str) -> String {
-        self.inner.not_done_report(session_id)
-    }
-
     fn unload_runtime(&self, session_id: &str, reason: &str) {
         self.inner.unload_runtime(session_id, reason);
     }

@@ -13,15 +13,41 @@ pub const NEW_SESSIONS: &str = words::A_CHANGE_BETWEEN_POWERSHELL_AND_BASH;
 /// What the core calls its own bash.
 pub const COY_BASH: &str = "coy-bash";
 
-/// The name of the program at `path`.
+/// The file name of the program at `path`, without its ending.
+fn stem(path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path).to_lowercase();
+    file.strip_suffix(".exe").map(str::to_owned).unwrap_or(file)
+}
+
+/// The name of the program at `path`, with the version that tells the two PowerShells apart. The newer one is installed into a folder
+/// named after its version, and `powershell.exe` is 5.1 on every Windows that Coy runs on, although its folder is called `v1.0`.
 pub fn name_of(path: &str) -> String {
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let stem = file.to_lowercase();
-    match stem.strip_suffix(".exe").unwrap_or(&stem) {
-        "pwsh" => "PowerShell".into(),
-        "powershell" => "Windows PowerShell".into(),
+    match stem(path).as_str() {
+        "pwsh" => {
+            let folder = path.rsplit(['\\', '/']).nth(1).unwrap_or_default().to_lowercase();
+            let (version, preview) = folder.strip_suffix("-preview").map_or((folder.as_str(), ""), |version| (version, " Preview"));
+            let version = if !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()) { version } else { "7" };
+            format!("PowerShell {version}{preview}")
+        }
+        "powershell" => "Windows PowerShell 5.1".into(),
         other => other.into(),
     }
+}
+
+/// What there is to know about the program at `path`, or Coy's own bash, before one is chosen.
+pub fn about(path: &str) -> Option<&'static str> {
+    match stem(path).as_str() {
+        COY_BASH => Some(ITS_TOOLS),
+        "pwsh" => Some(words::INSTALLED_SEPARATELY_THE_CURRENT_VERSION),
+        "powershell" => Some(words::INCLUDED_IN_WINDOWS_AN_OLDER_VERSION),
+        _ => None,
+    }
+}
+
+/// Where the program at `path` lies, if another of `installed` has the same name.
+pub fn place<'a>(path: &'a str, installed: &[&str]) -> Option<&'a str> {
+    let name = name_of(path);
+    installed.iter().any(|other| !other.eq_ignore_ascii_case(path) && name_of(other) == name).then_some(path)
 }
 
 /// The shells that the computer has, for somebody who is not at it: a path is chosen and never typed. None where there is nothing to choose.
@@ -34,24 +60,27 @@ pub(super) fn choice(answer: &Value) -> Option<Setting> {
     }
     let installed = installed.unwrap_or_default();
     let (held, effective) = (text("command"), text("effective"));
-    let at = |id: &str, title: Say, path: &str| {
-        let mut entry = option(id, title);
-        entry.under = (!path.is_empty()).then(|| own(path));
+    let at = |path: &str, under: Option<&str>| {
+        let mut entry = option(path, own(name_of(path))).help(about(path).unwrap_or_default());
+        entry.under = under.map(own).or(entry.under);
         entry
     };
     let by_itself = if held.is_empty() && !effective.is_empty() { effective } else { installed.first().copied().unwrap_or_default() };
-    let mut options = vec![at("", say(AUTOMATIC), by_itself)];
+    let mut automatic = option("", say(AUTOMATIC));
+    automatic.under = (!by_itself.is_empty()).then(|| own(name_of(by_itself)));
+    let mut options = vec![automatic];
     if answer["coyBashAvailable"] == true || held == COY_BASH {
         options.push(option(COY_BASH, COYS_BASH).help(ITS_TOOLS));
     }
     // Where there is one alone, the choice of it is the automatic one.
     if installed.len() > 1 {
-        options.extend(installed.iter().map(|path| at(path, own(name_of(path)), path)));
+        options.extend(installed.iter().map(|path| at(path, place(path, &installed))));
     }
     let chosen = match options.iter().find(|one| one.id.eq_ignore_ascii_case(held)) {
         Some(one) => one.id.clone(),
         None => {
-            options.push(at(held, own(name_of(held)), held));
+            // Somebody has typed it at the computer: where it lies is what tells it from the others.
+            options.push(at(held, Some(held)));
             held.to_owned()
         }
     };
@@ -79,16 +108,32 @@ mod tests {
     }
 
     #[test]
-    fn the_shells_of_the_computer_are_listed_with_their_paths() {
+    fn the_shells_of_the_computer_are_listed_by_their_versions() {
         let answer = |command: &str| json!({ "command": command, "effective": command, "coyBashAvailable": true, "installed": [NEWER, BUNDLED] });
-        let all =
-            vec![row("", AUTOMATIC, NEWER), row(COY_BASH, COYS_BASH, ITS_TOOLS), row(NEWER, "PowerShell", NEWER), row(BUNDLED, "Windows PowerShell", BUNDLED)];
+        let all = vec![
+            row("", AUTOMATIC, "PowerShell 7"),
+            row(COY_BASH, COYS_BASH, ITS_TOOLS),
+            row(NEWER, "PowerShell 7", words::INSTALLED_SEPARATELY_THE_CURRENT_VERSION),
+            row(BUNDLED, "Windows PowerShell 5.1", words::INCLUDED_IN_WINDOWS_AN_OLDER_VERSION),
+        ];
         assert_eq!(shown(answer("")), Some((Some(String::new()), all.clone())));
         assert_eq!(shown(answer(COY_BASH)), Some((Some(COY_BASH.into()), all.clone())));
         assert_eq!(shown(answer(&BUNDLED.to_uppercase())), Some((Some(BUNDLED.into()), all.clone())), "as Windows reads a path");
         let other = "D:\\tools\\pwsh.exe";
-        let with_it = all.into_iter().chain([row(other, "PowerShell", other)]).collect();
+        let with_it = all.into_iter().chain([row(other, "PowerShell 7", other)]).collect();
         assert_eq!(shown(answer(other)), Some((Some(other.into()), with_it)), "one that somebody has typed at the computer");
+    }
+
+    #[test]
+    fn each_powershell_has_its_version_and_says_what_it_does() {
+        let folder = "C:\\Program Files\\PowerShell\\";
+        let named = |path: &str| name_of(&format!("{folder}{path}"));
+        assert_eq!([named("7\\pwsh.exe"), named("7-preview\\pwsh.exe"), named("8\\pwsh.exe")], ["PowerShell 7", "PowerShell 7 Preview", "PowerShell 8"]);
+        assert_eq!(name_of("C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe"), "PowerShell 7", "the one of the Store");
+        assert_eq!(name_of(BUNDLED), "Windows PowerShell 5.1", "its folder says v1.0");
+        assert!(about(NEWER).is_some() && about(BUNDLED).is_some() && about(NEWER) != about(BUNDLED));
+        let twice = [NEWER, "D:\\PowerShell\\7\\pwsh.exe", BUNDLED];
+        assert_eq!(twice.map(|path| place(path, &twice).is_some()), [true, true, false], "a path stands where the name does not tell");
     }
 
     #[test]
@@ -109,7 +154,7 @@ mod tests {
     fn an_older_computer_offers_what_it_tells_of() {
         let bash = row(COY_BASH, COYS_BASH, ITS_TOOLS);
         assert_eq!(shown(json!({ "command": "", "effective": "", "coyBashAvailable": true })).unwrap().1, [row("", AUTOMATIC, ""), bash]);
-        assert_eq!(shown(json!({ "command": "pwsh" })), Some((Some("pwsh".into()), vec![row("", AUTOMATIC, ""), row("pwsh", "PowerShell", "pwsh")])));
+        assert_eq!(shown(json!({ "command": "pwsh" })), Some((Some("pwsh".into()), vec![row("", AUTOMATIC, ""), row("pwsh", "PowerShell 7", "pwsh")])));
         assert_eq!(shown(json!({ "command": "" })), None);
     }
 }

@@ -181,6 +181,9 @@ fn main() -> ExitCode {
         Command::Serve { desktop_confirmation_pipe, owner_stdin } => {
             #[cfg(all(feature = "alloc-profile", windows))]
             alloc_profile::enable_from_env();
+            // What a command leaves running goes on after this core, and holds nothing of what the app gave it.
+            #[cfg(target_os = "linux")]
+            mixdog_spawn::left::keep_inherited_descriptors();
             if let Err(code) = tie_children() {
                 return code;
             }
@@ -196,10 +199,14 @@ fn main() -> ExitCode {
             // Prints its own result lines; the status is 0 or 3.
             ExitCode::from(mixdog_app_server_daemon::server_ensure::main(&argument) as u8)
         }
-        Command::Exec(args) => match tie_children() {
-            Ok(()) => exec_command(args),
-            Err(code) => code,
-        },
+        Command::Exec(args) => {
+            #[cfg(target_os = "linux")]
+            mixdog_spawn::left::keep_inherited_descriptors();
+            match tie_children() {
+                Ok(()) => exec_command(args),
+                Err(code) => code,
+            }
+        }
         Command::Helper(helper) => mixdog_cli::helpers::run(helper),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Command::Warden => mixdog_spawn::warden::serve(),
@@ -453,7 +460,7 @@ async fn ctl_request(action: CtlAction) -> Result<mixdog_app_server_client::ctl:
 
     // A process table that cannot answer proves nothing: the call goes to the listener.
     let client = CtlClient::local(|core| {
-        mixdog_app_server_daemon::discovery::running_core(core.pid, &core.core.process_start_time, core.core.control.port).map_or(true, |found| found.is_some())
+        !matches!(mixdog_app_server_daemon::discovery::running_core(core.pid, &core.core.process_start_time, core.core.control.port), Ok(None))
     })
     .await?;
     match action {

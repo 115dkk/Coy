@@ -10827,6 +10827,15 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "maxVoiceFrameBytes": {
+          "description": "Local voice/transcribeAudio only. Two minutes of PCM as base64 without persisting a blob.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "orderedQueueBytes": {
           "description": "The ordered class's event room (events never dropped, P §6.5), apart from `queueBytes`: one event of any size enters an empty room; behind it, events queue while the queued bytes stay within this bound, and the connection closes 4000 when the peer has not drained them.",
           "format": "uint64",
@@ -32921,6 +32930,25 @@
       ],
       "type": "object"
     },
+    "VoiceCancelVoiceInstallationParams": {
+      "additionalProperties": false,
+      "description": "Params of `voice/cancelVoiceInstallation`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
     "VoiceGetVoiceStatusParams": {
       "description": "Params of `voice/getVoiceStatus`.",
       "properties": {
@@ -32947,6 +32975,52 @@
         }
       },
       "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
+    "VoiceRemoveVoiceParams": {
+      "additionalProperties": false,
+      "description": "Params of `voice/removeVoice`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "target"
+      ],
+      "type": "object"
+    },
+    "VoiceSetVoiceModelParams": {
+      "additionalProperties": false,
+      "description": "Params of `voice/setVoiceModel`.",
+      "properties": {
+        "modelId": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "modelId",
         "opId"
       ],
       "type": "object"
@@ -37936,6 +38010,12 @@
       },
       "result": true
     },
+    "voice/cancelVoiceInstallation": {
+      "params": {
+        "$ref": "#/definitions/VoiceCancelVoiceInstallationParams"
+      },
+      "result": true
+    },
     "voice/getVoiceStatus": {
       "params": {
         "$ref": "#/definitions/VoiceGetVoiceStatusParams"
@@ -37945,6 +38025,18 @@
     "voice/prepareTranscription": {
       "params": {
         "$ref": "#/definitions/VoicePrepareTranscriptionParams"
+      },
+      "result": true
+    },
+    "voice/removeVoice": {
+      "params": {
+        "$ref": "#/definitions/VoiceRemoveVoiceParams"
+      },
+      "result": true
+    },
+    "voice/setVoiceModel": {
+      "params": {
+        "$ref": "#/definitions/VoiceSetVoiceModelParams"
       },
       "result": true
     },

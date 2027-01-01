@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use crate::import_talks::FROM_OTHER_APPS;
 use crate::settings::Category;
 
 /// What a command does; each but [`Command::Clear`] has its button as well.
@@ -24,6 +25,8 @@ pub enum Command {
     Context,
     /// The archived sessions.
     Archived,
+    /// The dialog that brings conversations over from other apps.
+    ImportTalks,
     /// What the session is to work towards until it is reached.
     Goal,
     /// The chat beside the conversation.
@@ -35,6 +38,8 @@ pub enum Command {
     Page(Category),
     /// The list of the hooks, which stands on the page of the skills and plugins.
     Hooks,
+    /// The part of the settings about speaking into the message field. Agents lead there.
+    Dictation,
 }
 
 pub struct Entry {
@@ -49,7 +54,7 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 28] = [
+pub const ALL: [Entry; 29] = [
     Entry { command: Command::NewTask, name: "new", aliases: &[], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
@@ -63,6 +68,7 @@ pub const ALL: [Entry; 28] = [
     Entry { command: Command::Clear, name: "clear", aliases: &[], about: "Clear the context" },
     Entry { command: Command::Context, name: "context", aliases: &[], about: "Context usage" },
     Entry { command: Command::Archived, name: "archived", aliases: &["archive"], about: "Archived sessions" },
+    Entry { command: Command::ImportTalks, name: "import", aliases: &[], about: FROM_OTHER_APPS },
     Entry { command: Command::Settings, name: "settings", aliases: &["setting", "config"], about: "Open settings" },
     page(Category::Usage, "usage", &[], "Show token usage and subscription quota"),
     page(Category::Providers, "providers", &[], "Manage auth, API keys, OAuth, and local endpoints"),

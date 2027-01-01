@@ -1,6 +1,6 @@
 //! The composer's model and effort pickers (ComposerFooter.tsx, model-controls.tsx): the connected providers as `model/list`
 //! gives them, the models of the one that is chosen, a filter over all of them, and the efforts of the model in use. Beside
-//! them is the switch for Daybreak where the model has it. A pick is the open session's, or the one new task's; the box under
+//! them is the switch for Daybreak where the model has it, and the program that Anthropic has the account in. A pick is the open session's, or the one new task's; the box under
 //! the list makes it what new tasks start on.
 
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp};
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -449,6 +450,11 @@ impl ModelPicker {
         self.in_use().is_some_and(|model| !model.daybreak.is_empty())
     }
 
+    /// The verification program that covers the model in use, by Anthropic's name.
+    pub fn program(&self) -> Option<&str> {
+        self.in_use()?.program.as_deref()
+    }
+
     /// The value of [`DAYBREAK`] in use, `None` while it is off.
     fn daybreak_in_use(&self) -> Option<String> {
         let chosen = self.parameters()?.remove(DAYBREAK)?;
@@ -559,7 +565,8 @@ impl ModelPicker {
                 let chosen = self.route.as_ref().is_some_and(|route| matches_route(model, route));
                 let marked = self.marked == Some(at) && !self.among_providers(cx) && !self.on_none;
                 let more = match model.answers {
-                    Answers::Words => (!model.daybreak.is_empty()).then(|| SharedString::new_static("Daybreak")),
+                    Answers::Words if model.daybreak.is_empty() => model.program.clone().map(SharedString::from),
+                    Answers::Words => Some(SharedString::new_static("Daybreak")),
                     Answers::Probability | Answers::Either => Some(t(cx, "Probability")),
                 };
                 let more = more.map(|words| div().flex_none().text_size(app.font_micro).text_color(app.text_muted).child(words));
@@ -673,7 +680,8 @@ impl ModelPicker {
         let words = h_flex()
             .min_w_0()
             .gap(px(6.))
-            .when_some(provider.filter(|_| model.is_some() && !self.narrow), |line, provider| {
+            // The name of a program beside it says whose model this is, and the row has no room for both.
+            .when_some(provider.filter(|_| model.is_some() && !self.narrow && !(self.in_composer && self.program().is_some())), |line, provider| {
                 line.child(div().flex_none().text_color(app.text_muted).child(provider))
             })
             .child(div().min_w_0().truncate().text_color(app.text).font_weight(fonts::TITLE).child(match model {
@@ -760,13 +768,31 @@ impl ModelPicker {
             }
         }
     }
+
+    /// The program that covers the model in use, in the composer. Nothing is to be pressed: it holds for each request by itself.
+    fn program_mark(&self, app: &AppTheme, cx: &App) -> Option<impl IntoElement> {
+        let program = self.program().filter(|_| self.in_composer)?;
+        let about = "Your account has {{name}} for this model. Claude’s safeguards block that kind of work less often.";
+        let about = t_with(cx, about, &[("name", Arg::Str(program))]);
+        let mark = h_flex()
+            .id("program")
+            .flex_none()
+            .h(px(28.))
+            .px(px(8.))
+            .gap(px(6.))
+            .text_size(app.font_ui)
+            .text_color(app.text_muted)
+            .child(Icon::new(AssetIcon::ShieldCheck).size(px(14.)).flex_none())
+            .when(!self.narrow, |mark| mark.child(SharedString::from(program.to_owned())));
+        Some(mark.tooltip(move |window, cx| Tooltip::new(about.clone()).max_w(px(320.)).build(window, cx)))
+    }
 }
 
 impl Render for ModelPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let model = self.model_button(&app, cx).into_any_element();
-        h_flex().min_w_0().child(model).children(self.effort_button(&app, cx)).children(self.daybreak_button(&app, cx))
+        h_flex().min_w_0().child(model).children(self.effort_button(&app, cx)).children(self.daybreak_button(&app, cx)).children(self.program_mark(&app, cx))
     }
 }
 

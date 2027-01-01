@@ -13,11 +13,10 @@ input/output dependency or unavoidable shared-file coupling requires it.
 
 Launch all ready independent scopes together in one parallel burst; never
 serialize independent scopes or pause at a few agents when more disjoint scopes
-are ready. Send every new independent need to a fresh agent immediately.
+are ready.
 This mode governs splitting; agent descriptions govern roles and timing.
 
-Serialize only true input/output dependencies, same-file writes (unless
-isolated in worktrees, which Lead integrates), heavy builds and tests (one at a
+Serialize only true input/output dependencies, heavy builds and tests (one at a
 time across agents), and timing or performance checks (machine to itself). If
 no available agent fits a role, Lead does the work itself without changing
 settings.

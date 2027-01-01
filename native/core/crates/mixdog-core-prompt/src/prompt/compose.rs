@@ -2,6 +2,9 @@
 //!
 //! BP1 `baseRules`, BP2 `stableSystemContext`, BP3 `sessionMarkerCore`, and the volatile
 //! `sessionEnvironment`. An absent slice is the empty string.
+//!
+//! [`compose_system_prompt`] is the default order of the whole prompt; that of the shared rules inside `agent_rules` is
+//! `mixdog_core_config::config::harness::SHARED_RULE_ORDER`.
 
 use mixdog_agent::compact::pressure::PromptOrigins;
 use mixdog_js::js_trim;
@@ -34,6 +37,9 @@ pub struct Slices<'a> {
     pub agent: Option<&'a str>,
     pub provider: Option<&'a str>,
     pub workflow_context: &'a str,
+    /// `LEAD.md`; empty for a sub-agent.
+    pub lead_rules: &'a str,
+    /// A sub-agent's `AGENT.md`.
     pub role_rules: &'a str,
     pub orchestration_context: &'a str,
     /// The `# Ultracode` section (ADR 0022).
@@ -112,6 +118,7 @@ pub fn persona_agent(skip_persona: bool, agent: Option<&str>) -> Option<&str> {
 }
 
 pub fn compose_system_prompt(slices: &Slices, sources: &dyn PromptSources) -> Composed {
+    let base = join(&[slices.identity_context, trimmed(slices.workflow_context), slices.lead_rules, slices.mixy_rules, slices.agent_rules]);
     let (stable, stable_origins) = joined(&[
         ("base", trimmed(slices.meta_context)),
         ("skills", if slices.skip.skills { "" } else { trimmed(slices.skill_manifest) }),
@@ -135,14 +142,11 @@ pub fn compose_system_prompt(slices: &Slices, sources: &dyn PromptSources) -> Co
     };
     let memory_block = if memory.is_empty() { String::new() } else { format!("# Core Memory\n{memory}") };
     let (core, core_origins) = joined(&[
-        ("base", trimmed(slices.workflow_context)),
         ("base", slices.role_rules),
         ("base", trimmed(slices.orchestration_context)),
         ("base", trimmed(slices.ultracode_context)),
         ("agents", trimmed(slices.agent_catalog_context)),
-        ("base", slices.mixy_rules),
         ("base", trimmed(slices.contact_catalog_context)),
-        ("base", slices.identity_context),
         ("base", slices.user_prompt),
         ("base", &role_instructions),
         ("base", &persona),
@@ -151,12 +155,5 @@ pub fn compose_system_prompt(slices: &Slices, sources: &dyn PromptSources) -> Co
         ("memory", &memory_block),
     ]);
     let environment = join(&[trimmed(slices.session_start_context), trimmed(slices.environment_context), trimmed(slices.language_context)]);
-    Composed {
-        base_rules: slices.agent_rules.to_owned(),
-        stable_system_context: stable,
-        session_marker_core: core,
-        session_environment: environment,
-        stable_origins,
-        core_origins,
-    }
+    Composed { base_rules: base, stable_system_context: stable, session_marker_core: core, session_environment: environment, stable_origins, core_origins }
 }

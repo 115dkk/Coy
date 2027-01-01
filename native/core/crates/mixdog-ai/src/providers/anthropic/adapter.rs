@@ -5,7 +5,8 @@
 //! Node compresses it (official messages URL, at least 8 KiB), waiting for
 //! lane room rather than ever skipping it; a gzip body refused with 400/415 is
 //! sent once more plain, as Node's `sendWithCompression` does. The adapter also lists the route's models
-//! ([`ModelListing`]): one GET, no retry, no cache, no fallback list.
+//! ([`ModelListing`]): one GET, no retry, no cache, no fallback list. The subscription route asks beside it for the account's
+//! verification programs.
 //!
 //! The HTTP exchange is the shared [`HttpSend`] seam of `transport::http`.
 
@@ -14,6 +15,7 @@ mod stream;
 use crate::transport::deadlines::ANTHROPIC_MODELS;
 use crate::transport::deadlines::INPUT_COUNT;
 use crate::transport::deadlines::MODEL_STREAM;
+use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -118,6 +120,8 @@ use super::fast_mode::CapacityError;
 use super::models::AnthropicModel;
 use super::models::listing_url;
 use super::models::parse_listing;
+use super::models::parse_programs;
+use super::models::programs_url;
 use super::oauth::OAuthSession;
 use super::policy::retry_policy;
 use super::threads;
@@ -508,7 +512,11 @@ impl ModelListing for AnthropicAdapter {
     }
 
     async fn list_models(&self) -> Result<Vec<ModelRecord>, ProviderError> {
-        let rows = self.list_rows().await?.iter().map(AnthropicModel::to_record).collect();
+        let (rows, mut programs) = futures::try_join!(self.list_rows(), async { Ok(self.access_programs().await) })?;
+        let mut rows: Vec<ModelRecord> = rows.iter().map(AnthropicModel::to_record).collect();
+        for row in &mut rows {
+            row.picker.access_programs = programs.remove(&row.id);
+        }
         let listing = &self.codec.config().listing;
         // Node's order (`anthropic.mjs:478`, `anthropic-model-resolve.mjs:231`); both routes
         // sanitize as `anthropic`, the subscription route's rows keep their own provider name.
@@ -1806,9 +1814,9 @@ impl AnthropicAdapter {
         }
     }
 
-    /// One `GET /v1/models`: no retry, no credential replay, no cache.
+    /// One `GET` of what the account may use: no retry, no credential replay, no cache.
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured failure by value and preserve this contract without an extra boxing allocation")]
-    async fn fetch_listing(&self) -> Result<Vec<u8>, ProviderError> {
+    async fn fetch_listing(&self, url: String) -> Result<Vec<u8>, ProviderError> {
         let flavor = self.codec.flavor();
         let secret = self.credentials.current().await?;
         let mut headers = vec![("anthropic-version".to_owned(), ANTHROPIC_VERSION.to_owned())];
@@ -1823,8 +1831,7 @@ impl AnthropicAdapter {
             layer_extra_headers(&mut headers, &self.codec.config().extra_headers);
             ANTHROPIC_MODELS
         };
-        let wire =
-            WireRequest { transport: TransportKind::Http1, method: "GET".to_owned(), url: listing_url(flavor, self.codec.config()), headers, body: Vec::new() };
+        let wire = WireRequest { transport: TransportKind::Http1, method: "GET".to_owned(), url, headers, body: Vec::new() };
         // A GET with no transcript: nothing to admit.
         let response = self.driver.aux().send(self.request_with(wire, &secret), exchange).await?;
         if !(200..300).contains(&response.status) {
@@ -1837,13 +1844,30 @@ impl AnthropicAdapter {
     /// (family, tier, `latest`, release date, thinking types).
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured failure by value and preserve this contract without an extra boxing allocation")]
     pub async fn list_rows(&self) -> Result<Vec<AnthropicModel>, ProviderError> {
-        let body = self.fetch_listing().await?;
+        let body = self.fetch_listing(listing_url(self.codec.flavor(), self.codec.config())).await?;
         parse_listing(&body, self.codec.flavor(), &self.codec.config().caps).map_err(|e| {
             let mut err = ProviderError::new(ErrorKind::Unknown, DeliveryState::Accepted);
             err.lasting = true;
             err.message = format!("model listing is not JSON: {e}");
             err
         })
+    }
+
+    /// The signed-in account's verification programs by the model that each covers. Anthropic documents neither the address nor the
+    /// answer, so the model list does without them where they do not come, and waits for them only half as long as the catalog
+    /// waits for the list; an API key's workspace is not told its own.
+    async fn access_programs(&self) -> HashMap<String, Vec<String>> {
+        if self.codec.flavor() != Flavor::OAuth {
+            return HashMap::new();
+        }
+        match mixdog_rt::time::timeout(crate::catalog::LIST_DEADLINE / 2, self.fetch_listing(programs_url())).await {
+            Ok(Ok(body)) => parse_programs(&body),
+            unsaid => {
+                let refused = unsaid.ok().and_then(Result::err).map(|error| (error.kind, error.status));
+                tracing::debug!(?refused, "[anthropic-oauth] the account's verification programs are not known");
+                HashMap::new()
+            }
+        }
     }
 }
 impl AnthropicAdapter {

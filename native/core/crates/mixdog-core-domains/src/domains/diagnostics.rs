@@ -729,7 +729,7 @@ fn report_voice(voice: &Value) -> Option<Verdict> {
     }
     let model_missing = voice.get("components").and_then(|c| c.get("model")) == Some(&Value::Bool(false));
     if voice.get("installed") != Some(&Value::Bool(true)) || model_missing {
-        return with_hint(Level::Warn, [phrase("enabled · runtime or model not installed")], phrase("reinstall voice from Extensions"));
+        return with_hint(Level::Warn, [phrase("enabled · runtime or model not installed")], phrase("reinstall voice from Settings"));
     }
     verdict(Level::Ok, [phrase("enabled · runtime and model installed")])
 }

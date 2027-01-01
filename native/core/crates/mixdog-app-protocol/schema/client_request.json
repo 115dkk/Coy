@@ -18149,6 +18149,25 @@
       ],
       "type": "object"
     },
+    "VoiceCancelVoiceInstallationParams": {
+      "additionalProperties": false,
+      "description": "Params of `voice/cancelVoiceInstallation`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
     "VoiceGetVoiceStatusParams": {
       "description": "Params of `voice/getVoiceStatus`.",
       "properties": {
@@ -18175,6 +18194,52 @@
         }
       },
       "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
+    "VoiceRemoveVoiceParams": {
+      "additionalProperties": false,
+      "description": "Params of `voice/removeVoice`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "target"
+      ],
+      "type": "object"
+    },
+    "VoiceSetVoiceModelParams": {
+      "additionalProperties": false,
+      "description": "Params of `voice/setVoiceModel`.",
+      "properties": {
+        "modelId": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "modelId",
         "opId"
       ],
       "type": "object"
@@ -27250,6 +27315,75 @@
         },
         "params": {
           "$ref": "#/definitions/VoiceToggleVoiceParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Today's session configure action `setVoiceModel`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "voice/setVoiceModel"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/VoiceSetVoiceModelParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Today's session configure action `cancelVoiceInstallation`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "voice/cancelVoiceInstallation"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/VoiceCancelVoiceInstallationParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Today's session configure action `removeVoice`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "voice/removeVoice"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/VoiceRemoveVoiceParams"
         }
       },
       "required": [

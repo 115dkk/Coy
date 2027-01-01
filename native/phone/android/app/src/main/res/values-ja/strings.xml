@@ -649,7 +649,6 @@
     <string name="core_judges_and_rules">判定者とルール</string>
     <string name="core_junior">ジュニア</string>
     <string name="core_just_used">使用直後</string>
-    <string name="core_keep_the_cache_during_breaks">休憩中もキャッシュを維持</string>
     <string name="core_kept_by_the_app">アプリが保持</string>
     <string name="core_kind">種類</string>
     <string name="core_leave_everything">そのまま残す</string>
@@ -664,6 +663,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">セキュリティ上の問題を探します。ファイルは編集しません。</string>
     <string name="core_makes_changes_features_fixes_and_tests">コードを変更して、機能の追加やバグの修正、テストの作成を行います。</string>
     <string name="core_manage_saved_user_preferences_and_constraints">保存されたユーザーの好みや制約を管理します。</string>
+    <string name="core_manage_the_cache_before_it_ends">キャッシュが切れる前に自動管理</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">MCPリソースの一覧</string>
     <string name="core_mcp_resource_reading">MCPリソースの読み取り</string>
@@ -919,6 +919,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">その間に会話の内容が変わりました。削除される内容をもう一度確認してください。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">会話がこのモデルには長すぎます。</string>
     <string name="core_the_conversation_was_already_cut">会話はすでに切り取られています</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">別途インストールする現行バージョンです。ファイルを UTF-8 で保存し、&amp;&amp; と || が使えます。</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">ディスクの空き容量がないか、割り当て容量を使い切りました。空きを作ってから、もう一度お試しください。</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s フック「%2$s」: このイベントではモデルに問い合わせることができません。</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s フック「%2$s」: 利用できるモデルがなかったため、問い合わせられませんでした。</string>
@@ -944,6 +945,7 @@
     <string name="core_the_model_of_the_conversation">会話のモデル</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">モデルが安全上の理由で応答を拒否しました。再試行するか、プロンプトの表現を変えてください。</string>
     <string name="core_the_model_tidies_its_context">モデルがコンテキストを整理</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">Windows に付属する旧バージョンです。ファイルを UTF-8 で保存しないため、日本語などが文字化けすることがあります。&amp;&amp; と || は使えません。</string>
     <string name="core_the_project_folder_changed">プロジェクトフォルダが変わりました</string>
     <string name="core_the_project_folder_is_unavailable">プロジェクトフォルダを使えません</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">プロバイダーは要求されたモデルまたはエンドポイントを見つけられませんでした。</string>

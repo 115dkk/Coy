@@ -24,6 +24,7 @@ use crate::cache_line::CacheLine;
 use crate::commands::{self, Command};
 use crate::connection::Core;
 use crate::context_size::{ContextSize, SizePicked, context_ink};
+use crate::dictation::{self, Dictation};
 use crate::goal_strip::GoalStrip;
 use crate::hooks_panel::card::FolderCard;
 use crate::mentions::{self, Kind, Mentions};
@@ -63,6 +64,11 @@ pub fn on_enter(shift: bool, secondary: bool, composing: bool, text: &str, attac
     }
     let prompt = text.trim();
     if prompt.is_empty() && !attached { EnterOutcome::Keep } else { EnterOutcome::Send(prompt.to_owned()) }
+}
+
+/// Whether an Enter is one that would send, and so ends a take of dictation while there is one: nothing is sent while somebody speaks.
+fn ends_a_take(shift: bool, secondary: bool, composing: bool) -> bool {
+    !composing && (secondary || !shift)
 }
 
 /// What the open session's turn is doing.
@@ -149,6 +155,8 @@ pub enum ComposerEvent {
     /// Show the archived sessions.
     Archived,
     Automations,
+    /// Bring conversations over from other apps.
+    ImportTalks,
     /// Show the settings, or one page of them.
     Settings(Option<Category>),
     /// Show the list of the hooks.
@@ -206,6 +214,10 @@ pub struct Composer {
     attachments: Vec<Attachment>,
     /// Prompts to put back once the syllable that is being composed is done.
     coming_back: Vec<Prompt>,
+    /// Words that were spoken, which wait for the same.
+    spoken: Vec<String>,
+    /// The button for that; `None` in a form.
+    dictation: Option<Entity<dictation::Control>>,
     /// Why the last command did not run, until the text changes.
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
@@ -284,6 +296,9 @@ impl Composer {
             });
         });
         let composer = cx.weak_entity();
+        let dictation = (!in_form).then(|| cx.new(|cx| dictation::Control::new(composer.clone(), window, cx)));
+        // The line under the field tells how a take has ended.
+        dictation.iter().for_each(|dictation| cx.observe(dictation, |_, _, cx| cx.notify()).detach());
         Composer {
             input,
             blocked: None,
@@ -315,6 +330,8 @@ impl Composer {
             mentions,
             attachments: Vec::new(),
             coming_back: Vec::new(),
+            spoken: Vec::new(),
+            dictation,
             not_run: None,
             refusal: None,
             _subscriptions: [subscription, drawn, found, sized, left, expected, leads],
@@ -359,6 +376,7 @@ impl Composer {
         }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
         self.refusal = None;
+        Dictation::shared(cx).update(cx, Dictation::is_sent);
         cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments), lost: false }));
         self.put_back(window, cx);
     }
@@ -435,6 +453,7 @@ impl Composer {
             Command::Clear => cx.emit(ComposerEvent::Clear),
             Command::NewTask => cx.emit(ComposerEvent::NewTask),
             Command::Archived => cx.emit(ComposerEvent::Archived),
+            Command::ImportTalks => cx.emit(ComposerEvent::ImportTalks),
             Command::Settings => cx.emit(ComposerEvent::Settings(None)),
             Command::Page(category) => cx.emit(ComposerEvent::Settings(Some(category))),
             Command::Hooks => cx.emit(ComposerEvent::Hooks),
@@ -446,7 +465,7 @@ impl Composer {
             Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
             Command::Goal => self.goal.update(cx, |goal, cx| goal.write(None, window, cx)),
             Command::Automations => cx.emit(ComposerEvent::Automations),
-            Command::SideChat => {}
+            Command::SideChat | Command::Dictation => {}
         }
         cx.notify();
     }
@@ -561,6 +580,10 @@ impl Composer {
     }
 
     fn enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        let ends = !self.in_form && ends_a_take(enter.shift, enter.secondary, self.input.read(cx).is_composing());
+        if ends && Dictation::shared(cx).update(cx, Dictation::enter) {
+            return cx.stop_propagation();
+        }
         if enter.shift || enter.secondary {
             return;
         }
@@ -673,14 +696,43 @@ impl Composer {
     /// Puts the prompts back that a composition held up, once nothing is composed any more. An input method may take away what it
     /// composed just before it writes it, and the prompt shall stand above that: it waits a moment for it.
     fn put_back_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.coming_back.is_empty() {
+        if self.coming_back.is_empty() && self.spoken.is_empty() {
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
-            let _ = this.update_in(cx, |composer, window, cx| composer.put_back(window, cx));
+            let _ = this.update_in(cx, |composer, window, cx| {
+                composer.put_back(window, cx);
+                composer.put_spoken(window, cx);
+            });
         })
         .detach();
+    }
+
+    /// Writes what somebody has said at the cursor, and leaves the keys where they are.
+    pub fn take_spoken(&mut self, words: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.spoken.push(words);
+        self.put_spoken(window, cx);
+    }
+
+    /// Not while a syllable is composed either, and not between two of them: they are one word. What is selected stays.
+    fn put_spoken(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.spoken.is_empty() || self.input.read(cx).is_composing() {
+            return;
+        }
+        for words in std::mem::take(&mut self.spoken) {
+            self.input.update(cx, |state, cx| {
+                let (at, text) = (state.cursor(), state.value());
+                let (before, after) = text.split_at(at);
+                let words = dictation::spaced(before, &words, after);
+                // What is typed next goes on right behind the words.
+                let end = at + words.trim_end().len();
+                state.set_selected_range(at..at, cx);
+                state.replace(words, window, cx);
+                state.set_selected_range(end..end, cx);
+            });
+        }
+        self.text_changed(cx);
     }
 
     /// Reads files away from the thread that draws, then attaches them or writes their paths into the text.
@@ -1272,6 +1324,7 @@ impl Render for Composer {
         let send = div()
             .id("send")
             .size(px(28.))
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
@@ -1293,8 +1346,18 @@ impl Render for Composer {
             })
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
         let attach = self.adder(&app, cx);
-        let narrow = self.row_width < if self.picker.read(cx).offers_daybreak() { px(NARROW + DAYBREAK) } else { px(NARROW) };
+        let dictate = self.dictation.clone().filter(|_| Dictation::is_on(cx));
+        let picker = self.picker.read(cx);
+        let beside = if picker.offers_daybreak() { DAYBREAK } else { picker.program().map_or(0., |_| PROGRAM) };
+        let narrow = self.row_width < px(NARROW + beside) + if dictate.is_some() { dictation::LEAST } else { px(0.) };
         self.picker.update(cx, |picker, cx| picker.set_narrow(narrow, cx));
+        // Left of the figure of the context: it grows into the room between when somebody speaks, and nothing in the row moves.
+        let heard = dictate.as_ref().and_then(|control| {
+            control.update(cx, |control, cx| {
+                control.set(narrow, self.blocked.is_some(), cx);
+                control.line(cx)
+            })
+        });
         let card = v_flex()
             .w_full()
             .rounded(app.radius_sheet)
@@ -1343,7 +1406,14 @@ impl Render for Composer {
                     .gap(px(4.))
                     .child(self.measure_row(cx))
                     .child(attach)
-                    .child(h_flex().min_w_0().flex_1().child(self.picker.clone()).children(self.ultracode_button(narrow, &app, cx)))
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .when(dictate.is_none(), |names| names.flex_1())
+                            .child(self.picker.clone())
+                            .children(self.ultracode_button(narrow, &app, cx)),
+                    )
+                    .children(dictate.map(|dictate| h_flex().flex_1().min_w(dictation::LEAST).justify_end().child(dictate)))
                     .children(self.context_button(narrow, &app, window, cx))
                     .children(self.start_button(narrow, &app, window, cx))
                     .children((!self.in_form).then_some(send)),
@@ -1363,9 +1433,11 @@ impl Render for Composer {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;
             }
-            // The list goes first: whoever puts it away does not mean the turn.
+            // The list goes first: whoever puts it away does not mean the turn. Nor does whoever has just said something wrong.
             if this.listing(cx).is_none() {
-                this.stop(cx);
+                if this.in_form || !Dictation::shared(cx).update(cx, Dictation::escape) {
+                    this.stop(cx);
+                }
             } else {
                 this.palette.put_away();
                 this.follow_list(cx);
@@ -1388,16 +1460,18 @@ impl Render for Composer {
                 match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
                     (Some(reason), _) => line.child(words(reason)),
                     (None, Some(refusal)) => line.text_color(app.danger).child(words(refusal)),
-                    (None, None) => line,
+                    (None, None) => line.children(heard),
                 }
             }))
     }
 }
 
 /// Below this width the row under the field keeps its room for the model's name: the switches show their pictures alone, and the
-/// context its figure. The switch for Daybreak needs this much more.
+/// context its figure. The switch for Daybreak needs this much more, and the name of a program of Anthropic's the last.
 const NARROW: f32 = 520.;
 const DAYBREAK: f32 = 120.;
+/// The field is 800 wide at most, and with the microphone in its row this is the largest that fits there.
+const PROGRAM: f32 = 180.;
 
 fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
     if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
@@ -1431,7 +1505,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::Activity;
 
-    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter};
+    use super::{EnterOutcome, RouteLabel, Running, Wait, ends_a_take, on_enter};
 
     #[test]
     fn the_buttons_are_in_the_catalogs() {
@@ -1495,6 +1569,14 @@ mod tests {
         assert_eq!(on_enter(false, false, false, " ", true, true), EnterOutcome::Send(String::new()), "a picture needs no words");
         assert_eq!(on_enter(false, false, false, "hello", false, false), EnterOutcome::Keep);
         assert_eq!(on_enter(false, false, false, "줄 하나\n줄 둘", false, true), EnterOutcome::Send("줄 하나\n줄 둘".into()));
+    }
+
+    #[test]
+    fn every_enter_that_would_send_ends_a_take_first() {
+        for (shift, secondary, composing) in (0..8).map(|at| (at & 1 > 0, at & 2 > 0, at & 4 > 0)) {
+            let sends = matches!(on_enter(shift, secondary, composing, "hello", false, true), EnterOutcome::Send(_));
+            assert_eq!(ends_a_take(shift, secondary, composing), sends, "shift {shift}, secondary {secondary}, composing {composing}");
+        }
     }
 
     #[test]

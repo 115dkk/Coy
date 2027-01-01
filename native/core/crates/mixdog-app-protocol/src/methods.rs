@@ -3463,6 +3463,33 @@ crate::client_request_definitions! {
         mutation: op(Voice),
         origins: [Local, Ssh, Relay],
     },
+    /// Today's session configure action `setVoiceModel`.
+    VoiceSetVoiceModel => "voice/setVoiceModel" {
+        params: VoiceSetVoiceModelParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Voice),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Today's session configure action `cancelVoiceInstallation`.
+    VoiceCancelVoiceInstallation => "voice/cancelVoiceInstallation" {
+        params: VoiceCancelVoiceInstallationParams,
+        result: JsonValue,
+        scope: none,
+        class: C2,
+        mutation: op(Voice),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Today's session configure action `removeVoice`.
+    VoiceRemoveVoice => "voice/removeVoice" {
+        params: VoiceRemoveVoiceParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Voice),
+        origins: [Local, Ssh, Relay],
+    },
     /// Today's session configure action `setVoiceVocabulary`.
     VoiceSetVoiceVocabulary => "voice/setVoiceVocabulary" {
         params: VoiceSetVoiceVocabularyParams,

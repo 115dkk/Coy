@@ -349,7 +349,9 @@ fn git_refusal_of(words: &[String]) -> Option<String> {
         return Some("git manual help can open an external viewer; use the subcommand -h form for terminal usage".to_owned());
     }
     if GUI_OPERATIONS.contains(&operation) {
-        return Some(format!("git {operation} opens an interactive GUI and would never return here; use its non-interactive form (diff, merge, add -p)"));
+        return Some(format!(
+            "git {operation} opens an interactive GUI and would never return here; use its non-interactive form (diff, merge, apply --cached)"
+        ));
     }
     if operation == "config" {
         let external = args.iter().find(|arg| ["--global", "--system", "--file", "-f"].contains(&arg.as_str()) || arg.starts_with("--file="))?;
@@ -358,7 +360,7 @@ fn git_refusal_of(words: &[String]) -> Option<String> {
     let action = args.iter().find(|arg| !arg.starts_with('-'))?;
     (operation == "worktree" && MANAGED_WORKTREE_ACTIONS.contains(&action.as_str())).then(|| {
         format!(
-            "git worktree {action} does not run from the shell: Coy manages worktrees so they are cleaned up. Use the worktree tool (load it with load_tool when it is not listed); git worktree list runs here"
+            "git worktree {action} does not run from the shell: Coy manages worktrees so they are cleaned up. Use the worktree tool (load it first when it is not listed); git worktree list runs here"
         )
     })
 }

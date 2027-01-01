@@ -4,6 +4,26 @@ Wichtige Änderungen, die neuesten zuerst. Die Deploy-Pipeline verweigert einen 
 
 ## Unreleased
 
+<!-- release banner
+title: Welches Modell passt zu welcher Rolle?
+text: Sehen Sie das Orchestrierungs-Setup des Mixdog-Maintainers und eine Variante für ein einzelnes Abo.
+picture: drawn:roles
+alt: Lead gibt Arbeit an Worker, Reviewer und Websuche weiter, jede Rolle mit einem anderen Modell
+open: blog:orchestration-models
+
+title: Macht Mixdog Ihre KI dümmer?
+text: Wie Mixdog vermeidet, dieselben Anweisungen und Logs neu zu lesen, ohne den Reasoning-Aufwand zu senken.
+picture: drawn:reading
+alt: Zwei Balken für dieselbe Aufgabe: Chat und Dateien immer wieder gelesen, und dieselben nur einmal gelesen
+open: blog:does-mixdog-make-ai-dumber
+
+title: Mixdog-Statistiken sind jetzt offen
+text: Dank anonymer Datenspenden veröffentlichen wir jetzt echte KI-Coding-Statistiken für die Allgemeinheit.
+picture: drawn:stats
+alt: Kleine Teile mehrerer Menschen fügen sich zu einem gemeinsamen Diagramm zusammen
+open: site:stats
+-->
+
 Mit diesem Update beantworten Sie jede Abfragekarte in eigenen Worten, behalten beim Öffnen und Aktualisieren von Chats Ihre Leseposition und öffnen große Dateien sowie `localhost`-Seiten auf dem Smartphone.
 
 ### Neue Funktionen
@@ -12,6 +32,7 @@ Mit diesem Update beantworten Sie jede Abfragekarte in eigenen Worten, behalten 
 - **Breite der Unterhaltung** — Unter Einstellungen → Design können Sie für Unterhaltungen jetzt zwischen Standard, Breit und Volle Breite wählen (#711).
 - **`localhost` auf dem Smartphone** — `localhost`-Links Ihres PCs öffnen sich jetzt im Browser-Bereich des Smartphones. Seiten, die das Smartphone nicht darstellen kann, öffnen sich als Ansicht des PC-Browsers.
 - **Formeln in Sätzen und Tabellen** — `$...$` wird jetzt in Sätzen und Tabellen als Formel dargestellt. Preise wie `$10` und Variablen wie `$PATH` bleiben normaler Text (#712).
+- **Beschädigte Unterhaltungen reparieren** — Über dem Eingabefeld erscheint jetzt ein Hinweis mit „Reparieren“, um alles bis zur beschädigten Stelle zu behalten, oder „In neuer Sitzung fortfahren“, wenn eine Reparatur nicht möglich ist (#702).
 
 ### Änderungen
 
@@ -28,11 +49,19 @@ Mit diesem Update beantworten Sie jede Abfragekarte in eigenen Worten, behalten 
 - Nicht sichtbare Seiten, Videos und Visualisieren ruhen jetzt und verbrauchen weniger Arbeitsspeicher; Anrufe, Aufnahmen, laufendes Audio und Bild-in-Bild laufen weiter.
 - Das App-Symbol kommt jetzt ohne silbernen Rand aus und wirkt in kleinen Größen klarer.
 - Schaltflächen wurden angepasst: Unten auf dem Smartphone teilen sie sich die Breite, Hinzufügen-Schaltflächen in Listen zeigen ein Plus-Symbol, und Löschen/Entfernen bestätigt in vollflächigem Rot.
+- Dropdowns auf dem PC passen sich jetzt der Breite ihres Texts an, statt sich über die ganze Spalte zu strecken, sodass der Pfeil direkt neben dem Text sitzt.
 - Auf Tablets und PCs mit Touchscreen erscheinen Schaltflächen, die sonst nur per Maus sichtbar sind, nun bei Berührung – etwa zum Entfernen von Anhängen oder Öffnen und Verwerfen geänderter Dateien; Branches erhalten ein `⋯`-Menü.
-- Nachrichten aus einer anderen Sitzung oder von einem Bot zeigen Absender und Uhrzeit jetzt in einer umrandeten Blase; ein Tippen auf den Namen öffnet diese Sitzung.
+- Die Modell-Schaltfläche auf PC und Smartphone zeigt ohne verbundenen Anbieter jetzt „Anbieter verbinden“ zum Anmelden an und weist Ihr zuerst gewähltes Modell sofort Lead zu.
+- Beim Senden mit einem nicht mehr verfügbaren Modell auf PC und Smartphone öffnet sich jetzt die Modellauswahl statt einer Fehlermeldung, und Ihr eingegebener Text bleibt erhalten.
+- Nachrichten aus einer anderen Sitzung oder von einem Bot zeigen den Namen des Absenders jetzt als Tag über der Nachricht; ein Tippen darauf öffnet diese Unterhaltung.
+- Bilder und Videos, die ein Agent gemeinsam startet, melden sich erst einmalig zurück, wenn alle fertig sind, und sparen so Token; jedes Ergebnis erscheint dennoch sofort nach Fertigstellung.
+- Das Komprimieren von Unterhaltungen arbeitet jetzt effizienter.
+- Standardanweisungen und Tool-Beschreibungen sind jetzt kürzer und sparen in jeder Unterhaltung Token.
+- In Visualisieren auf dem Smartphone wählt ein Tippen eine Option aus und ein erneutes Tippen hebt die Auswahl wieder auf.
 
 ### Fehlerbehebungen
 
+- Eine Sicherheitslücke wurde behoben, durch die beim Lesen manipulierter Daten die App abstürzen oder anderer Code ausgeführt werden konnte (CVE-2026-143945).
 - Projekte auf einem verbundenen Netzlaufwerk wie `P:` wurden mit ihrem `\\server`-Pfad gespeichert, ließen sich dadurch nicht mehr finden und brachten Builds zum Scheitern (#713).
 - Bei Neustarts oder Abstürzen mitten in der Arbeit gingen Teilantworten, Berichte von Agenten oder Hintergrundaufgaben sowie wartende Befehle verloren; Unterhaltungen markieren jetzt die Unterbrechung und liefern Berichte nach dem Neustart nach.
 - Die Leseposition sprang beim Öffnen eines Chats, beim Einklappen von Tool-Aufrufen, beim Laden von Bildern oder während einer laufenden Antwort.
@@ -45,6 +74,17 @@ Mit diesem Update beantworten Sie jede Abfragekarte in eigenen Worten, behalten 
 - Einige Pläne fehlten in den Statistiken und manche Arbeiten wurden doppelt gezählt.
 - In „Sitzung abzweigen“ zeigte die Modellauswahl keine Modelle an und ließ keine Auswahl zu, und beim Wählen eines Agenten-Modells dehnte sie sich über das gesamte Fenster aus.
 - Von Dreamina abgelehnte Bilder blieben laufend und blockierten weitere; sie enden jetzt mit dem Grund von Dreamina als fehlgeschlagen, und neue Anfragen pausieren kurz.
+- Updates schlugen fehl, weil die alte Version sich noch beendete, unter anderem unter Linux nach einer Änderung der Systemzeit und auf stark ausgelasteten Remote-Servern.
+- Hinweise über dem Eingabefeld auf dem Smartphone – etwa zum Nutzungslimit – schwebten mit einem Abstand darüber, statt direkt anzuliegen.
+- Nachrichten, die während laufender Arbeit gesendet wurden, wurden nicht im Speicher gesichert oder fehlten in der Unterhaltungssuche.
+- Anweisungen, die mitten in einer Unterhaltung bearbeitet wurden, griffen in dieser Unterhaltung nicht.
+- Seiten im Seitenbereich nahmen dem Eingabefeld den Fokus weg.
+- Das Ersetzen von Text in großen Dokumenten oder Tabellen dauerte mehrere Minuten.
+- E-Mail-Bestätigungskarten zeigten Blindkopie (Bcc) nicht an, und ein Umschalt-Klick zum Abwählen eines Bereichs in der Speicherbereinigung wählte stattdessen alles aus (#722).
+- Das Löschen von PDF-Seiten, das Ersetzen von Text in Word oder Excel und der PDF-Export mit LibreOffice konnten andere Inhalte oder Dateien verändern (#722).
+- `mixdog exec` blieb nach seiner Antwort bis zu einer Stunde geöffnet, wenn ein von ihm gestarteter Server noch lief; es beendet sich jetzt sofort und lässt den Server weiterlaufen.
+- Programme, die Mixdog für Sie geöffnet hat, schlossen sich unter Windows nach wenigen Minuten von selbst oder beendeten sich unter Windows und Linux mit, wenn Mixdog beendet oder aktualisiert wurde (#726).
+- Programme, die ein beendeter Befehl gestartet hatte, schlossen sich beim Beenden oder Aktualisieren von Mixdog mit; noch laufende Befehle werden weiterhin beendet.
 
 ## v1.5.10 - 2026-12-28
 

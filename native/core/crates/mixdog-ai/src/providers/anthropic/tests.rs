@@ -681,7 +681,7 @@ fn api_adapter(http: Arc<ScriptedHttp>) -> AnthropicAdapter {
 pub(super) fn cpu_bulk() -> mixdog_rt::CpuBulk {
     mixdog_rt::testing::tokens().cpu_bulk
 }
-pub(super) fn oauth_adapter(http: Arc<ScriptedHttp>, store: Arc<MemoryStore>) -> AnthropicAdapter {
+pub(super) fn oauth_adapter(http: Arc<dyn HttpSend>, store: Arc<MemoryStore>) -> AnthropicAdapter {
     let session = Arc::new(OAuthSession::new(store.file.clone(), http.clone()));
     AnthropicAdapter::oauth(config("https://api.anthropic.com"), http, session, false, cpu_bulk())
 }

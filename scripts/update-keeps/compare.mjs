@@ -26,12 +26,22 @@ const MOVES =
 const place = (value) =>
   typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value;
 
-/** Things that each have an id, a key or a name are compared by it: the lists stand in the order of the last use, or of their names. */
+/**
+ * Things that each have an id, a key or a name are compared by it: the lists stand in the order of the last use, or of their names. The
+ * instructions have an id within their group, and a version may read them in another order.
+ */
+const NAMES = [
+  ({ id }) => id,
+  ({ key }) => key,
+  ({ name }) => name,
+  ({ group, id }) => group && id && `${group}/${id}`,
+];
 const byId = (value) => {
-  if (!Array.isArray(value) || !value.length) return value;
-  const each = (name) => new Set(value.map((one) => one?.[name]).filter((own) => typeof own === 'string'));
-  const name = ['id', 'key', 'name'].find((name) => each(name).size === value.length);
-  return name ? Object.fromEntries(value.map((one) => [one[name], one])) : value;
+  if (!Array.isArray(value) || !value.length || !value.every((one) => one && typeof one === 'object')) return value;
+  const own = NAMES.find(
+    (own) => new Set(value.map(own).filter((name) => typeof name === 'string')).size === value.length
+  );
+  return own ? Object.fromEntries(value.map((one) => [own(one), one])) : value;
 };
 
 /**

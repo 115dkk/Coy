@@ -391,6 +391,10 @@ impl Conversation for Held {
         self.0.rebuilt_prompt().map(|rebuilt| rebuilt.map(|system| prompt_text(system.iter().map(mixdog_agent::message::AgentMessage::text))))
     }
 
+    fn sent_input(&self, input: Value) -> Value {
+        self.0.sent_input(input)
+    }
+
     fn live_cwd(&self) -> Option<mixdog_core_api::domain::common::AbsPath> {
         self.0.live_cwd()
     }
@@ -560,22 +564,7 @@ impl OutsideAgents for AgentTurns {
     }
 
     async fn run(&self, turn: OutsideTurn) -> RunOutcome {
-        let OutsideTurn {
-            thread,
-            turn,
-            header,
-            input,
-            port,
-            cancel,
-            progress,
-            transcript,
-            calls,
-            history,
-            on_tool_result,
-            prompt_permit,
-            compaction_guard,
-            report,
-        } = turn;
+        let OutsideTurn { thread, turn, header, input, port, cancel, progress, calls, history, on_tool_result, prompt_permit, compaction_guard, report } = turn;
         let Some(preset) = self.preset_of(&header).cloned() else {
             return RunOutcome::Failed(TurnError { message: "The session's route names no agent.".to_owned(), data: Value::Null, provider_error: None });
         };
@@ -600,7 +589,6 @@ impl OutsideAgents for AgentTurns {
             surface: Arc::new(surface),
             cancel,
             progress: Some(progress),
-            transcript,
             calls: Some(calls),
             conversation: Arc::new(Held(history)),
             attachments: Arc::new(Stored { blobs: self.blobs.clone(), interactive: self.interactive, media: self.media.clone() }),

@@ -40,12 +40,14 @@ use mixdog_core_api::service::Admit;
 use mixdog_core_api::service::DomainService;
 use mixdog_core_config::config::harness::COMMON_PROJECT_ID;
 use mixdog_core_config::config::harness::COMMON_PROJECT_LABEL;
+use mixdog_core_config::config::harness::FILE_MAX_BYTES;
 use mixdog_core_config::config::harness::HarnessMeta;
 use mixdog_core_config::config::harness::ModelRuleSpec;
 use mixdog_core_config::config::harness::ProjectInstructionSpec;
 use mixdog_core_config::config::harness::SystemRuleSpec;
 use mixdog_core_config::config::harness::backup_path;
 use mixdog_core_config::config::harness::custom_system_rule_id_candidates;
+use mixdog_core_config::config::harness::decode_file;
 use mixdog_core_config::config::harness::instruction_revision;
 use mixdog_core_config::config::harness::is_custom_system_rule_id;
 use mixdog_core_config::config::harness::list_custom_system_rule_ids;
@@ -65,6 +67,7 @@ use mixdog_core_config::config::harness::serialize_model_rule;
 use mixdog_core_config::config::harness::serialize_project_instruction;
 use mixdog_core_config::config::harness::serialize_system_rule;
 use mixdog_core_config::config::harness::shipped_model_rules_dir;
+use mixdog_core_config::config::harness::sort_shared_rules;
 use mixdog_core_config::config::harness::update_harness_meta;
 use mixdog_core_config::config::harness::update_harness_meta_with;
 use mixdog_core_config::config::harness::user_model_rules_dir;
@@ -107,8 +110,6 @@ use mixdog_core_config::tool_modules::ToolModulesError;
 const DOMAIN: &str = "instructions";
 /// The code (and the message prefix) of a write or reset against a moved-on state.
 const CONFLICT: &str = "INSTRUCTION_FILE_CONFLICT";
-/// The agent editor's text limit.
-const FILE_MAX_BYTES: usize = 256 * 1024;
 const GROUPS: [&str; 6] = ["delegation", "outputStyle", "shared", "role", "model", "project"];
 const HARNESS_CATEGORIES: [&str; 7] = ["system", "model", "tools", "style", "mode", "flow", "roles"];
 const MODES: [&str; 4] = ["none", "focused", "balanced", "swarm"];
@@ -407,21 +408,6 @@ fn style_id_of(markdown: &str, file_id: &str) -> Option<String> {
     (!id.is_empty()).then_some(id)
 }
 
-/// `decodeInstructionFile`: the text, or why the bytes cannot serve.
-pub fn decode_file(bytes: &[u8]) -> Result<String, &'static str> {
-    if bytes.len() > FILE_MAX_BYTES {
-        return Err("too-large");
-    }
-    if holds_no_data(bytes) {
-        return Err("empty");
-    }
-    if bytes.contains(&0) {
-        return Err("not-text");
-    }
-    let text = std::str::from_utf8(bytes).map_err(|_| "not-text")?;
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(text).to_owned())
-}
-
 /// What `readInstructionFile` finds.
 enum Found {
     Absent,
@@ -450,6 +436,7 @@ fn read_instruction_file(path: &Path) -> Found {
     }
 }
 
+/// The shipped shared rules in their default order.
 #[allow(clippy::disallowed_methods, reason = "body of the lane jobs that list shipped shared rules")]
 fn shipped_shared_ids(shipped_rules: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(shipped_rules.join("shared")) else {
@@ -472,6 +459,7 @@ fn shipped_shared_ids(shipped_rules: &Path) -> Vec<String> {
         }
     }
     ids.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    sort_shared_rules(&mut ids, String::as_str);
     ids
 }
 

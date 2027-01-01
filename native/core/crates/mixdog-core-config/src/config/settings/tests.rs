@@ -62,6 +62,9 @@ async fn the_prompt_caches_settings_are_stored_whole_and_a_refused_write_changes
     assert_eq!(*effects.0.lock().unwrap(), vec![json!(["promptCache"])]);
     assert!(s.set_prompt_cache(&json!({ "keep": false, "share": 21 })).await.is_err());
     assert_eq!(reopen(&dir).await.prompt_cache(), changed);
+    s.set_cache_warming_enabled(&json!(true)).await.unwrap();
+    let off = s.set_prompt_cache(&json!({ "keep": false })).await.unwrap();
+    assert_eq!((&off["rule"], &off["whenStoppedApplies"]), (&json!("off"), &json!(false)), "off is off, whatever was on before this setting");
 }
 
 #[tokio::test]

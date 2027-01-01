@@ -383,8 +383,12 @@ impl ProtocolClient for Client {
             [] => None,
             _ => Some(self.inner.line_of(&params).acquire_owned().await.map_err(|_| ClientError::ClientClosed)?),
         };
-        let limit = self.inner.lock().server.as_ref().map_or(u64::MAX, |server| server.limits.max_inbound_frame_bytes);
-        let params = crate::oversize::fit(self, method, params, limit).await?;
+        // A recording must not go to the persistent blob store. On an older core the
+        // driver refuses a take over its frame limit rather than leaving a copy behind.
+        if method != "voice/transcribeAudio" {
+            let limit = self.inner.lock().server.as_ref().map_or(u64::MAX, |server| server.limits.max_inbound_frame_bytes);
+            params = crate::oversize::fit(self, method, params, limit).await?;
+        }
         if in_order.is_some() {
             // Only a connection that is there takes the frame at the first poll below.
             self.inner.when_ready().await?;
@@ -1092,7 +1096,8 @@ impl Driver {
         let w = self.writer.as_mut().ok_or(ClientError::ConnectionLost)?;
         let text = frame.to_string();
         // The core would close the connection on it (1009). `initialize` goes out before the limit is known.
-        let limit = self.inner.lock().server.as_ref().map(|server| server.limits.max_inbound_frame_bytes);
+        let method = frame.get("method").and_then(Json::as_str).unwrap_or_default();
+        let limit = self.inner.lock().server.as_ref().map(|server| server.limits.request_limit(method));
         if let Some(limit) = limit.filter(|limit| text.len() as u64 > *limit) {
             return Err(ClientError::ProtocolViolation(format!("frame of {} bytes is over maxInboundFrameBytes {limit}", text.len())));
         }
@@ -1893,6 +1898,31 @@ mod tests {
         let update = next_notification(&mut events).await;
         assert_eq!(update.method, "system/ports/updated");
         assert_eq!(update.feed.as_ref().unwrap().id.as_str(), "ports");
+    }
+
+    #[tokio::test]
+    async fn voice_two_minutes_fit_the_negotiated_frame_limit() {
+        let (client, _net, conn) = ready(None).await;
+        use mixdog_app_protocol::{InboundText, JsonRpcMessage, decode_with_voice, limits::Limits};
+        let limits = Limits::default();
+        client.inner.lock().server.as_mut().unwrap().limits = limits.clone();
+        let data = B64.encode(vec![7_u8; 44 + 120 * 16_000 * 2]);
+        let params = json!({"input": {"data": data, "mimeType": "audio/wav", "takeId": "full"}});
+        let call = tokio::spawn(async move { client.call_raw("voice/transcribeAudio", params, CallOptions::default()).await });
+        let text = conn.next_sent().await;
+        let ordinary = limits.max_inbound_frame_bytes as usize;
+        let voice = limits.request_limit("voice/transcribeAudio") as usize;
+        assert!(text.len() > ordinary);
+        let InboundText::Message(JsonRpcMessage::Request(frame)) = decode_with_voice(&text, ordinary, voice) else {
+            panic!("transport refused the take");
+        };
+        assert_eq!(frame.method, "voice/transcribeAudio");
+        assert_eq!(frame.params.unwrap()["input"]["data"], data);
+        assert!(matches!(decode_with_voice(&text, ordinary, 0), InboundText::TooLarge));
+        let other = text.replace("voice/transcribeAudio", "thread/name/set");
+        assert!(matches!(decode_with_voice(&other, ordinary, voice), InboundText::TooLarge));
+        conn.server_send(&json!({"id": frame.id, "result": "spoken"}));
+        assert_eq!(call.await.unwrap().unwrap(), "spoken");
     }
 
     #[tokio::test(flavor = "current_thread")]

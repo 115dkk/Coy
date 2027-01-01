@@ -1152,7 +1152,6 @@ async fn shell_command_spec(
     runtime: &ExecRuntime,
     processes: &Arc<dyn ProcessManager>,
     cancel: &CancellationToken,
-    thread_id: &ThreadId,
     call_id: &ToolCallId,
     command: &str,
     plan: &RunPlan,
@@ -1202,7 +1201,6 @@ async fn shell_command_spec(
                     data_dir: data,
                     launcher_dir: &dir.to_string_lossy(),
                     cwd: cwd.clone(),
-                    thread: thread_id.clone(),
                     call: call_id.clone(),
                 })
                 .await;
@@ -1313,7 +1311,7 @@ async fn prepare_shell_spawn(
             (spec, None, None)
         }
         Some(direct) => (CommandSpec::Argv { program: direct.exe.to_string_lossy().into_owned(), args: direct.argv }, None, None),
-        None => shell_command_spec(runtime, processes, cancel, thread_id, call_id, command, plan, cwd, launcher_dir, &mut env, interactive).await,
+        None => shell_command_spec(runtime, processes, cancel, call_id, command, plan, cwd, launcher_dir, &mut env, interactive).await,
     };
     let (fed_script, script_file) = match fed_script {
         Some(script) if interactive => {

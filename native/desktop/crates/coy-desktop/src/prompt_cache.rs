@@ -14,7 +14,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_protocol::error::METHOD_NOT_FOUND;
-use mixdog_app_protocol::v2::cache::{CacheRule, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
+use mixdog_app_protocol::v2::cache::{CacheRule, PromptCacheChange, PromptCacheSettings};
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, ProtocolClientExt};
 use serde_json::json;
@@ -230,17 +230,10 @@ impl Render for CacheGroup {
             .checked(on)
             .disabled(!connected)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.change(PromptCacheChange { keep: Some(*on), ..PromptCacheChange::default() }, cx)));
-        let help = t(cx, settings_words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
-        let keep = widgets::wrapping_setting(t(cx, settings_words::KEEP_THE_CACHE_DURING_BREAKS), help, keep, false, &app);
+        let keep = widgets::wrapping_setting(t(cx, settings_words::MANAGE_THE_CACHE_BEFORE_IT_ENDS), None, keep, false, &app);
         let asks = asks_when_stopped(&held);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
-        let when = widgets::wrapping_setting(
-            t(cx, settings_words::WHEN_TO_ACT),
-            SharedString::from(when),
-            self.slider(connected && (on || (asks && held.when_stopped != CacheWhenStopped::Leave)), &app, cx),
-            false,
-            &app,
-        );
+        let when = widgets::wrapping_setting(t(cx, settings_words::WHEN_TO_ACT), SharedString::from(when), self.slider(connected && on, &app, cx), false, &app);
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };

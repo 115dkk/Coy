@@ -49,7 +49,7 @@ fn does_as_told(output: Output) -> Script {
 
 struct World {
     rig: Rig,
-    store: Arc<dyn super::super::ThreadStore>,
+    store: Arc<super::super::StoreThreads>,
     directory: SessionDirectory,
     handle: Arc<SessionHandle>,
     output: Output,
@@ -59,7 +59,7 @@ struct World {
 impl World {
     async fn new() -> Self {
         let data = tempfile::tempdir().expect("data dir");
-        let store = real_store(data.path()).await;
+        let store = thread_store_over(data.path()).await;
         let rig = Rig::new();
         let output = Output::new("one long output".to_owned().into());
         rig.set_script(does_as_told(output.clone()));
@@ -185,10 +185,12 @@ async fn the_search_is_not_given_the_line_that_stands_in() {
     ingested(2).await;
     world.says(&format!("take edit-1 t1 {}", answer.as_str())).await;
     ingested(3).await;
-    let given: Vec<Vec<Value>> = super::super::testing::lock(&ingests.0).iter().map(|(_, messages)| messages.clone()).collect();
-    let said = |messages: &[Value]| messages.iter().filter(|row| row["role"] == "assistant").map(|row| row["content"].clone()).collect::<Vec<_>>();
-    assert_eq!(said(&given[1]), ["", "answer to run", "answer to a last exchange"]);
-    assert_eq!((said(&given[2])[1].clone(), given[2].len()), (json!(""), given[1].len() + 2), "nothing for it, and every other row where it was");
+    let (rows, held) = super::super::search_backfill::search_history(&world.store, &world.directory.deps().lanes, &world.handle.id, None).await.unwrap();
+    assert!(!held);
+    let answers: Vec<_> = rows.iter().filter(|row| row.message["role"] == "assistant").map(|row| row.message["content"].clone()).collect();
+    assert_eq!(answers[1], "answer to run", "the search reads the original stored message");
+    assert_eq!(answers[2], "answer to a last exchange");
+    assert!(!answers.iter().any(|text| text == "[taken out by you]"));
 }
 
 /// A value somebody marked as secret stands in the command of a call, and the title and the note of an edit quote it: the stored

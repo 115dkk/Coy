@@ -121,6 +121,21 @@ async fn the_first_listing_is_fetched_and_written_and_the_second_is_served_from_
 }
 
 #[tokio::test]
+async fn the_file_keeps_which_program_of_the_account_covers_a_model() {
+    let mut models = listed();
+    models[0].picker.access_programs = Some(vec!["CVP: Defense Access".into()]);
+    models[1].picker.access_programs = Some(Vec::new());
+    models.push(ModelRecord::new("claude-sonnet-4-6"));
+    let s = setup(Some(models), FETCHED_AT);
+    for read in ["fetched", "from the file"] {
+        let rows = s.source.list().await.unwrap();
+        let programs: Vec<_> = rows.into_iter().map(|row| row.picker.access_programs).collect();
+        assert_eq!(programs, [Some(vec!["CVP: Defense Access".to_owned()]), Some(Vec::new()), None], "{read}");
+    }
+    assert_eq!(s.fetches(), 1);
+}
+
+#[tokio::test]
 async fn a_missing_damaged_or_other_version_file_is_no_cache() {
     let bodies = [
         None,
