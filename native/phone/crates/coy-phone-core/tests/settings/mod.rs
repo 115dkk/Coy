@@ -19,7 +19,7 @@ fn recorded(method: &str, params: &Value) -> Value {
         "config/getSystemShell" => json!({"command":"coy-bash","effective":"coy-bash","coyBashAvailable":true,"installed":["pwsh.exe","powershell.exe"]}),
         "config/getToolModuleSettings" => json!({"instructionFiles":"claude"}),
         "config/getPromptCacheSettings" => {
-            json!({"rule":"off","share":5,"keep":false,"before":"refresh","whenGone":"leave","beforeApplies":true,"whenGoneApplies":true})
+            json!({"rule":"share","share":5,"keep":true,"before":"refresh","whenGone":"leave","beforeApplies":true,"whenGoneApplies":true})
         }
         "config/getWhenStopped" => json!({"by":"nobody","unread":false}),
         "config/getCompactionSettings" => json!({"auto":false}),
@@ -107,14 +107,12 @@ async fn serve_settings(
     page
 }
 #[tokio::test]
-async fn a_stopped_cache_has_its_own_choice_even_with_renewal_off() {
+async fn a_stopped_cache_has_its_own_choice_under_the_refresh() {
     let (_net, phone, _app, mut core) = online().await;
     let page = exchange(&mut core, phone.settings_page("general"), None).await;
-    for (key, title, enabled, first) in
-        [("before", "Before the cache ends", false, "refresh"), ("whenStopped", "When renewal has stopped, before the cache ends", true, "leave")]
-    {
+    for (key, title, first) in [("before", "Before the cache ends", "refresh"), ("whenStopped", "When renewal has stopped, before the cache ends", "leave")] {
         let choice = find(&page, key);
-        assert_eq!((choice.title.text.as_str(), choice.enabled), (title, enabled));
+        assert_eq!((choice.title.text.as_str(), choice.enabled), (title, true));
         let SettingKind::OneOf { chosen, options } = &choice.kind else { panic!("{key}") };
         assert_eq!(chosen.as_deref(), Some(first));
         assert_eq!(options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), [first, "compact", "headEdits"]);
