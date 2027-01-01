@@ -1,30 +1,19 @@
-# Feature installs and connectors
+# Built-ins and connectors
 
-Read this before offering built-in features or explaining, recommending, or connecting
-connectors. Visualize and Media generation are toggles and are handled in
-`SKILL.md`.
+- `set_builtin_enabled` turns on Visualize (`visualize`) or Media generation
+  (`media`) without installation.
+- `install_builtin`: `git`, `office`, `memory`, `voice`, `tidy`, `localProvider`.
+  Do not promise system Git or LibreOffice. Toggle Memory later with
+  `set_memory_enabled`. Local Provider prepares the runtime, not models
+  (`local-provider`).
+- Browser Use (`browser`) and Computer Use (`computer`): check `status features`
+  for a live bridge. Coy's desktop cannot install them through `setup`. Leave
+  OS prompts to the user.
 
-## Installing built-in features
+A connector lets Coy and its agents read and act in another service. Explain
+that first. Suggest Notion, Linear, Jira or Gmail according to the user's work.
+Gmail needs a Google app password and 2-Step Verification. GitHub uses the
+signed-in GitHub CLI, not a connector. Google Calendar and Drive are unavailable.
 
-Use `install_builtin` with the name for git, memory, computer, browser, voice,
-localProvider and tidy.
-
-- Git installs system Git through the Desktop when this chat is open there.
-- Computer Use and Browser Use need the Desktop, and the user approves OS
-  permission dialogs.
-- Local Provider only prepares the runtime; models belong to `local-provider`.
-- Memory is install-only; its later on/off is `set_memory_enabled`.
-
-## Connectors
-
-Explain first, in a sentence or two: a connector links an outside service so
-that Coy and its agents can read and act in it. Then suggest by what the user does, only these:
-
-- Notion, Linear, Jira or Gmail.
-
-GitHub is not a connector; it is the signed-in GitHub CLI of Git & GitHub.
-
-Google Calendar and Google Drive cannot be connected yet.
-
-`connect_connector` tells how one is connected. Follow its note, then confirm
-with `status mcp`.
+`connect_connector` gives directions, not a connection. Follow its `note`, let
+the user sign in through `open mcp`, then confirm with `status mcp`.
