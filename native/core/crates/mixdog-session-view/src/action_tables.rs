@@ -390,7 +390,7 @@ pub const ACTION_NAMESPACES: &[(&str, &[&str])] = &[
     ("hooks", &["hooksStatus", "addHookRule", "deleteHookRule", "setHookRuleEnabled"]),
     ("tools", &["toolsStatus"]),
     ("memory", &["memoryControl", "recall"]),
-    ("diagnostics", &["runDoctor"]),
+    ("diagnostics", &["runDoctor", "repairDoctor"]),
     ("storage", &["getStorageSummary", "listStorageItems", "previewStorageClean", "cleanStorage", "cancelStorageClean"]),
     ("stats", &["getCreditedPeople", "getSharedStats", "previewStatsReport", "setStatsSharing"]),
 ];
