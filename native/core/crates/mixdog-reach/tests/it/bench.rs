@@ -50,6 +50,7 @@ use mixdog_reach::FilesStream;
 use mixdog_reach::Gateway;
 use mixdog_reach::GatewayIn;
 use mixdog_reach::Options;
+use mixdog_reach::PageStream;
 use mixdog_reach::PairingUpdate;
 use mixdog_reach::ReachState;
 use mixdog_reach::Settings;
@@ -152,6 +153,7 @@ pub struct Around {
     pub connected: Mutex<Vec<ConnectionId>>,
     /// The connections for files, with their phones, which nobody serves unless a test does.
     pub files: Mutex<Vec<(String, FilesStream)>>,
+    pub pages: Mutex<Vec<(String, PageStream)>>,
     updates: mpsc::UnboundedSender<PairingUpdate>,
 }
 
@@ -178,6 +180,9 @@ impl mixdog_reach::Core for Around {
         tokio::spawn(drive(self.server.clone(), accepted));
     }
 
+    fn serve_page(&self, association: &str, stream: PageStream) {
+        self.pages.lock().unwrap().push((association.to_owned(), stream));
+    }
     fn serve_files(&self, association: &str, stream: FilesStream) {
         self.files.lock().unwrap().push((association.to_owned(), stream));
     }
@@ -379,6 +384,7 @@ impl Bench {
             cable: Mutex::default(),
             connected: Mutex::default(),
             files: Mutex::default(),
+            pages: Mutex::default(),
             updates: updates_in,
         });
         let (stand_in, screens) = StandIn::new();

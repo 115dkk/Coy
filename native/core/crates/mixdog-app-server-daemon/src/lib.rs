@@ -112,6 +112,7 @@ mod office_startup;
 mod op_retention;
 pub mod os_probe;
 pub mod pair_code;
+mod phone_page;
 #[cfg(all(test, windows))]
 mod plain_token;
 pub mod prewarm_world;

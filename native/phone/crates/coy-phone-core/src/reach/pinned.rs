@@ -17,6 +17,7 @@ use crate::{Connector, Target, TransportHalves};
 
 /// One association, for one connection and its reconnects. Keep this handle for address and network changes.
 pub struct PinnedConnector {
+    pub(crate) pages: Arc<crate::page::Places>,
     signer: Arc<dyn Signer>,
     hosts: Hosts,
     state: Mutex<State>,
@@ -70,7 +71,7 @@ impl PinnedConnector {
     pub fn new(mut host: Association, hosts: Hosts, signer: Arc<dyn Signer>) -> Self {
         host.addresses.sort_by_key(|a| Reverse(a.last_worked));
         let state = State { host, writer: None, hints: Vec::new(), version: None, own: Vec::new(), connected_from: ConnectedFrom::Home, failure: None };
-        Self { signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
+        Self { pages: crate::page::Places::new(), signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -153,6 +154,30 @@ impl PinnedConnector {
         let opened = timeout(dial::ALL, racing).await.unwrap_or(Err(DialFailure::Unreachable))?;
         self.state().host.worked(opened.endpoint, hosts::now());
         Ok(opened.stream)
+    }
+
+    pub(crate) async fn open_for_page(&self, only: Option<SocketAddr>) -> Result<(SocketAddr, TlsStream<TcpStream>), crate::PageRefusal> {
+        let mut network = self.network.subscribe();
+        let racing = async {
+            loop {
+                let (addresses, key) = {
+                    let mut state = self.state();
+                    let addresses = match only {
+                        Some(endpoint) => dial::Addresses { numeric: vec![endpoint], ways: Vec::new() },
+                        None => dial::Addresses { numeric: state.addresses(), ways: state.host.ways.clone() },
+                    };
+                    (addresses, state.host.host)
+                };
+                let race = dial::race_for_page(addresses, key, self.signer.clone(), |endpoint| self.state().discard(endpoint));
+                tokio::select! {
+                    _ = network.changed(), if only.is_none() => continue,
+                    result = race => break result,
+                }
+            }
+        };
+        let opened = timeout(dial::ALL, racing).await.map_err(|_| crate::PageRefusal::Unreachable)??;
+        self.state().host.worked(opened.endpoint, hosts::now());
+        Ok((opened.endpoint, opened.stream))
     }
 
     pub(crate) fn talked(&self) -> watch::Receiver<Option<Instant>> {

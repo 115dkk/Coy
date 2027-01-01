@@ -209,7 +209,7 @@ fn a_pairing_takes_a_stranger_and_nothing_else() {
     assert_eq!(error, Error::NoApplicationProtocol);
 }
 
-/// A paired phone has two kinds of connection, and one made for the one is never taken for the other. For files too the host takes
+/// A paired phone has three kinds of connection, and one made for the one is never taken for the other. For files too the host takes
 /// nobody it does not know.
 #[test]
 fn a_connection_for_files_is_one_of_its_own() {
@@ -222,8 +222,10 @@ fn a_connection_for_files_is_one_of_its_own() {
             assert_eq!(tls::peer(connection, other), Err(TlsError::Alpn), "{end}");
         }
     }
-    let dialled = [Alpn::Phone, Alpn::Files, Alpn::Pairing];
-    for (at, server) in [host(&pc, &[&known]), files(), tls::pairing_server_config(pc.clone()).unwrap()].into_iter().enumerate() {
+    let page = tls::page_server_config(pc.clone(), Arc::new(Known(vec![known.public_key().digest()]))).unwrap();
+    assert_eq!(Alpn::Page.as_bytes(), b"coy-page/1");
+    let dialled = [Alpn::Phone, Alpn::Files, Alpn::Page, Alpn::Pairing];
+    for (at, server) in [host(&pc, &[&known]), files(), page, tls::pairing_server_config(pc.clone()).unwrap()].into_iter().enumerate() {
         for (other, alpn) in dialled.into_iter().enumerate().filter(|(other, _)| *other != at) {
             let (error, _) = meet(phone(&known, &pc, alpn), server.clone()).refused_by_host();
             assert_eq!(error, Error::NoApplicationProtocol, "{other} at {at}");

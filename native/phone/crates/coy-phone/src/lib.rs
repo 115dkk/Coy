@@ -8,6 +8,8 @@
 
 mod computer_update;
 mod files;
+mod page;
+pub use page::{PageRefusal, PageWay};
 mod folders;
 mod going_back;
 mod hooks;

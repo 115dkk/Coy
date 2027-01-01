@@ -16,6 +16,8 @@ mod connection;
 mod error;
 pub mod files;
 mod link;
+pub mod page;
+pub use page::{PageRefusal, PageWay};
 pub mod reach;
 mod requests;
 mod sessions;

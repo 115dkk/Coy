@@ -5,8 +5,8 @@
 //! early data. There is no name in it either, neither checked nor sent: a peer is its key.
 //!
 //! A phone gives the digest of the one host it will speak to ([`client_config`]). A host asks a [`ClientKeys`] about the key of
-//! whoever dials ([`server_config`], [`files_server_config`]); only a pairing takes a key it does not know
-//! ([`pairing_server_config`]). Each of the three has an ALPN of its own, so that a connection made for one can never pass for
+//! whoever dials ([`server_config`], [`files_server_config`], [`page_server_config`]); only a pairing takes a key it does not know
+//! ([`pairing_server_config`]). Each of the four has an ALPN of its own, so that a connection made for one can never pass for
 //! another.
 //!
 //! **Both ends call [`peer`] once the handshake is over** and go on with the peer it returns. rustls lets a peer through that
@@ -59,6 +59,8 @@ pub enum Alpn {
     Phone,
     /// One file to or from a paired phone (`mixdog-parcel`), without a WebSocket: `coy-files/1`.
     Files,
+    /// A connection to a page on the computer: `coy-page/1`.
+    Page,
     /// A pairing, by a phone the host does not know yet: `coy-pair/1`.
     Pairing,
 }
@@ -67,6 +69,7 @@ impl Alpn {
     pub const fn as_bytes(self) -> &'static [u8] {
         match self {
             Self::Phone => b"coy/1",
+            Self::Page => b"coy-page/1",
             Self::Files => b"coy-files/1",
             Self::Pairing => b"coy-pair/1",
         }
@@ -100,6 +103,11 @@ pub fn server_config(signer: Arc<dyn Signer>, clients: Arc<dyn ClientKeys>) -> R
 /// A host's configuration for the files of paired phones ([`Alpn::Files`]).
 pub fn files_server_config(signer: Arc<dyn Signer>, clients: Arc<dyn ClientKeys>) -> Result<ServerConfig, TlsError> {
     host_config(signer, Some(clients), Alpn::Files)
+}
+
+/// A host's configuration for the pages of paired phones ([`Alpn::Page`]).
+pub fn page_server_config(signer: Arc<dyn Signer>, clients: Arc<dyn ClientKeys>) -> Result<ServerConfig, TlsError> {
+    host_config(signer, Some(clients), Alpn::Page)
 }
 
 /// A host's configuration for a pairing ([`Alpn::Pairing`]): any client that proves a key. What it may then do is
@@ -479,6 +487,7 @@ mod tests {
         let phone: Arc<dyn Signer> = Arc::new(SoftwareKey::generate().unwrap());
         for config in [
             server_config(Arc::clone(&host), Arc::new(Everyone)).unwrap(),
+            page_server_config(Arc::clone(&host), Arc::new(Everyone)).unwrap(),
             files_server_config(Arc::clone(&host), Arc::new(Everyone)).unwrap(),
             pairing_server_config(Arc::clone(&host)).unwrap(),
         ] {

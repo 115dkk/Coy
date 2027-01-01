@@ -6,6 +6,7 @@ use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::{StreamExt, stream::FuturesUnordered};
@@ -46,8 +47,8 @@ pub(super) struct Opened {
     pub kind: Kind,
 }
 
-/// The stream of one file. It has no WebSocket, and nothing was said on it.
-pub(super) struct ForFile {
+/// The stream of one file or page. It has no WebSocket, and nothing was said on it.
+pub(super) struct Direct {
     pub stream: TlsStream<TcpStream>,
     pub endpoint: SocketAddr,
 }
@@ -82,17 +83,43 @@ pub(super) async fn race(
 }
 
 /// The first address at which the host proves its key. Whether it still knows this phone shows with the first byte it sends.
-pub(super) async fn race_for_file(
+pub(super) async fn race_for_file(addresses: Addresses, host: KeyDigest, signer: Arc<dyn Signer>, discard: impl Fn(SocketAddr)) -> Result<Direct, DialFailure> {
+    let one = |endpoint| {
+        let secured = secure(endpoint, host, signer.clone(), Alpn::Files);
+        async move { secured.await.map(|(stream, ..)| Direct { stream, endpoint }) }
+    };
+    race_by(addresses, one, discard).await.map(|(file, _)| file)
+}
+
+/// A core from before pages drops the ClientHello. A TCP refusal, a timeout and a wrong key say nothing about its age.
+pub(super) async fn race_for_page(
     addresses: Addresses,
     host: KeyDigest,
     signer: Arc<dyn Signer>,
     discard: impl Fn(SocketAddr),
-) -> Result<ForFile, DialFailure> {
+) -> Result<Direct, crate::PageRefusal> {
+    use crate::PageRefusal;
+    let closed = AtomicBool::new(false);
     let one = |endpoint| {
-        let secured = secure(endpoint, host, signer.clone(), Alpn::Files);
-        async move { secured.await.map(|(stream, ..)| ForFile { stream, endpoint }) }
+        let secured = secure(endpoint, host, signer.clone(), Alpn::Page);
+        let closed = &closed;
+        async move {
+            match secured.await {
+                Ok((stream, ..)) => Ok(Direct { stream, endpoint }),
+                Err(Failed::Closed) => {
+                    closed.store(true, Ordering::Relaxed);
+                    Err(UNREACHABLE)
+                }
+                Err(other) => Err(other),
+            }
+        }
     };
-    race_by(addresses, one, discard).await.map(|(file, _)| file)
+    match race_by(addresses, one, discard).await {
+        Ok((opened, _)) => Ok(opened),
+        Err(DialFailure::Signer(_)) => Err(PageRefusal::Failed),
+        Err(_) if closed.load(Ordering::Relaxed) => Err(PageRefusal::TooOld),
+        Err(_) => Err(PageRefusal::Unreachable),
+    }
 }
 
 async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
@@ -147,7 +174,7 @@ async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
                 asked -= usize::from(kind != Kind::Outside);
                 match result {
                     Ok(opened) => return Ok((opened, kind)),
-                    Err(Failed::Tls) => {
+                    Err(Failed::Tls | Failed::Closed) => {
                         discard(endpoint);
                         failure = DialFailure::Unreachable;
                     }
@@ -172,6 +199,7 @@ async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
 }
 
 enum Failed {
+    Closed,
     Tls,
     Dial(DialFailure),
 }
@@ -181,7 +209,7 @@ const UNREACHABLE: Failed = Failed::Dial(DialFailure::Unreachable);
 /// TCP and TLS to one address, with this phone's key and the host as the peer that proved its own.
 async fn secure(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, alpn: Alpn) -> Result<(TlsStream<TcpStream>, PublicKey, tls::Peer), Failed> {
     let socket = if endpoint.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(|_| UNREACHABLE)?;
-    if alpn != Alpn::Files {
+    if matches!(alpn, Alpn::Phone | Alpn::Pairing) {
         // A flushed fragment counts as progress. Don't let the kernel take a whole upload on a dead network. A file has the word of
         // the other side for its progress, and would be slowed down by it.
         socket.set_send_buffer_size(64 * 1024).map_err(|_| UNREACHABLE)?;
@@ -202,6 +230,7 @@ async fn secure(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, 
             let stream = TlsConnector::from(Arc::new(config)).connect(tls::server_name(), tcp).await.map_err(|error| {
                 match error.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>()) {
                     Some(rustls::Error::General(why)) => Failed::Dial(DialFailure::Signer(why.clone())),
+                    None if alpn == Alpn::Page && matches!(error.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset) => Failed::Closed,
                     _ => Failed::Tls,
                 }
             })?;
@@ -218,8 +247,8 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
     let (mut stream, phone, peer) = secure(endpoint, host, signer, alpn).await?;
     let mut request = format!("wss://{endpoint}{}", contract::UPGRADE_PATH).into_client_request().map_err(|_| UNREACHABLE)?;
     let limit = match alpn {
-        // Nothing dials here for a file, which has no upgrade.
-        Alpn::Phone | Alpn::Files => {
+        Alpn::Files | Alpn::Page => return Err(UNREACHABLE),
+        Alpn::Phone => {
             request.headers_mut().insert(contract::CONTRACT_HEADER, contract::CONTRACT.into());
             16 << 20
         }

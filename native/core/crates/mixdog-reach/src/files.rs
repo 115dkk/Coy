@@ -43,19 +43,40 @@ impl LastHeard {
 /// The bytes of a connection a paired phone made for a file. Nothing of it has been read. Dropped, it is closed and its place is
 /// free.
 pub struct FilesStream {
-    pub(crate) stream: Box<PhoneStream>,
-    pub(crate) end: CancellationToken,
+    pub(crate) stream: PageStream,
     pub(crate) heard: LastHeard,
     pub(crate) talked: watch::Receiver<Option<Instant>>,
+}
+
+/// A connection beside the conversation. A page needs no more than this, even after hours of silence.
+pub struct PageStream {
+    pub(crate) stream: Box<PhoneStream>,
+    pub(crate) end: CancellationToken,
     /// After the stream, so that the socket is gone when the place is free.
     pub(crate) _place: Place,
+}
+
+impl PageStream {
+    pub fn end(&self) -> CancellationToken {
+        self.end.clone()
+    }
+
+    pub fn socket(&self) -> &tokio::net::TcpStream {
+        self.stream.get_ref().0.stream()
+    }
+}
+
+impl AsyncRead for PageStream {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
 }
 
 impl FilesStream {
     /// Ends the connection at once when it fires, whatever it waits for. It fires by itself when the phone is removed, when access
     /// goes off, when the core stops, and when the phone has made a newer one in its place.
     pub fn end(&self) -> CancellationToken {
-        self.end.clone()
+        self.stream.end()
     }
 
     /// When the phone's conversation last carried something, for a transfer that gives way to it.
@@ -76,6 +97,20 @@ impl AsyncRead for FilesStream {
 }
 
 impl AsyncWrite for FilesStream {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+impl AsyncWrite for PageStream {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         Pin::new(&mut self.stream).poll_write(cx, buf)
     }

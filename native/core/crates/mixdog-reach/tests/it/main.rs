@@ -4,6 +4,7 @@ mod access;
 mod bench;
 mod entering;
 mod files;
+mod page;
 mod pairing;
 mod phone;
 mod program;

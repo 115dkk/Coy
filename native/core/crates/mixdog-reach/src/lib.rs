@@ -31,6 +31,7 @@ mod talk;
 
 pub use addresses::invitation_addresses;
 pub use files::FilesStream;
+pub use files::PageStream;
 pub use gateway::Core;
 pub use gateway::Gateway;
 pub use gateway::GatewayIn;

@@ -55,6 +55,7 @@ use crate::door::Tls;
 use crate::files;
 use crate::files::FilesStream;
 use crate::files::LastHeard;
+use crate::files::PageStream;
 use crate::identity;
 use crate::identity::IdentityError;
 use crate::listen;
@@ -172,6 +173,8 @@ pub trait Core: Send + Sync {
 
     /// A paired phone made a connection for a file. Returns at once; what serves the connection keeps the stream until it is done.
     fn serve_files(&self, association: &str, stream: FilesStream);
+    /// Like `serve_files`, but a silent page never makes way for a newer one. A core without pages closes it.
+    fn serve_page(&self, _association: &str, _stream: PageStream) {}
 
     /// Up interfaces and their prefix lengths. Zero means unknown.
     fn interfaces(&self) -> Vec<(IpAddr, u8)>;
@@ -272,16 +275,17 @@ struct Connection {
     initialized: Arc<Notify>,
 }
 
-/// One phone's connection for a file, until its stream is dropped.
-struct Filing {
+/// One phone's connection for a file or page, until its stream is dropped.
+struct Beside {
     outside: bool,
     generation: u64,
     association: AssociationId,
     end: CancellationToken,
-    heard: LastHeard,
+    /// Only files compete by the time they were last heard.
+    heard: Option<LastHeard>,
 }
 
-/// The place of a connection for a file. Dropped, it is free.
+/// The place of a connection for a file or page. Dropped, it is free.
 pub(crate) struct Place {
     inner: Weak<Inner>,
     generation: u64,
@@ -290,7 +294,7 @@ pub(crate) struct Place {
 impl Drop for Place {
     fn drop(&mut self) {
         if let Some(inner) = self.inner.upgrade() {
-            inner.live().files.retain(|filing| filing.generation != self.generation);
+            inner.live().beside.retain(|filing| filing.generation != self.generation);
         }
     }
 }
@@ -309,7 +313,7 @@ struct Live {
     standing: Standing,
     host: Option<KeyDigest>,
     connections: Vec<Connection>,
-    files: Vec<Filing>,
+    beside: Vec<Beside>,
     /// When each phone's conversation last carried something, for its files.
     talks: Talks,
     generations: u64,
@@ -388,7 +392,7 @@ impl Gateway {
             phones,
             standing,
             connections: Vec::new(),
-            files: Vec::new(),
+            beside: Vec::new(),
             talks: Talks::new(),
             generations: 0,
             seen: false,
@@ -611,7 +615,7 @@ impl Gateway {
             let mut live = self.inner.live();
             live.stopping = true;
             live.close(|_| true, CloseCode::GoingAway);
-            live.cut_files(|_| true);
+            live.cut_beside(|_| true);
         }
         self.inner.stop.cancel();
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
@@ -676,9 +680,9 @@ impl Live {
         }
     }
 
-    /// Ends the connections for files of the phones `which` picks. There is no goodbye: a transfer goes on where it stopped.
-    fn cut_files(&self, which: impl Fn(&AssociationId) -> bool) {
-        for filing in self.files.iter().filter(|filing| which(&filing.association)) {
+    /// Ends the connections for files and pages of the phones `which` picks. There is no goodbye: a transfer goes on where it stopped.
+    fn cut_beside(&self, which: impl Fn(&AssociationId) -> bool) {
+        for filing in self.beside.iter().filter(|filing| which(&filing.association)) {
             filing.end.cancel();
         }
     }
@@ -793,10 +797,10 @@ impl Inner {
         live.settings = settings;
         if !live.settings.enabled {
             live.close(|_| true, CloseCode::GoingAway);
-            live.cut_files(|_| true);
+            live.cut_beside(|_| true);
         } else if !live.settings.outside_on() {
             live.close(|connection| connection.outside, CloseCode::GoingAway);
-            for file in live.files.iter().filter(|f| f.outside) {
+            for file in live.beside.iter().filter(|f| f.outside) {
                 file.end.cancel();
             }
         }
@@ -879,7 +883,7 @@ impl Inner {
     fn association_ended(&self, live: &Live, id: &str) {
         let connections = live.connections.iter().filter(|c| c.association.as_str() == id).map(|c| c.id).collect();
         live.close(|c| c.association.as_str() == id, CloseCode::PolicyViolation);
-        live.cut_files(|association| association.as_str() == id);
+        live.cut_beside(|association| association.as_str() == id);
         self.core.association_ended(id, connections);
     }
 
@@ -993,6 +997,7 @@ impl Inner {
         }
         match alpn {
             Alpn::Phone => live.is_open_to_phones().then(|| Arc::clone(&tls.phones)),
+            Alpn::Page => live.is_open_to_phones().then(|| Arc::clone(&tls.page)),
             Alpn::Files => live.is_open_to_phones().then(|| Arc::clone(&tls.files)),
             Alpn::Pairing => (live.waiting.is_some() && !live.stopping).then(|| Arc::clone(&tls.pairing)),
         }
@@ -1054,38 +1059,51 @@ impl Inner {
         self.core.serve(accepted);
     }
 
-    /// [`let_in`](Self::let_in) for a connection for a file. From the question to the entry in `files` nobody else has the lock.
+    fn let_page_in(self: &Arc<Self>, outside: bool, key: &PublicKey, stream: Box<PhoneStream>, end: CancellationToken) {
+        if let Some((association, stream)) = self.beside(outside, key, stream, end, None) {
+            self.core.serve_page(association.as_str(), stream);
+        }
+    }
+
     fn let_file_in(self: &Arc<Self>, outside: bool, key: &PublicKey, stream: Box<PhoneStream>, end: CancellationToken) {
-        let (association, stream) = {
-            let mut live = self.live();
-            let digest = key.digest();
-            let known = if live.is_open_to_phones() && (!outside || live.settings.outside_on()) {
-                live.phones.iter().find(|phone| phone.has_key(&digest))
-            } else {
-                None
-            };
-            let Some(association) = known.map(|phone| phone.id.clone()) else {
-                tracing::info!("a phone that was removed or shut out while it connected for a file is not let in");
-                return;
-            };
-            let own: Vec<_> = live.files.iter().enumerate().filter(|(_, other)| other.association == association).collect();
-            if own.len() >= files::MOST
-                && let Some(at) = own.iter().min_by_key(|(_, other)| other.heard.at()).map(|(at, _)| *at)
-            {
-                // A phone makes no more than that at a time. After a change of its network it makes them anew while the old ones are
-                // still taken for alive here, for as long as a silent line may be.
-                tracing::debug!("the longest silent connection of a phone makes room for a new one");
-                live.files.remove(at).end.cancel();
+        let heard = LastHeard::now();
+        if let Some((association, stream)) = self.beside(outside, key, stream, end, Some(heard.clone())) {
+            let talked = talk::of(&mut self.live().talks, &association).subscribe();
+            self.core.serve_files(association.as_str(), FilesStream { stream, heard, talked });
+        }
+    }
+
+    /// From the check of the key to taking a place nobody else has the lock.
+    fn beside(
+        self: &Arc<Self>,
+        outside: bool,
+        key: &PublicKey,
+        stream: Box<PhoneStream>,
+        end: CancellationToken,
+        heard: Option<LastHeard>,
+    ) -> Option<(AssociationId, PageStream)> {
+        let mut live = self.live();
+        if !live.is_open_to_phones() || (outside && !live.settings.outside_on()) {
+            return None;
+        }
+        let digest = key.digest();
+        let association = live.phones.iter().find(|phone| phone.has_key(&digest))?.id.clone();
+        let own = live.beside.iter().enumerate().filter(|(_, other)| other.association == association && other.heard.is_some() == heard.is_some());
+        if heard.is_none() {
+            if own.count() >= 32 {
+                return None;
             }
-            live.generations += 1;
-            let generation = live.generations;
-            let talked = talk::of(&mut live.talks, &association).subscribe();
-            let heard = LastHeard::now();
-            live.files.push(Filing { outside, generation, association: association.clone(), end: end.clone(), heard: heard.clone() });
-            let place = Place { inner: Arc::downgrade(self), generation };
-            (association, FilesStream { stream, end, heard, talked, _place: place })
-        };
-        self.core.serve_files(association.as_str(), stream);
+        } else if own.clone().count() >= files::MOST
+            && let Some((at, _)) = own.min_by_key(|(_, other)| other.heard.as_ref().map(LastHeard::at))
+        {
+            // After a change of network the phone makes its file connections anew while the old ones still look alive here.
+            live.beside.remove(at).end.cancel();
+        }
+        live.generations += 1;
+        let generation = live.generations;
+        live.beside.push(Beside { outside, generation, association: association.clone(), end: end.clone(), heard });
+        let place = Place { inner: Arc::downgrade(self), generation };
+        Some((association, PageStream { stream, end, _place: place }))
     }
 
     /// The connection `generation` is closing: the phone is gone from it, whatever becomes of its socket.
@@ -1311,9 +1329,10 @@ async fn open(
             let system = |error: tls::TlsError| (ListenerFailure::System, error.to_string());
             let known: Arc<dyn ClientKeys> = Arc::new(Known(Arc::downgrade(inner)));
             let phones = tls::server_config(Arc::clone(&key), Arc::clone(&known)).map_err(system)?;
+            let page = tls::page_server_config(Arc::clone(&key), known.clone()).map_err(system)?;
             let files = tls::files_server_config(Arc::clone(&key), known).map_err(system)?;
             let pairing = tls::pairing_server_config(Arc::clone(&key)).map_err(system)?;
-            let made = (digest, Arc::new(Tls { phones: Arc::new(phones), files: Arc::new(files), pairing: Arc::new(pairing) }));
+            let made = (digest, Arc::new(Tls { page: Arc::new(page), phones: Arc::new(phones), files: Arc::new(files), pairing: Arc::new(pairing) }));
             identity.insert(made).clone()
         }
     };
@@ -1375,6 +1394,12 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
             drop(stranger);
             if !cut.is_cancelled() {
                 mixdog_rt::spawn("reach.attach", TaskClass::Control, async move { inner.let_in(outside, &key, read, write, cut) });
+            }
+        }
+        Ok(Ok(Entered::Page { key, stream })) => {
+            drop(stranger);
+            if !cut.is_cancelled() {
+                inner.let_page_in(outside, &key, stream, cut);
             }
         }
         Ok(Ok(Entered::Files { key, stream })) => {
