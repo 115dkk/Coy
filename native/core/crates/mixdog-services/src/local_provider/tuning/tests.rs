@@ -271,7 +271,7 @@ async fn the_winner_reaches_a_waiting_request_and_a_cancelled_rerun_preserves_it
     script.entered.notified().await;
     let job = p.installs.status().pop().unwrap();
     assert_eq!(job["candidate"], "ubatch-2048");
-    assert_eq!((job["done"].as_u64(), job["total"].as_u64()), (Some(1), Some(3)));
+    assert_eq!((job["done"].as_u64(), job["total"].as_u64()), (Some(1), Some(4)));
     let request = {
         let p = p.clone();
         tokio::spawn(async move { p.queue.run(None, |cancel| p.ensure_server(ID, Some(cancel))).await.unwrap().unwrap() })
@@ -306,6 +306,27 @@ async fn the_winner_reaches_a_waiting_request_and_a_cancelled_rerun_preserves_it
     let token = p.model_details(ID).await.unwrap()["confirmationToken"].as_str().unwrap().to_owned();
     p.delete_model(&token).await.unwrap();
     assert!(!saved.exists());
+}
+
+#[tokio::test]
+async fn a_computer_that_was_busy_during_the_first_run_makes_no_winner() {
+    use Response::*;
+    let dir = tempfile::tempdir().unwrap();
+    let script = Arc::new(Script::default());
+    let p = scripted(dir.path(), script.clone()).await;
+    script.responses.lock().unwrap().extend([Speed(1.0), Speed(20.0), Speed(19.0), Speed(20.0)]);
+    wait(start(&p).await.1).await.unwrap();
+    let record = Record::read(dir.path(), ID).unwrap();
+    assert_eq!(record.settings, []);
+    assert_eq!((record.before, record.best), (speed(20.0), speed(20.0)));
+    assert!(!script.starts.lock().unwrap().last().unwrap().contains(&"--ubatch-size".to_owned()));
+
+    // A real winner stays, and what it is compared with is the better of the two runs.
+    script.responses.lock().unwrap().extend([Speed(1.0), Speed(40.0), Speed(40.0), Speed(20.0)]);
+    wait(start(&p).await.1).await.unwrap();
+    let record = Record::read(dir.path(), ID).unwrap();
+    assert_eq!(record.settings, [Setting::LargeBatch]);
+    assert_eq!((record.before, record.best), (speed(20.0), speed(40.0)));
 }
 
 #[tokio::test]

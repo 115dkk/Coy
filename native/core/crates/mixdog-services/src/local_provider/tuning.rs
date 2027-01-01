@@ -181,6 +181,17 @@ impl Record {
         }
         self.attempts.push(Attempt { settings, speeds });
     }
+
+    /// `again` is a second run without settings. The better of the two is what the winner has to beat.
+    fn defend(&mut self, again: Option<LocalSpeeds>) {
+        self.attempts.push(Attempt { settings: Vec::new(), speeds: again });
+        let Some(speed) = again.filter(|speed| step(*speed) < step(self.before)) else { return };
+        self.before = speed;
+        if step(self.best) > 0.95 * step(speed) {
+            self.best = speed;
+            self.settings.clear();
+        }
+    }
 }
 
 fn progress(publish: &Progress, done: usize, total: usize, candidate: &str) {
@@ -217,7 +228,7 @@ impl LocalProvider {
         let target = Target { version: slot.version, card: card.as_ref().map(Card::from), window };
         let choices = candidates(card.as_ref(), bytes, features);
         let mut trial = Trial { target, hardware, card, settings: Vec::new() };
-        let total = choices.len() + 1;
+        let total = choices.len() + 2;
         progress(&publish, 0, total, "default");
         let (before, mut fastest) = self.measure(id, &trial, &cancel, FIRST_TRIAL).await?;
         let before = before?;
@@ -238,6 +249,13 @@ impl LocalProvider {
                 fastest = fastest.min(took);
             }
             record.consider(std::mem::take(&mut trial.settings), speeds);
+        }
+        // Other work on the computer slows one run and not the next: where only the first was slow, everything after it looks faster.
+        if !record.settings.is_empty() {
+            progress(&publish, record.attempts.len(), total, "default");
+            trial.settings.clear();
+            let (again, _) = self.measure(id, &trial, &cancel, limit(fastest)).await?;
+            record.defend(again.ok());
         }
         if cancel.is_cancelled() || !commit() {
             return Err(ProviderError::Failed("aborted".into()));
