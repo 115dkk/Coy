@@ -9,7 +9,7 @@ use coy_i18n::{Arg, Strings};
 #[cfg(test)]
 use coy_presentation::cache::WORTH_TOKENS;
 use coy_presentation::cache::{
-    Cache, CacheGoneWhy, CacheKeepStopped, CacheStatus, KeepAct, Keeps, Next, PromptCacheSettings, Stand, Work, changes_in, shown_ms,
+    Cache, CacheGoneWhy, CacheKeepStopped, CacheStatus, Due, KeepAct, Keeps, Next, PromptCacheSettings, Stand, Work, changes_in, shown_ms,
 };
 use coy_presentation::reading::short_tokens;
 use gpui_kit::component::{h_flex, v_flex};
@@ -42,9 +42,12 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
     let count = (cache.refreshed > 0).then(|| strings.t_with("Refreshes so far: {{done}}.", &[("done", Arg::Int(cache.refreshed.into()))]));
     let Said { beside, left, below } = match cache.stand(now) {
         Stand::Live { left_ms, about } => {
-            let time = elapsed(strings, shown_ms(left_ms).unsigned_abs());
-            let key = if about { "about {{time}} left" } else { "{{time}} left" };
-            Said { beside: Some(strings.t_with(key, &[("time", Arg::Str(&time))])), left: None, below: kept(strings, &cache, now) }
+            let (key, wait) = match cache.due(now) {
+                Some(Due { work, wait_ms }) => (coming(work, wait_ms.is_some()), wait_ms.unwrap_or_default()),
+                None => (if about { "about {{time}} left" } else { "{{time}} left" }, left_ms),
+            };
+            let time = elapsed(strings, shown_ms(wait).unsigned_abs());
+            Said { beside: Some(strings.t_with(key, &[("time", Arg::Str(&time))])), left: None, below: kept(&cache).map(words).into_iter().collect() }
         }
         Stand::Ended { at } => {
             let ended = at.and_then(|end| moment(strings, end, now)).map(|time| strings.t_with("ended at {{time}}", &[("time", Arg::Str(&time))]));
@@ -52,17 +55,18 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
         }
         Stand::Lost { why } => {
             let what = match why {
-                CacheGoneWhy::Rewritten => "The context was changed since the last answer.",
-                CacheGoneWhy::Provider => "The conversation goes on with another provider.",
-                CacheGoneWhy::Model => "The conversation goes on with another model.",
-                CacheGoneWhy::Account => "The conversation goes on with another account.",
+                // The line in the conversation says what was changed.
+                CacheGoneWhy::Rewritten => None,
+                CacheGoneWhy::Provider => Some("The conversation goes on with another provider."),
+                CacheGoneWhy::Model => Some("The conversation goes on with another model."),
+                CacheGoneWhy::Account => Some("The conversation goes on with another account."),
                 CacheGoneWhy::Expired => return Said::default(),
             };
             let left = cache.front_at(now).and_then(|front| {
                 let (time, tokens) = (moment(strings, front.expires_at, now)?, short_tokens(i64::try_from(front.tokens).unwrap_or(i64::MAX)));
                 Some([strings.t_with(LEFT, &[("tokens", Arg::Str(&tokens))]), strings.t_with(UNTIL, &[("time", Arg::Str(&time))])])
             });
-            Said { beside: Some(words(GONE)), left, below: [words(what)].into_iter().chain(after()).collect() }
+            Said { beside: Some(words(if what.is_some() { GONE } else { ANEW })), left, below: what.map(words).into_iter().chain(after()).collect() }
         }
         Stand::Open => Said { beside: None, left: None, below: vec![words("This provider does not say how long it holds the cache.")] },
     };
@@ -73,6 +77,8 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
 }
 
 const GONE: &str = "gone";
+/// After a compaction or a tidying: the next message writes the cache of what is left.
+const ANEW: &str = "created with your next message";
 const NO_REFRESH: &str = "The refreshes are stopped. Your next message starts them again.";
 const NO_COMPACTION: &str = "The compaction is cancelled. Your next message schedules it again.";
 const NO_TIDYING: &str = "The tidying is cancelled. Your next message schedules it again.";
@@ -82,11 +88,21 @@ const UNTIL: &str = "until {{time}}";
 const REFUSED: &str = "The cache setting could not be changed. Try again.";
 const HELD: &str = "Your next message goes on from the summary that was written before the end.";
 
-/// Why it is not refreshed any more, and what is done before its end.
-fn kept(strings: &Strings, cache: &Cache, now: i64) -> Vec<String> {
-    let words = |key: &str| strings.t(key).into_owned();
-    let due = cache.keeps.and_then(Keeps::at);
-    let why = match (cache.keeps, cache.stopped) {
+/// What Coy does with it before its end, beside the word: when that is (`waits`), or that it is under way.
+fn coming(work: Work, waits: bool) -> &'static str {
+    match (work, waits) {
+        (Work::Refresh, true) => "refresh in {{time}}",
+        (Work::Compact, true) => "compaction in {{time}}",
+        (Work::Tidy, true) => "tidying in {{time}}",
+        (Work::Refresh, false) => "refreshing now",
+        (Work::Compact, false) => "compacting now",
+        (Work::Tidy, false) => "tidying now",
+    }
+}
+
+/// Why it is not refreshed any more.
+fn kept(cache: &Cache) -> Option<&'static str> {
+    match (cache.keeps, cache.stopped) {
         (Some(Keeps::Held { resumes: Work::Compact }), _) => Some(NO_COMPACTION),
         (Some(Keeps::Held { resumes: Work::Tidy }), _) => Some(NO_TIDYING),
         (Some(Keeps::Held { resumes: Work::Refresh }), _) => Some(NO_REFRESH),
@@ -94,16 +110,7 @@ fn kept(strings: &Strings, cache: &Cache, now: i64) -> Vec<String> {
         (_, Some(_)) if cache.held => Some(NO_REFRESH),
         (_, Some(why)) => stopped(why),
         (_, None) => None,
-    };
-    let next = due.zip(cache.keeps).and_then(|(at, keep)| {
-        let (then, busy) = match keep.work() {
-            Work::Refresh => ("Coy refreshes it at {{time}}.", "Coy is refreshing it."),
-            Work::Compact => ("Coy compacts the conversation at {{time}}.", "Coy is compacting the conversation."),
-            Work::Tidy => ("The model tidies its context at {{time}}.", "The model is tidying its context."),
-        };
-        if at <= now { Some(words(busy)) } else { Some(strings.t_with(then, &[("time", Arg::Str(&moment(strings, at, now)?))])) }
-    });
-    why.map(words).into_iter().chain(next).collect()
+    }
 }
 
 fn stopped(why: CacheKeepStopped) -> Option<&'static str> {
@@ -144,7 +151,6 @@ fn next_words(next: Next) -> &'static str {
         Next::Summary => "Your next message goes on from a summary of the conversation.",
         Next::Held => HELD,
         Next::Whole => "Your next message sends the whole conversation again.",
-        Next::AsIs => "Your next message sends it as it is now.",
     }
 }
 
@@ -274,7 +280,7 @@ mod tests {
     use mixdog_app_protocol::v2::cache::{CacheProof, CacheStatus, PromptCacheSettings};
     use serde_json::{Value, json};
 
-    use super::{Cache, GONE, HELD, LEFT, NO_COMPACTION, NO_REFRESH, NO_TIDYING, REFUSED, Said, UNTIL, WORTH_TOKENS, button, changes_in, next, said};
+    use super::{ANEW, Cache, GONE, HELD, LEFT, NO_COMPACTION, NO_REFRESH, NO_TIDYING, REFUSED, Said, UNTIL, WORTH_TOKENS, Work, button, changes_in, coming, next, said};
     use crate::strings::tests::untranslated;
 
     const NOW: i64 = 1_798_000_320_000;
@@ -328,23 +334,31 @@ mod tests {
     #[test]
     fn it_says_what_is_done_before_the_end_and_why_nothing_is() {
         let below = |keep: Value| told(&live(600_000, keep), None, 0).1;
-        let does = |action: &str, wait: Option<i64>| {
-            let mut keep = json!({ "action": action, "done": 0, "most": 19 });
+        let does = |action: &str, edits: bool, wait: Option<i64>| {
+            let mut keep = json!({ "action": action, "edits": edits, "done": 0, "most": 19 });
             if let Some(wait) = wait {
                 keep["actsAt"] = json!(NOW + wait);
             }
-            below(keep)
+            told(&live(600_000, keep), None, 0)
         };
-        assert!(does("refresh", Some(60_000)).starts_with("Coy refreshes it at "));
-        assert!(does("summary", Some(60_000)).starts_with("Coy compacts the conversation at "));
-        assert_eq!([does("refresh", Some(0)), does("summary", Some(-5))], ["Coy is refreshing it.", "Coy is compacting the conversation."]);
-        assert_eq!([does("refresh", None), does("summary", None)], ["", "A summary is ready."]);
+        let beside = |action: &str, edits: bool, wait: i64| {
+            let (beside, below) = does(action, edits, Some(wait));
+            assert_eq!(below, "", "the line says it all");
+            beside
+        };
+        // What is to come is counted down to its own moment, and not to the end behind it.
+        assert_eq!(beside("refresh", false, 540_000), "refresh in 9m");
+        assert_eq!(beside("summary", false, 540_000), "compaction in 9m");
+        assert_eq!(beside("summary", true, 119_000), "tidying in 1m 59s");
+        assert_eq!([beside("refresh", false, 0), beside("summary", false, -5), beside("summary", true, -5)], ["refreshing now", "compacting now", "tidying now"]);
+        let left = || "10m left".to_owned();
+        assert_eq!([does("refresh", false, None), does("summary", false, None)], [(left(), String::new()), (left(), "A summary is ready.".into())]);
         let stopped = |why: &str| below(json!({ "action": "refresh", "done": 0, "most": 19, "stopped": why }));
         assert_eq!(stopped("off"), "", "the person knows");
         // Every one of this conversation counts, and not only those since the last message.
         let counted = |refreshed: u32, left: i64, keep: Value| told(&CacheStatus { refreshed: Some(refreshed), ..live(left, keep) }, None, 0).1;
         let refresh = json!({ "action": "refresh", "actsAt": NOW + 60_000, "done": 1, "most": 19 });
-        assert!(counted(3, 600_000, refresh).ends_with(". Refreshes so far: 3."));
+        assert_eq!(counted(3, 600_000, refresh), "Refreshes so far: 3.");
         let most = || json!({ "action": "refresh", "done": 19, "most": 19, "stopped": "most" });
         assert_eq!(counted(23, 600_000, most()), "Refreshes so far: 23. Another one would cost more than it saves.");
         assert_eq!(
@@ -357,13 +371,14 @@ mod tests {
         assert_eq!([held("refresh", false), held("summary", false), held("summary", true)], [NO_REFRESH, NO_COMPACTION, NO_TIDYING]);
         // What comes although it is not refreshed any more.
         let last = |why: &str, held: bool| {
-            below(json!({ "action": "summary", "edits": true, "actsAt": NOW + 60_000, "canStop": true, "stopped": why, "held": held, "done": 0, "most": 19 }))
+            let keep = json!({ "action": "summary", "edits": true, "actsAt": NOW + 540_000, "canStop": true, "stopped": why, "held": held, "done": 0, "most": 19 });
+            let (beside, below) = told(&live(600_000, keep), None, 0);
+            assert_eq!(beside, "tidying in 9m");
+            below
         };
-        assert!(last("off", true).starts_with(&format!("{NO_REFRESH} The model tidies its context at ")));
-        assert!(last("off", false).starts_with("The model tidies its context at "), "it is off for all, which the person knows");
-        assert!(last("provider", false).starts_with("This provider's cache cannot be refreshed. The model tidies its context at "));
-        // The moment to act comes before the next full minute.
-        assert_eq!(changes_in(&live(650_000, json!({ "actsAt": NOW + 7_000, "action": "refresh", "done": 0, "most": 19 })), NOW), Some(7_000));
+        assert_eq!(last("off", true), NO_REFRESH);
+        assert_eq!(last("off", false), "", "it is off for all, which the person knows");
+        assert_eq!(last("provider", false), "This provider's cache cannot be refreshed.");
     }
 
     #[test]
@@ -401,18 +416,15 @@ mod tests {
         assert_eq!(told(&gone("expired"), None, 0), (GONE.into(), String::new()));
         let model = told(&gone("model"), Some(&settings("leave", true)), 50_000);
         assert_eq!(model, (GONE.into(), format!("The conversation goes on with another model. {whole}")));
-        // What the person just shaped goes out as they shaped it.
-        assert_eq!(
-            next(&gone("rewritten"), "headEdits", true, 50_000),
-            "The context was changed since the last answer. Your next message sends it as it is now."
-        );
+        // The conversation has a line of its own about what was changed.
+        assert_eq!(told(&gone("rewritten"), Some(&settings("headEdits", true)), 50_000), (ANEW.into(), String::new()));
         let mut front = gone("rewritten");
         front.front = serde_json::from_value(json!({ "tokens": 11_830, "expiresAt": NOW + 600_000 })).unwrap();
         let said = said(&Strings::new(Locale::Ko), &front, Some(&settings("leave", true)), 50_000, NOW);
         let [left, until] = said.left.expect("what is left");
         assert_eq!(left, "잔여 캐시: 약 11.8k");
         assert!(until.ends_with("까지"), "{until}");
-        assert_eq!(said.below.len(), 2, "the sentences are those of any other change: {:?}", said.below);
+        assert_eq!(said.below, [] as [String; 0]);
         assert_eq!(changes_in(&front, NOW), Some(1), "it goes from the line in time");
     }
 
@@ -444,8 +456,7 @@ mod tests {
             "about {{time}} left",
             "{{time}} left",
             "ended at {{time}}",
-            "The context was changed since the last answer.",
-            "Your next message sends it as it is now.",
+            ANEW,
             "The conversation goes on with another provider.",
             "The conversation goes on with another model.",
             "The conversation goes on with another account.",
@@ -458,13 +469,8 @@ mod tests {
             "The provider had dropped it when Coy went to refresh it.",
             "Coy could not refresh it.",
             "A summary is ready.",
-            "Coy is compacting the conversation.",
-            "The model is tidying its context.",
-            "Coy is refreshing it.",
-            "Coy compacts the conversation at {{time}}.",
-            "The model tidies its context at {{time}}.",
-            "Coy refreshes it at {{time}}.",
         ];
-        assert_eq!(untranslated(next.into_iter().chain(more)), [] as [String; 0]);
+        let coming = [Work::Refresh, Work::Compact, Work::Tidy].into_iter().flat_map(|work| [coming(work, true), coming(work, false)]);
+        assert_eq!(untranslated(next.into_iter().chain(more).chain(coming)), [] as [String; 0]);
     }
 }

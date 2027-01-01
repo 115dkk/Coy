@@ -57,7 +57,7 @@ fn tidies() -> Script {
                 meta: Default::default(),
             };
             run.port.item_started(deciding).await.expect("shown");
-            run.port.context_changed(ContextChange { replacement, row: row("done"), first: true }, moves).await.expect("edited");
+            run.port.context_changed(ContextChange { replacement, row: row("done"), first: true, reading: None }, moves).await.expect("edited");
             run.port.commit_item(visible_row("a3", "assistant", json!({ "role": "assistant", "content": "Go on." }))).await.expect("answer");
             RunOutcome::Completed(Default::default())
         })

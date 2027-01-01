@@ -179,6 +179,14 @@ pub(super) fn snapshot_tools(
     }
     out
 }
+/// The next turn strips the thinking that was signed under a context before it was rewritten: no request carries it again.
+pub(super) fn still_sent(header: &serde_json::Map<String, Value>, rows: Vec<Value>) -> Vec<Value> {
+    if header.contains_key("contextEstimate") && header.get("thinkingRebindPending") == Some(&Value::Bool(true)) {
+        super::thinking_binding::rebind_to_changed_prefix(&rows).0
+    } else {
+        rows
+    }
+}
 pub(super) fn tool_annotations(docs: &[Value]) -> HashMap<String, ToolAnnotations> {
     docs.iter()
         .filter_map(|doc| {
@@ -281,6 +289,7 @@ impl LiveContextWorld {
         let active = emptied || self.session.has_user_conversation(&rows) || rows.iter().any(is_summary_anchor);
         // Header-only: the rows read are a tail, which the counts below must not take for the conversation.
         let rows = if header_only { Vec::new() } else { rows };
+        let rows = still_sent(&header, rows);
         // Node's `session.messages` lead with the system blocks the request is sent with; the turn builds its request from the
         // same header fields (`system_messages`), so the status counts that request, not the transcript alone.
         let messages = super::factory::session_messages(&header, &rows).map_err(|e| failed(DOMAIN, e))?;
@@ -488,10 +497,14 @@ pub(crate) mod tests {
 
     /// Read a new thread's stored header through the real gauge, with an empty transcript and no provider.
     pub(crate) async fn new_thread_status(thread: ThreadId, header: serde_json::Map<String, Value>) -> Value {
+        status_of(thread, header, vec![]).await
+    }
+
+    async fn status_of(thread: ThreadId, header: serde_json::Map<String, Value>, committed: Vec<Value>) -> Value {
         use mixdog_ai::input_count::{CountWatch, PartCounter};
         use mixdog_ai::tokenizer::TextCounts;
         use mixdog_core_session::session::thread_context::{ContextStatusHost, LiveContextStatus};
-        let running = Arc::new(Running { header, committed: vec![], live: vec![] });
+        let running = Arc::new(Running { header, committed, live: vec![] });
         let world = LiveContextWorld {
             threads: running.clone(),
             messages: running.clone(),
@@ -537,6 +550,32 @@ pub(crate) mod tests {
         }
         let counted = new_thread_status(ThreadId::from("s_a"), measured("anthropic", "m")).await;
         assert_eq!((counted["usedTokens"].as_u64(), &counted["currentEstimatedTokens"]), (Some(used.div_ceil(2)), &cleared["currentEstimatedTokens"]));
+    }
+
+    /// The thinking that was signed under a context before it was rewritten stays in the rows until the next turn strips it.
+    #[tokio::test]
+    async fn a_rewritten_context_is_counted_without_the_thinking_that_no_request_carries_again() {
+        let answer = |thinks: bool| {
+            let mut row = json!({ "role": "assistant", "content": "It passes." });
+            if thinks {
+                row["thinkingBlocks"] = json!([{ "type": "thinking", "thinking": "I look at it.", "signature": "c2VhbGVk".repeat(1_000) }]);
+            }
+            vec![json!({ "role": "user", "content": "test it" }), row]
+        };
+        let header = |more: Value| {
+            let mut header = json!({ "id": "s_a", "provider": "anthropic", "model": "m", "contextWindow": 200_000 });
+            header.as_object_mut().expect("header").extend(more.as_object().expect("fields").clone());
+            header.as_object().expect("header").clone()
+        };
+        let used = async |more: Value, thinks: bool| {
+            let status = status_of(ThreadId::from("s_a"), header(more), answer(thinks)).await;
+            (status["usedTokens"].as_u64().expect("a figure"), status["messages"]["semantic"]["reasoning"]["count"].as_u64())
+        };
+        let (carried, without) = (used(json!({}), true).await, used(json!({}), false).await);
+        assert!(carried.0 > without.0 + 1_000 && carried.1 == Some(1), "{carried:?} {without:?}");
+        assert_eq!(used(json!({ "contextEstimate": 9, "thinkingRebindPending": true }), true).await, without);
+        // Another reason for a rebind leaves the reading that the provider's count is anchored to.
+        assert_eq!(used(json!({ "thinkingRebindPending": true }), true).await, carried);
     }
 
     /// During a turn the status counts the conversation the next request carries: what came before the turn (here a

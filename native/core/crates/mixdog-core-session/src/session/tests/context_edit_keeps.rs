@@ -38,7 +38,7 @@ fn does_as_told(output: Output) -> Script {
                     parts::take_out(row, iid.as_str(), &part, "[taken out by you]", edit);
                 }
                 replacement.push((run.input_item.clone(), run.input_body.clone()));
-                run.port.context_changed(ContextChange { replacement, row: edit_row(edit), first: true }, moves).await.expect("edited");
+                run.port.context_changed(ContextChange { replacement, row: edit_row(edit), first: true, reading: None }, moves).await.expect("edited");
             }
             let answer = json!({ "role": "assistant", "content": format!("answer to {prompt}"), "providerReplay": { "version": 1, "provider": "x", "items": [{ "type": "text", "text": prompt }] } });
             run.port.commit_item(visible_row(&format!("answer-{turn}"), "assistant", answer)).await.expect("answer");
@@ -218,7 +218,7 @@ async fn a_secret_in_a_title_is_not_stored() {
             let mut row = edit_row("edit-1");
             row["entries"] =
                 json!([{ "id": "t1", "kind": "result", "title": format!("shell \"{command}\""), "tokens": 900, "note": format!("the code is {MARKED_CODE}") }]);
-            run.port.context_changed(ContextChange { replacement, row, first: true }, moves).await.expect("edited");
+            run.port.context_changed(ContextChange { replacement, row, first: true, reading: None }, moves).await.expect("edited");
             RunOutcome::Completed(Default::default())
         })
     }));

@@ -67,6 +67,21 @@ async fn the_compaction_divider_and_estimate_survive_a_restart_until_the_next_me
     let last = last.open_handle(&handle.id, &CallContext::internal("test")).await.expect("reopen after usage");
     assert!(json!(last.cell.view.load_full().state.context).get("contextEstimate").is_none());
     assert!(!last.header_snapshot().contains_key("contextEstimateRatio"));
+    // From a count of the provider to the same gauge's next figure: the divider names both, and not the size of the conversation alone.
+    let snapshot = reopened.model_context(&handle.id).read().await.expect("context").into_iter().map(|(id, _)| id).collect();
+    let header: super::super::turn_ops::CompactionHeader = Box::new(|_, _| {
+        let set = json!({
+            "compaction": {"lastBeforeMessageTokens": 60_000, "lastAfterMessageTokens": 8_000},
+            "contextUsageSnapshot": {"source": "post_compact", "usedTokens": 14_000, "shownTokens": 9_000}
+        });
+        mixdog_store::schema::record::HeaderChange { set: set.as_object().unwrap().clone(), ..Default::default() }
+    });
+    reopened.commit_compaction(&handle.id, snapshot, compaction_record("sum-2", 60, 0), Some(header)).await.expect("commit");
+    let view = again.cell.view.load_full();
+    let row = view.items.iter().rfind(|item| matches!(item.as_ref(), ThreadItem::ContextCompaction { .. })).expect("divider");
+    let row = json!(row.as_ref());
+    assert_eq!((&row["tokensBefore"], &row["tokensAfter"]), (&json!(32_206), &json!(9_000)));
+    assert_eq!(json!(view.state.context)["contextEstimate"], json!({"tokens": 9_000}));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

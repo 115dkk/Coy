@@ -279,7 +279,7 @@ pub async fn tidy_at_rest(
     let id = new_item_id();
     let replacement = edited(&rows, &list.entries, &decided, id.as_str());
     let row = row_of(&shown(id.as_str(), ContextEditState::Done, list.tokens, conversation_tokens(&replacement), taken_entries(&list, &decided), None));
-    still_idle() && directory.commit_context_change(thread, rows, ContextChange { replacement, row, first: true }, true).await.unwrap_or(false)
+    still_idle() && directory.commit_context_change(thread, rows, ContextChange { replacement, row, first: true, reading: None }, true).await.unwrap_or(false)
 }
 
 impl ContextEditor {
@@ -355,7 +355,8 @@ impl ContextEditor {
             let row = row_of(&shown(&id, ContextEditState::Done, before, conversation_tokens(&next), entries.clone(), None));
             let mut replacement = next.clone();
             replacement.push((waiting.input_item.clone(), waiting.input.clone()));
-            if port.context_changed(ContextChange { replacement, row, first: true }, moves).await.is_ok() {
+            let reading = Some(directory.deps().compaction.read_replacement(thread, &now, &replacement).await);
+            if port.context_changed(ContextChange { replacement, row, first: true, reading }, moves).await.is_ok() {
                 committed = Some(next);
                 break;
             }

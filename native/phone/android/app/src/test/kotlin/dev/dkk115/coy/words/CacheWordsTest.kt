@@ -64,12 +64,17 @@ class CacheWordsTest {
     @Test
     fun `it says what is done before the end, and why nothing is`() {
         fun below(keeps: Cache.Keeps) = said(live(600_000, keeps)).second
-        assertEquals("Coy refreshes it at 14:41.", below(Cache.Keeps.Refresh(now + 9 * minute)))
-        assertEquals("Coy compacts the conversation at 14:41.", below(Cache.Keeps.Compact(now + 9 * minute)))
-        assertEquals("The model tidies its context at 14:41.", below(Cache.Keeps.Tidy(now + 9 * minute)))
-        assertEquals("Coy is refreshing it.", below(Cache.Keeps.Refresh(now)))
-        assertEquals("Coy is compacting the conversation.", below(Cache.Keeps.Compact(now - 5)))
-        assertEquals("The model is tidying its context.", below(Cache.Keeps.Tidy(now)))
+        for ((keeps, beside) in listOf(
+            Cache.Keeps.Refresh(now + 9 * minute) to "refresh in 9m",
+            Cache.Keeps.Compact(now + 9 * minute) to "compaction in 9m",
+            Cache.Keeps.Tidy(now + 119_000) to "tidying in 1m 59s",
+            Cache.Keeps.Refresh(now) to "refreshing now",
+            Cache.Keeps.Compact(now - 5) to "compacting now",
+            Cache.Keeps.Tidy(now) to "tidying now",
+        )) {
+            assertEquals(beside to "", said(live(600_000, keeps)))
+        }
+        assertEquals("9분 뒤 압축" to "", said(live(600_000, Cache.Keeps.Compact(now + 9 * minute)), "ko-rKR"))
         assertEquals("A summary is ready.", below(Cache.Keeps.Ready))
         assertEquals("the person knows", "", below(Cache.Keeps.Stopped(Cache.Stop.Off)))
         assertEquals("Another one would cost more than it saves.", below(Cache.Keeps.Stopped(Cache.Stop.Most)))
@@ -78,13 +83,12 @@ class CacheWordsTest {
     }
 
     @Test
-    fun `what is due after the refreshes were stopped stands behind why they were`() {
+    fun `what is due after the refreshes were stopped stands above why they were`() {
         val due = live(600_000, Cache.Keeps.Tidy(now + 9 * minute))
         val stopped = "The refreshes are stopped. Your next message starts them again."
-        assertEquals("$stopped The model tidies its context at 14:41.", said(due.copy(stopped = Cache.Stop.Off, held = true)).second)
-        assertEquals("the person knows", "The model tidies its context at 14:41.", said(due.copy(stopped = Cache.Stop.Off)).second)
-        val provider = said(due.copy(stopped = Cache.Stop.Provider)).second
-        assertEquals("This provider's cache cannot be refreshed. The model tidies its context at 14:41.", provider)
+        assertEquals("tidying in 9m" to stopped, said(due.copy(stopped = Cache.Stop.Off, held = true)))
+        assertEquals("the person knows", "tidying in 9m" to "", said(due.copy(stopped = Cache.Stop.Off)))
+        assertEquals("tidying in 9m" to "This provider's cache cannot be refreshed.", said(due.copy(stopped = Cache.Stop.Provider)))
         fun held(work: Cache.Work) = said(live(600_000, Cache.Keeps.Held(work))).second
         assertEquals(stopped, held(Cache.Work.Refresh))
         assertEquals("The compaction is cancelled. Your next message schedules it again.", held(Cache.Work.Compact))
@@ -93,11 +97,11 @@ class CacheWordsTest {
 
     @Test
     fun `what a change of the context leaves in the cache is told until it ends`() {
-        val cache = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = Cache.Front("11.8k", now + 9 * minute))
+        val cache = Cache(gone = Cache.Gone.Rewritten, again = "33k", front = Cache.Front("11.8k", now + 9 * minute))
         val left = { language: String, at: Long -> words(language).cacheSaid(cache, at).left.map { it.replace('\u00a0', ' ') } }
         assertEquals(listOf("Cache left: about 11.8k", "until 14:41"), left("en-rUS", now))
         assertEquals("잔여 캐시: 약 11.8k", left("ko-rKR", now).first())
-        assertEquals("gone" to "The context was changed since the last answer. Your next message sends it as it is now.", said(cache))
+        assertEquals("created with your next message" to "", said(cache))
         assertEquals(9 * minute, changesIn(cache, now))
         assertEquals(emptyList<String>(), left("en-rUS", now + 9 * minute))
         assertNull("the conversation has a line of its own about it", words("en-rUS").cacheGone(cache, now))
@@ -106,8 +110,8 @@ class CacheWordsTest {
     @Test
     fun `it says how often it was refreshed`() {
         val warm = live(600_000, Cache.Keeps.Refresh(now + 9 * minute)).copy(refreshed = 3)
-        assertEquals("Coy refreshes it at 14:41. Refreshes so far: 3.", said(warm).second)
-        assertEquals("14:41에 캐시를 갱신합니다. 지금까지 캐시를 3회 갱신했습니다.", said(warm, "ko-rKR").second)
+        assertEquals("refresh in 9m" to "Refreshes so far: 3.", said(warm))
+        assertEquals("9분 뒤 갱신" to "지금까지 캐시를 3회 갱신했습니다.", said(warm, "ko-rKR"))
         val most = live(600_000, Cache.Keeps.Stopped(Cache.Stop.Most)).copy(refreshed = 19)
         assertEquals("Refreshes so far: 19. Another one would cost more than it saves.", said(most).second)
         val ended = most.copy(endsAt = now - minute, next = Cache.Next.Whole)
@@ -128,31 +132,23 @@ class CacheWordsTest {
                 "Your next message goes on from a summary of the conversation.",
                 "Your next message goes on from the summary that was written before the end.",
                 whole,
-                "Your next message sends it as it is now.",
             ),
             next,
         )
         assertEquals("gone" to "", said(Cache(gone = Cache.Gone.Expired)))
         assertEquals("gone" to "The conversation goes on with another model. $whole", said(Cache(gone = Cache.Gone.Model, next = Cache.Next.Whole)))
-        assertEquals(
-            "gone" to "The context was changed since the last answer. Your next message sends it as it is now.",
-            said(Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs)),
-        )
         val why = listOf(Cache.Gone.Provider, Cache.Gone.Account).map { said(Cache(gone = it)).second }
         assertEquals(listOf("The conversation goes on with another provider.", "The conversation goes on with another account."), why)
         assertEquals(null to "This provider does not say how long it holds the cache.", said(Cache(open = true, next = Cache.Next.HeadEdits, again = "310k")))
     }
 
-    /** Somebody comes back the next morning, or looks at it shortly before midnight. */
+    /** Somebody comes back the next morning. */
     @Test
-    fun `an end on another day has its day, and what is to come has the time alone`() {
+    fun `an end on another day has its day`() {
         val ended = Cache(endsAt = now - 16 * 60 * minute)
         assertEquals("ended at Dec 22 22:32", said(ended).first)
         assertEquals("12월 22일 22:32에 만료됨", said(ended, "ko-rKR").first)
         assertEquals("Abgelaufen: 22. Dez. 22:32", said(ended, "de-rDE").first)
-        val midnight = now + (9 * 60 + 20) * minute
-        val late = Cache(endsAt = midnight + 40 * minute, keeps = Cache.Keeps.Refresh(midnight + 34 * minute))
-        assertEquals("40m left" to "Coy refreshes it at 00:26.", said(late, at = midnight))
     }
 
     @Test
@@ -163,7 +159,7 @@ class CacheWordsTest {
         assertEquals(listOf("Cache expired"), en.cacheGone(ended.copy(next = null), now))
         val next = Cache.Next.entries.map { en.cacheGone(ended.copy(next = it), now)?.last() }
         val (tidies, summary, whole) = listOf("The head tidies its context first", "It goes on from a summary", "310k tokens are sent anew")
-        assertEquals(listOf(tidies, summary, summary, whole, whole), next)
+        assertEquals(listOf(tidies, summary, summary, whole), next)
         // Another model never had it: nothing has expired there.
         assertEquals("Cache gone", en.cacheGone(ended.copy(gone = Cache.Gone.Model), now)?.first())
         assertEquals("Cache expired", en.cacheGone(ended.copy(gone = Cache.Gone.Expired), now)?.first())

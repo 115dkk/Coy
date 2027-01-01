@@ -620,7 +620,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "cache-front" to
                     usage(asked = UsageAsked(compacts = true)) {
                         val front = Cache.Front("11.8k", inMinutes(47))
-                        val rewritten = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = front)
+                        val rewritten = Cache(gone = Cache.Gone.Rewritten, again = "33k", front = front)
                         talkPlan().cached(rewritten).run {
                             copy(
                                 conversation =

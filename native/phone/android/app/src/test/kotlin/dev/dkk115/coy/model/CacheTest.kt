@@ -21,7 +21,7 @@ class CacheTest {
             Triple(1_000L, 0L, 1),
             Triple(1L, 0L, 1),
         )) {
-            assertEquals("$left", CacheNow.Live(minutes, seconds, true), cacheNow(cache, 4_000_000 - left))
+            assertEquals("$left", CacheNow.Live((minutes * 60 + seconds) * 1_000, true), cacheNow(cache, 4_000_000 - left))
         }
         assertEquals(CacheNow.Ended(4_000_000), cacheNow(cache, 4_000_000))
         assertEquals(CacheNow.Ended(4_000_000), cacheNow(cache, 4_000_001))
@@ -33,7 +33,7 @@ class CacheTest {
         assertEquals(CacheNow.Open, cacheNow(Cache(), 1))
         assertEquals(CacheNow.Ended(null), cacheNow(Cache(gone = Cache.Gone.Expired), 1))
         val cache = Cache(endsAt = 10_000)
-        assertEquals(CacheNow.Live(0, 10, false), cacheNow(cache, 1))
+        assertEquals(CacheNow.Live(10_000, false), cacheNow(cache, 1))
         assertEquals(CacheNow.Ended(10_000), cacheNow(cache.copy(gone = Cache.Gone.Expired), 1))
         for (why in Cache.Gone.entries - Cache.Gone.Expired) {
             assertEquals(CacheNow.Lost(why), cacheNow(cache.copy(gone = why), 1))
@@ -61,9 +61,17 @@ class CacheTest {
             assertEquals("$left", cacheNow(cache, now), cacheNow(cache, now + wait - 1))
             assertNotEquals("$left", cacheNow(cache, now), cacheNow(cache, now + wait))
         }
-        // The moment to act comes before the next full minute, and once it is past it no longer counts.
-        assertEquals(7_000L, changesIn(cache.copy(keeps = Cache.Keeps.Refresh(4_000_000 - 643_000)), 4_000_000 - 650_000))
-        assertEquals(50_001L, changesIn(cache.copy(keeps = Cache.Keeps.Compact(4_000_000 - 651_000)), 4_000_000 - 650_000))
         for (over in listOf(cache.copy(gone = Cache.Gone.Model), cache.copy(open = true), Cache(), cache.copy(endsAt = 1))) assertNull(changesIn(over, 1))
+    }
+    /** The desktop's own cases (`what_is_due_is_counted_down_and_not_the_end_behind_it`). */
+    @Test
+    fun `what is due is counted down, and not the end behind it`() {
+        val cache = Cache(endsAt = 1_000_000, keeps = Cache.Keeps.Tidy(600_000))
+        assertEquals(CacheNow.Live(600_000, false, Cache.Work.Tidy), cacheNow(cache, 0))
+        assertEquals(CacheNow.Live(null, false, Cache.Work.Tidy), cacheNow(cache, 600_000))
+        assertEquals(CacheNow.Ended(1_000_000), cacheNow(cache, 1_000_000))
+        assertEquals(1L, changesIn(cache, 0))
+        assertEquals(50_001L, changesIn(cache.copy(keeps = Cache.Keeps.Compact(650_000)), 0))
+        assertEquals("under way: only the end is left to wait for", 10_001L, changesIn(cache, 690_000))
     }
 }

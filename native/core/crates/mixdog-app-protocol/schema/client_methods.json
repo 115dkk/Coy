@@ -26391,7 +26391,7 @@
               ]
             },
             "tokensBefore": {
-              "description": "Message estimates on the same scale, without the request reserve.",
+              "description": "What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the messages alone, estimated.",
               "format": "uint64",
               "minimum": 0.0,
               "type": [
@@ -26467,7 +26467,7 @@
               "type": "integer"
             },
             "tokensBefore": {
-              "description": "The size of the conversation before and after, estimated.",
+              "description": "What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the conversation alone, estimated.",
               "format": "uint64",
               "minimum": 0.0,
               "type": "integer"

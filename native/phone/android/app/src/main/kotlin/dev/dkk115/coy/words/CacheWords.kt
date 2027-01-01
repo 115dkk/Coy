@@ -28,8 +28,15 @@ fun Resources.cacheSaid(cache: Cache, now: Long): CacheSaid {
 
 private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid = when (stand) {
     is CacheNow.Live -> {
-        val left = elapsed((stand.minutes * 60 + stand.seconds) * 1_000)
-        CacheSaid(text(if (stand.about) R.string.cache_left_about else R.string.cache_left, left), kept(cache, now))
+        val time = stand.time?.let(::elapsed)
+        val words =
+            when (stand.due) {
+                null -> if (stand.about) R.string.cache_left_about else R.string.cache_left
+                Cache.Work.Refresh -> if (time == null) R.string.cache_refresh_now else R.string.cache_refresh_in
+                Cache.Work.Compact -> if (time == null) R.string.cache_compact_now else R.string.cache_compact_in
+                Cache.Work.Tidy -> if (time == null) R.string.cache_tidy_now else R.string.cache_tidy_in
+            }
+        CacheSaid(if (time == null) text(words) else text(words, time), listOfNotNull(kept(cache)?.let { text(it) }))
     }
 
     is CacheNow.Ended -> {
@@ -40,7 +47,8 @@ private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid 
     is CacheNow.Lost -> {
         val why =
             when (stand.why) {
-                Cache.Gone.Rewritten -> text(R.string.cache_rewritten)
+                // The line in the conversation says what was changed.
+                Cache.Gone.Rewritten -> null
                 Cache.Gone.Provider -> text(R.string.cache_other_provider)
                 Cache.Gone.Model -> text(R.string.cache_other_model)
                 Cache.Gone.Account -> text(R.string.cache_other_account)
@@ -50,7 +58,8 @@ private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid 
             cache.frontAt(now)?.let {
                 listOf(text(R.string.cache_rest, it.tokens), text(R.string.cache_rest_until, dayAndTime(it.endsAt, now)))
             }
-        CacheSaid(text(R.string.cache_gone), listOfNotNull(why, cache.next?.let(::nextWords)), left.orEmpty())
+        val beside = if (stand.why == Cache.Gone.Rewritten) R.string.cache_anew else R.string.cache_gone
+        CacheSaid(text(beside), listOfNotNull(why, cache.next?.let(::nextWords)), left.orEmpty())
     }
 
     CacheNow.Open -> {
@@ -58,43 +67,30 @@ private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid 
     }
 }
 
-/** Why it is not refreshed any more, and what Coy does before its end. */
-private fun Resources.kept(cache: Cache, now: Long): List<String> {
+/** Why it is not refreshed any more. */
+private fun kept(cache: Cache): Int? {
     val keeps = cache.keeps
-    val why =
-        when {
-            keeps is Cache.Keeps.Held -> {
-                when (keeps.resumes) {
-                    Cache.Work.Refresh -> R.string.cache_refresh_stopped
-                    Cache.Work.Compact -> R.string.cache_compact_cancelled
-                    Cache.Work.Tidy -> R.string.cache_tidy_cancelled
-                }
-            }
-
-            keeps == Cache.Keeps.Ready -> {
-                R.string.cache_ready
-            }
-
-            cache.held -> {
-                R.string.cache_refresh_stopped
-            }
-
-            else -> {
-                ((keeps as? Cache.Keeps.Stopped)?.why ?: cache.stopped)?.words()
+    return when {
+        keeps is Cache.Keeps.Held -> {
+            when (keeps.resumes) {
+                Cache.Work.Refresh -> R.string.cache_refresh_stopped
+                Cache.Work.Compact -> R.string.cache_compact_cancelled
+                Cache.Work.Tidy -> R.string.cache_tidy_cancelled
             }
         }
-    val next =
-        keeps?.at?.let { at ->
-            val (then, busy) =
-                when (keeps.work) {
-                    Cache.Work.Refresh -> R.string.cache_refresh_at to R.string.cache_refresh_now
-                    Cache.Work.Compact -> R.string.cache_compact_at to R.string.cache_compact_now
-                    Cache.Work.Tidy -> R.string.cache_tidy_at to R.string.cache_tidy_now
-                }
-            // It is to come within the hour or so that a cache lasts: the time of day tells which one, also past midnight.
-            if (at <= now) text(busy) else text(then, clock(at))
+
+        keeps == Cache.Keeps.Ready -> {
+            R.string.cache_ready
         }
-    return listOfNotNull(why?.let { text(it) }, next)
+
+        cache.held -> {
+            R.string.cache_refresh_stopped
+        }
+
+        else -> {
+            ((keeps as? Cache.Keeps.Stopped)?.why ?: cache.stopped)?.words()
+        }
+    }
 }
 
 private fun Cache.Stop.words(): Int? = when (this) {
@@ -120,7 +116,6 @@ private fun Resources.nextWords(next: Cache.Next): String = text(
         Cache.Next.Summary -> R.string.cache_summary
         Cache.Next.Held -> R.string.cache_held
         Cache.Next.Whole -> R.string.cache_whole
-        Cache.Next.AsIs -> R.string.cache_as_is
     },
 )
 
@@ -144,7 +139,7 @@ fun Resources.cacheGone(cache: Cache, now: Long): List<String>? {
         when (cache.next) {
             Cache.Next.HeadEdits -> text(R.string.cache_line_tidies)
             Cache.Next.Summary, Cache.Next.Held -> text(R.string.cache_line_summary)
-            Cache.Next.Whole, Cache.Next.AsIs -> text(R.string.cache_line_whole, again)
+            Cache.Next.Whole -> text(R.string.cache_line_whole, again)
             null -> null
         }
     return listOfNotNull(text(gone), next)

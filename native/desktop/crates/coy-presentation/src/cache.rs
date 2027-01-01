@@ -83,6 +83,14 @@ impl Keeps {
     }
 }
 
+/// What comes before the end of a live entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Due {
+    pub work: Work,
+    /// `None` from the moment on at which the core is at it.
+    pub wait_ms: Option<i64>,
+}
+
 /// What the next message meets once the cache is gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -90,7 +98,6 @@ pub enum Next {
     Summary,
     Held,
     Whole,
-    AsIs,
 }
 
 /// What a person can do about the renewal now.
@@ -170,10 +177,16 @@ impl Cache {
         }
     }
 
-    /// A rewrite or an already held summary can settle this even before the settings are read.
+    pub fn due(self, now: i64) -> Option<Due> {
+        let keeps = self.keeps.filter(|_| matches!(self.stand(now), Stand::Live { .. }))?;
+        let wait = keeps.at()?.saturating_sub(now);
+        Some(Due { work: keeps.work(), wait_ms: (wait > 0).then_some(wait) })
+    }
+
+    /// An already held summary settles this even before the settings are read. A context that was rewritten goes out as it is.
     pub fn next(self, settings: Option<&PromptCacheSettings>, used: i64) -> Option<Next> {
         match self.gone {
-            Some(CacheGoneWhy::Rewritten) => Some(Next::AsIs),
+            Some(CacheGoneWhy::Rewritten) => None,
             None | Some(CacheGoneWhy::Expired) if self.keeps == Some(Keeps::Ready) => Some(Next::Held),
             _ => settings.map(|settings| Next::by(settings, used)),
         }
@@ -199,7 +212,11 @@ pub fn shown_ms(left_ms: i64) -> i64 {
 pub fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
     let cache = Cache::of(cache);
     let left = match cache.stand(now) {
-        Stand::Live { left_ms, .. } => left_ms,
+        // What is under way ends with word from the core, or with the entry.
+        Stand::Live { left_ms, .. } => match cache.due(now) {
+            Some(due) => due.wait_ms.unwrap_or(left_ms),
+            None => left_ms,
+        },
         _ => cache.front_at(now)?.expires_at.saturating_sub(now),
     };
     let step = if left <= SECONDS {
@@ -210,8 +227,7 @@ pub fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
     } else {
         left % 60_000 + 1
     };
-    let acts = cache.keeps.and_then(Keeps::at).map(|at| at.saturating_sub(now)).filter(|wait| *wait > 0);
-    Some(acts.map_or(step, |acts| acts.min(step)).unsigned_abs())
+    Some(step.unsigned_abs())
 }
 
 #[cfg(test)]
@@ -243,6 +259,21 @@ mod tests {
     }
 
     #[test]
+    fn what_is_due_is_counted_down_and_not_the_end_behind_it() {
+        let view = |acts: i64| {
+            let keep = json!({"action":"summary","edits":true,"actsAt":acts,"done":0,"most":19});
+            serde_json::from_value::<CacheStatus>(json!({"state":"live","expiresAt":1_000_000,"proof":"usage","keep":keep})).unwrap()
+        };
+        let due = |acts, now| Cache::of(&view(acts)).due(now);
+        assert_eq!(due(600_000, 0), Some(Due { work: Work::Tidy, wait_ms: Some(600_000) }));
+        assert_eq!(due(600_000, 600_000), Some(Due { work: Work::Tidy, wait_ms: None }));
+        assert_eq!(due(600_000, 1_000_000), None, "the entry is over");
+        assert_eq!(changes_in(&view(600_000), 0), Some(1));
+        assert_eq!(changes_in(&view(650_000), 0), Some(50_001));
+        assert_eq!(changes_in(&view(600_000), 690_000), Some(10_001), "under way: only the end is left to wait for");
+    }
+
+    #[test]
     fn a_rewritten_context_counts_down_only_the_front() {
         let status = serde_json::from_value(json!({"state":"gone","goneWhy":"rewritten","proof":"usage","front":{"tokens":3500,"expiresAt":5150}})).unwrap();
         assert_eq!(changes_in(&status, 4000), Some(150));
@@ -252,7 +283,7 @@ mod tests {
         assert_eq!(cache.front_at(5150), None);
         assert_eq!(cache.stand(4000), Stand::Lost { why: CacheGoneWhy::Rewritten });
         assert_eq!(cache.act(4000), None);
-        assert_eq!(cache.next(None, 35_000), Some(Next::AsIs));
+        assert_eq!(cache.next(None, 35_000), None);
     }
 
     #[test]
