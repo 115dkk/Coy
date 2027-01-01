@@ -400,7 +400,8 @@ fn try_marker<L: WriteLane>(lane: &InLane<L>, abs: &str, name: &str) -> io::Resu
         return Ok(());
     }
     let existing = mixdog_brand::project::entry_to_read(dir, "project.id");
-    if existing.exists() && !holds_no_data(&fs::read(&existing)?) {
+    let found = existing.exists();
+    if found && !holds_no_data(&fs::read(&existing)?) {
         return Ok(());
     }
     let value = match mixdog_js::js_trim(name) {
@@ -413,7 +414,8 @@ fn try_marker<L: WriteLane>(lane: &InLane<L>, abs: &str, name: &str) -> io::Resu
     }
     let bytes = format!("{value}\n");
     let marker = mixdog_brand::project::entry_to_write(dir, "project.id");
-    let present = marker.exists();
+    // Not asked again: one that is there only now is another creator's.
+    let present = found && existing == marker;
     let write =
         |create_only| write_file(lane, &marker, bytes.as_bytes(), &Opts { mode: 0o644, create_only, ..Opts::default() }).map(drop).map_err(state_error_plain);
     // Created only if still missing: a concurrent creator's marker wins.
