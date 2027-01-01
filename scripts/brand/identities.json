@@ -5211,8 +5211,8 @@
     },
     {
       "id": "git-refs",
-      "pattern": "refs/mixdog/",
-      "to": "refs/coy/"
+      "pattern": "refs/mixdog(?![A-Za-z0-9_-])",
+      "to": "refs/coy"
     },
     {
       "id": "gnome-extension",
