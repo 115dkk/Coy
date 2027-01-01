@@ -161,7 +161,7 @@ pub struct HardwareProbe {
     supported_platform: bool,
     pub(super) key: String,
     pub(super) catalog: OnceLock<Weak<Catalog>>,
-    serial: tokio::sync::Mutex<()>,
+    serial: tokio::sync::Semaphore,
     cache_ms: i64,
     value: Mutex<Hardware>,
     /// A probe started by [`HardwareProbe::start_refresh`] has not finished (Node's `pending`).
@@ -229,7 +229,7 @@ impl HardwareProbe {
             supported_platform,
             key: key.into(),
             catalog: OnceLock::new(),
-            serial: Default::default(),
+            serial: tokio::sync::Semaphore::new(1),
             cache_ms: cache_ms.unwrap_or(if vulkan { 60_000 } else { CACHE_MS }),
             value: Mutex::new(Hardware {
                 platform: os.into(),
@@ -247,7 +247,7 @@ impl HardwareProbe {
 
     pub(super) async fn runtime_changed(self: &Arc<Self>) {
         if platform::vulkan(&self.key) {
-            let _guard = self.serial.lock().await;
+            let _permit = self.serial.acquire().await.expect("the probe semaphore is never closed");
             self.value.lock().unwrap().checked_at = None;
             self.start_refresh();
         }
@@ -346,7 +346,7 @@ impl HardwareProbe {
     /// All probe commands run under the shared process manager.
     pub async fn detect(&self, force: bool) -> Hardware {
         if platform::vulkan(&self.key) {
-            let _guard = self.serial.lock().await;
+            let _permit = self.serial.acquire().await.expect("the probe semaphore is never closed");
             return self.refresh(force, || async { Ok(Query::Vulkan(devices::query(self.catalog.get(), &self.key, &self.processes).await)) }).await;
         }
         let apple = self.os == "macos";
