@@ -199,6 +199,9 @@ pub struct DesktopPrefs {
     /// Whether a website that is typed into the page tab opens in the person's browser. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub web_in_browser: bool,
+    /// Whether the message field goes without the button that takes dictation. Written only when it does.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_dictation: bool,
     /// The sites for which the person has chosen the engine in the page tab. Written only when there are some.
     #[serde(skip_serializing_if = "SiteEngines::is_plain")]
     pub site_engines: SiteEngines,

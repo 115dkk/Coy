@@ -1,5 +1,6 @@
 //! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
-//! while Coy works on it, what closing the window does (`standby.rs`), the proxy (`network.rs`) and the shell (`command_shell.rs`), whether dots beside a conversation stand for the person's messages, the way to bring conversations over from other apps (`import_talks.rs`), whether page tabs open the web and what is stored there, what becomes of
+//! while Coy works on it, what closing the window does (`standby.rs`), the proxy (`network.rs`) and the shell (`command_shell.rs`), dictation
+//! (`dictation/section.rs`), whether dots beside a conversation stand for the person's messages, the way to bring conversations over from other apps (`import_talks.rs`), whether page tabs open the web and what is stored there, what becomes of
 //! the provider's cache (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
@@ -22,6 +23,7 @@ use crate::command_shell::{self, ShellGroup};
 use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::context_settings::ContextSizes;
+use crate::dictation::{self, Dictation};
 use crate::gecko_settings;
 use crate::import_talks;
 use crate::model_picker::{Models, Names};
@@ -78,6 +80,11 @@ pub struct GeneralPanel {
     shell: Option<Entity<ShellGroup>>,
     /// Where Coy is installed.
     terminal: Option<Entity<TerminalCommand>>,
+    /// Made when the page is first drawn.
+    dictation: Option<Entity<dictation::Section>>,
+    /// Somebody was led to it before that.
+    to_dictation: bool,
+    scroll: ScrollHandle,
     /// Made when the page is first drawn, where there are page tabs.
     sign_ins: Option<Entity<SignIns>>,
     /// Made when the page is first drawn.
@@ -88,7 +95,7 @@ pub struct GeneralPanel {
 }
 
 impl GeneralPanel {
-    pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Option<Core>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
         standby::follow(cx).into_iter().for_each(Subscription::detach);
@@ -125,6 +132,9 @@ impl GeneralPanel {
             network,
             shell,
             terminal,
+            dictation: None,
+            to_dictation: false,
+            scroll,
             sign_ins,
             sessions,
             folders,
@@ -232,8 +242,15 @@ impl GeneralPanel {
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
         self.folders.update(cx, |folders, cx| folders.read(cx));
         self.agents.update(cx, |agents, cx| agents.read(cx));
+        Dictation::shared(cx).update(cx, Dictation::read);
         // A browser may have been installed since.
         OwnBrowsers::shared(cx).update(cx, OwnBrowsers::read_again);
+    }
+
+    /// Brings the part about dictation into view.
+    pub fn show_dictation(&mut self, cx: &mut Context<Self>) {
+        self.to_dictation = true;
+        cx.notify();
     }
 
     fn clear_site_data(&mut self, cx: &mut Context<Self>) {
@@ -365,6 +382,11 @@ impl Render for GeneralPanel {
             self.sign_ins = Some(sign_ins);
         }
         let sign_ins = self.sign_ins.clone().filter(|sign_ins| sign_ins.read(cx).is_there());
+        let scroll = self.scroll.clone();
+        let dictation = self.dictation.get_or_insert_with(|| cx.new(|cx| dictation::Section::new(scroll, window, cx))).clone();
+        if std::mem::take(&mut self.to_dictation) {
+            dictation.update(cx, |section, cx| section.is_led_to(cx));
+        }
         let sessions = self.sessions.get_or_insert_with(|| cx.new(|cx| SessionsGroup::new(core, window, cx))).clone();
         v_flex()
             .w_full()
@@ -376,6 +398,7 @@ impl Render for GeneralPanel {
             .child(network)
             .children(self.shell.clone())
             .children(self.terminal.clone().filter(|terminal| terminal.read(cx).is_there()))
+            .child(dictation)
             .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail, import], &app))
             .children(web)
             .children(sign_ins)

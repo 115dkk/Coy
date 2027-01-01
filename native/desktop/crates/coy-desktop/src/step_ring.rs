@@ -20,13 +20,20 @@ pub struct StepRing {
     part: f32,
     ink: Hsla,
     size: Pixels,
+    /// How thick it is, as a part of its size.
+    weight: f32,
     moves: bool,
 }
 
 impl StepRing {
     /// `part`: how much is done, from 0 to 1.
     pub fn new(part: f32, ink: Hsla, size: Pixels) -> Self {
-        StepRing { part, ink, size, moves: false }
+        StepRing { part, ink, size, weight: 0.14, moves: false }
+    }
+
+    /// One that goes round something else.
+    pub fn thin(self) -> Self {
+        StepRing { weight: 0.075, ..self }
     }
 
     /// Somebody is at it.
@@ -48,10 +55,10 @@ fn light(part: f32, head: f32) -> Vec<(f32, f32, f32)> {
 
 impl RenderOnce for StepRing {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let StepRing { part, ink, size, moves } = self;
+        let StepRing { part, ink, size, weight, moves } = self;
         let head = moves.then(|| working_mark::turned(cx));
         let paint = move |bounds: Bounds<Pixels>, _: (), window: &mut Window, _: &mut App| {
-            let width = size * 0.14;
+            let width = size * weight;
             let radius = (size - width) / 2.;
             // From the top, as a clock goes.
             let spot = |at: f32| {
