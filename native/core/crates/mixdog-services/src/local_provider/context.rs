@@ -32,7 +32,7 @@ pub enum ContextError {
     Io(#[from] std::io::Error),
 }
 
-fn settings_path(id: &str, data_dir: &Path) -> PathBuf {
+pub(super) fn settings_path(id: &str, data_dir: &Path) -> PathBuf {
     let digest: String = Sha256::digest(id.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     data_dir.join("local-provider").join("context").join(format!("{digest}.json"))
 }
@@ -75,10 +75,16 @@ pub fn local_context_settings(limits: &ContextLimits, data_dir: &Path) -> Result
 pub fn save_local_context(limits: &ContextLimits, value: Option<i64>, data_dir: &Path) -> Result<(), ContextError> {
     validate_local_context(limits, value)?;
     let path = settings_path(limits.id, data_dir);
+    write_settings(&path, &serde_json::to_vec(&json!({"tokens": value})).expect("json serializes"))?;
+    Ok(())
+}
+
+#[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
+pub(super) fn write_settings(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::create_dir_all(path.parent().expect("settings path has a parent"))?;
     let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-    fs::write(&tmp, serde_json::to_vec(&json!({"tokens": value})).expect("json serializes"))?;
-    fs::rename(&tmp, &path)?;
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)?;
     Ok(())
 }
 

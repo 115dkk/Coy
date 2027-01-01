@@ -151,8 +151,8 @@ impl LocalModelSetupActions {
             "local_model_details" => provider.model_details(&require_text(args, "modelId")?).await.map_err(provider_error),
             "maintain_local_model" => {
                 let model_id = require_text(args, "modelId")?;
-                let operation = require_enum(args, "operation", &["verify", "repair"])?;
-                let job = provider.start_maintenance(&model_id, &operation).map_err(provider_error)?;
+                let operation = require_enum(args, "operation", &["verify", "repair", "tune"])?;
+                let job = provider.start_maintenance(&model_id, &operation).await.map_err(provider_error)?;
                 Ok(json!({"job": job, "localProvider": service.settings_view().await.map_err(provider_error)?}))
             }
             "delete_local_model" => {

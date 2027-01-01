@@ -121,7 +121,7 @@ pub fn platform_executable_for(platform_key: &str, version: &str) -> Option<Stri
     }
 }
 
-fn parse_build_number(version: &str) -> Option<u64> {
+pub(super) fn parse_build_number(version: &str) -> Option<u64> {
     let digits = version.strip_prefix('b')?;
     (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then(|| digits.parse::<u64>().ok()).flatten()
 }
@@ -301,7 +301,7 @@ pub(crate) mod tests {
 impl Catalog {
     /// `lane` is the durability lane every file-system query of the catalog runs on.
     pub fn new(data_dir: &Path, hardware: Arc<HardwareProbe>, state: Arc<ModelState>, lane: DurabilityIo) -> Self {
-        Self::with_manifest(data_dir, more_models::manifest(platform::vulkan(&hardware.key)), hardware, state, lane)
+        Self::with_manifest(data_dir, more_models::manifest(), hardware, state, lane)
     }
 
     pub(crate) fn with_manifest(data_dir: &Path, manifest: Value, hardware: Arc<HardwareProbe>, state: Arc<ModelState>, lane: DurabilityIo) -> Self {
@@ -645,26 +645,16 @@ impl Catalog {
         }
     }
 
-    fn recommendation(&self, hardware: &Hardware) -> Option<String> {
-        if hardware.vulkan {
-            return hardware.recommend(self.manifest["models"].as_array()?);
-        }
-        let vram = hardware.gpus.first().map_or(0, |g| g.memory_bytes);
-        self.manifest["models"]
-            .as_array()?
-            .iter()
-            .filter(|e| e["recommended"] == true)
-            .find(|e| vram >= e["minimumVramBytes"].as_i64().unwrap_or(0))
-            .and_then(|e| e["id"].as_str().map(str::to_owned))
-    }
-
     #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-    fn public_model(&self, entry: &Value, hardware: &Hardware) -> Value {
+    fn public_model(&self, entry: &Value, hardware: &Hardware, version: Option<&str>) -> Value {
         let id = entry["id"].as_str().unwrap_or("");
         let state = self.state.get(id);
         let weights = self.model_path(entry);
         let size = entry["size"].as_i64().unwrap_or(0);
-        let fit = hardware.fit(entry);
+        let ctx = local_context_settings(&Self::context_limits(entry), &self.data_dir).unwrap_or_default();
+        let window = ctx["contextWindow"].as_i64().unwrap_or(0);
+        let estimate = super::fit::estimate(entry, window).bytes;
+        let fit = hardware.fit(estimate);
         let mut row = Map::new();
         let mut put = |k: &str, v: Value| {
             row.insert(k.to_owned(), v);
@@ -674,9 +664,9 @@ impl Catalog {
         put("description", entry["description"].clone());
         put("sizeBytes", json!(size));
         put("remainingDownloadBytes", json!(size - partial_asset_bytes(&weights, size)));
-        put("estimatedVramBytes", entry["estimatedVramBytes"].clone());
+        put("estimatedVramBytes", json!(estimate));
         put("minimumVramBytes", entry["minimumVramBytes"].clone());
-        if let Ok(Value::Object(ctx)) = local_context_settings(&Self::context_limits(entry), &self.data_dir) {
+        if let Value::Object(ctx) = ctx {
             ctx.into_iter().for_each(|(k, v)| put(&k, v));
         }
         let tools = state.pointer("/capabilities/tools").filter(|v| !v.is_null()).cloned();
@@ -692,7 +682,12 @@ impl Catalog {
         }
         put("license", entry["license"].clone());
         put("source", entry["source"].clone());
-        put("recommended", json!(self.recommendation(hardware).as_deref() == Some(id)));
+        put("recommended", json!(false));
+        if let Some(result) = super::tuning::Record::read(&self.data_dir, id) {
+            let selected = hardware.choose_device(estimate);
+            let applies = selected.is_ok_and(|card| result.applies(version, card.as_ref(), window));
+            put("tuning", json!(result.summary(applies)));
+        }
         put("fit", json!(fit));
         put("compatible", json!(fit != mixdog_protocol::LocalModelFit::TooLarge));
         put("installed", json!(exact_file(&weights, size)));
@@ -711,14 +706,21 @@ impl Catalog {
         let key = platform_key.unwrap_or(&self.hardware.key);
         let hardware = self.hardware.status();
         let platform = self.runtime_platform_entry(key);
-        let models: Vec<Value> = self.model_entries().iter().map(|e| self.public_model(e, &hardware)).collect();
         let state = self.read_runtime_state_blocking(key);
         let runtime = &self.manifest["runtime"];
         let installed = state.active.is_some();
         let active_version = state.active.as_ref().map(|s| s.version.as_str()).unwrap_or_else(|| self.runtime_version());
         let active_release = state.active.as_ref().and_then(|s| s.release.as_deref()).or_else(|| if !installed { self.runtime_release() } else { None });
         let previous_version = state.previous.as_ref().map(|s| s.version.clone());
-        let recommendation = models.iter().find(|m| m["recommended"] == true).cloned().unwrap_or(Value::Null);
+        let mut models: Vec<_> = self.model_entries().iter().map(|e| self.public_model(e, &hardware, installed.then_some(active_version))).collect();
+        let bundled = self.manifest["models"].as_array().map_or(0, Vec::len);
+        let mut recommendation = Value::Null;
+        if let Some(id) = hardware.recommend(&models[..bundled])
+            && let Some(row) = models.iter_mut().find(|m| m["id"] == id)
+        {
+            row["recommended"] = json!(true);
+            recommendation = row.clone();
+        }
         json!({
             "platformSupported": platform.is_some(),
             "available": platform.is_some() && hardware.supported && (hardware.vulkan || models.iter().any(|m| m["compatible"] == true)),
@@ -751,13 +753,14 @@ impl Catalog {
             .filter(|m| m["installed"] == true)
             .map(|m| {
                 let id = m["id"].as_str().unwrap_or("");
+                let family = m["architecture"].as_str().unwrap_or_else(|| if id.starts_with("qwen") { "qwen" } else { "" });
                 json!({
                     "id": id, "name": m["name"], "display": m["name"], "description": m["description"],
                     "contextWindow": m["contextWindow"], "maxContextWindow": m["maxContextWindow"],
                     "runtimeContextWindow": m["runtimeContextWindow"],
                     "supportsFunctionCalling": m["supportsFunctionCalling"], "supportsReasoning": m["supportsReasoning"],
                     "mode": "chat",
-                    "family": m["architecture"].as_str().map(str::to_owned).unwrap_or_else(|| if id.starts_with("qwen") { "qwen".into() } else { String::new() }),
+                    "family": family,
                     "supportsImages": false, "supportsReasoningSettings": false, "latest": true,
                 })
             })

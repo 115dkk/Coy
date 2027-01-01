@@ -46,7 +46,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `inspect_hf_model` — Inspect repository files or a pinned GGUF candidate without installing
 - `register_hf_model` — Register an approved inspection receipt without downloading
 - `local_model_details` — Read managed paths and obtain a deletion confirmation receipt
-- `maintain_local_model` — Background checksum verification or approved redownload
+- `maintain_local_model`: `verify` checks the file, `repair` downloads it again with approval, `tune` measures settings for an installed model.
 - `delete_local_model` — Permanently delete confirmed, unchanged, unused model files
 - `set_system_shell` — System shell
 - `set_auto_update` — Automatic updates

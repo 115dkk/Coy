@@ -368,8 +368,8 @@ fn start_installation(p: &Fields) -> Result<(), ErrorData> {
 
 fn discard_installation(p: &Fields) -> Result<(), ErrorData> {
     let phase = p.get("phase").and_then(Value::as_str);
-    if !phase.is_some_and(|phase| ["runtime", "model", "verify", "repair"].contains(&phase)) {
-        return Err(invalid("/phase", "phase must be runtime, model, verify or repair."));
+    if !phase.is_some_and(|phase| ["runtime", "model", "verify", "repair", "tune"].contains(&phase)) {
+        return Err(invalid("/phase", "phase must be runtime, model, verify, repair or tune."));
     }
     if phase != Some("runtime") {
         model_id(p)
@@ -392,7 +392,7 @@ fn local_provider_context(p: &Fields) -> Result<(), ErrorData> {
 
 fn model_maintenance(p: &Fields) -> Result<(), ErrorData> {
     model_id(p)?;
-    one_of(p, "operation", &["verify", "repair"], "operation must be verify or repair.")
+    one_of(p, "operation", &["verify", "repair", "tune"], "operation must be verify, repair or tune.")
 }
 
 fn idle_ttl(p: &Fields) -> Result<(), ErrorData> {

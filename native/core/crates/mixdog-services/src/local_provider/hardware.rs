@@ -178,30 +178,16 @@ pub enum GpuSelectError {
     NoEstimate,
     #[error("{0}")]
     TooLarge(String),
-    #[error(
-        "[local-provider] This model needs {:.1} GB of free graphics memory, but the best compatible card has {:.1} GB free.",
-        super::fit::gb(*.required), super::fit::gb(*.best_free)
-    )]
-    Insufficient { required: i64, best_free: i64 },
 }
 
-pub fn select_gpu(hardware: &Hardware, estimated_vram: i64, minimum_vram: i64) -> Result<Option<Gpu>, GpuSelectError> {
+pub fn select_gpu(hardware: &Hardware, estimated_vram: i64) -> Result<Option<Gpu>, GpuSelectError> {
     if !hardware.supported {
         return Err(GpuSelectError::Detection(hardware.error.clone().unwrap_or_else(|| "unsupported hardware".into())));
     }
     if estimated_vram <= 0 {
         return Err(GpuSelectError::NoEstimate);
     }
-    if hardware.vulkan {
-        return hardware.choose_device(estimated_vram);
-    }
-    let mut candidates: Vec<&Gpu> = hardware.gpus.iter().filter(|g| g.memory_bytes >= minimum_vram).collect();
-    candidates.sort_by(|a, b| b.free_memory_bytes.cmp(&a.free_memory_bytes).then(a.index.cmp(&b.index)));
-    candidates
-        .iter()
-        .find(|g| g.free_memory_bytes >= estimated_vram)
-        .map(|g| Some((*g).clone()))
-        .ok_or(GpuSelectError::Insufficient { required: estimated_vram, best_free: candidates.first().map_or(0, |g| g.free_memory_bytes) })
+    hardware.choose_device(estimated_vram)
 }
 
 pub fn host_platform_key() -> &'static str {

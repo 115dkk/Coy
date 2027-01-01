@@ -83,7 +83,7 @@ pub enum DiscardError {
     Active,
     #[error("[local-provider] unknown model")]
     UnknownModel,
-    #[error("phase must be runtime, model, verify or repair.")]
+    #[error("phase must be runtime, model, verify, repair or tune.")]
     BadPhase,
     #[error("[local-provider] {0}")]
     Lane(String),
@@ -106,7 +106,7 @@ fn discard_blocking(catalog: &Catalog, phase: &str, model_id: Option<&str>) -> R
             let entry = model_id.and_then(|id| catalog.model_entry(id)).ok_or(DiscardError::UnknownModel)?;
             remove_forced(&part_path(&catalog.model_path(&entry)), false).map_err(|e| DiscardError::Lane(e.to_string()))?;
         }
-        "verify" => {}
+        "verify" | "tune" => {}
         _ => return Err(DiscardError::BadPhase),
     }
     Ok(())

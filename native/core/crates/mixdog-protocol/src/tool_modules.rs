@@ -352,6 +352,25 @@ pub struct LocalVerification {
     pub at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSpeeds {
+    pub read_per_second: f64,
+    pub write_per_second: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LocalTuning {
+    pub at: String,
+    pub applies: bool,
+    pub read_per_second: f64,
+    pub write_per_second: f64,
+    pub before: LocalSpeeds,
+}
+
 /// One catalog model (Node's `publicModel`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -398,6 +417,8 @@ pub struct LocalModel {
     pub inference: Option<LocalInference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verification: Option<LocalVerification>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<LocalTuning>,
     pub license: String,
     pub source: String,
     pub recommended: bool,
@@ -417,6 +438,9 @@ pub struct LocalModel {
 pub enum LocalInstallPhase {
     Runtime,
     Model,
+    Verify,
+    Repair,
+    Tune,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -433,6 +457,7 @@ pub enum LocalInstallKind {
 #[serde(rename_all = "camelCase")]
 pub enum LocalInstallState {
     Running,
+    Cancelling,
     Failed,
     Paused,
     Complete,
@@ -461,7 +486,13 @@ pub struct LocalInstallation {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "null_or_value")]
     pub model_id: Option<Option<String>>,
     pub state: LocalInstallState,
-    /// `preparing`, `verifying`, `paused`, `complete`, or a download stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<String>,
+    /// `preparing`, `verifying`, `tuning`, `paused`, `complete`, or a download stage.
     pub stage: String,
     /// `null` while unknown.
     #[cfg_attr(feature = "codegen", ts(type = "number | null"))]

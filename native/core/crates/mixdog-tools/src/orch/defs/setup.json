@@ -521,7 +521,8 @@
         "type": "string",
         "enum": [
           "verify",
-          "repair"
+          "repair",
+          "tune"
         ]
       },
       "confirmationToken": {

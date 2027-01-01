@@ -32,6 +32,27 @@ pub struct GgufHeader {
     layers: HashMap<String, Vec<f64>>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Features {
+    pub moe: bool,
+    pub mtp: bool,
+}
+
+impl GgufHeader {
+    pub(super) fn features(&self) -> Features {
+        let present = |suffix: &str| self.metadata.get(&format!("{}.{suffix}", self.architecture)).is_some_and(|n| n.is_finite() && *n > 0.0);
+        Features { moe: present("expert_count"), mtp: present("nextn_predict_layers") }
+    }
+}
+
+#[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "runs on the durability lane")]
+pub(super) fn installed_features(weights: &std::path::Path) -> Option<Features> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(weights).ok()?.take(64 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    Some(parse_gguf_header(&bytes).ok()?.features())
+}
+
 fn width(kind: u32) -> Option<usize> {
     match kind {
         0 | 1 | 7 => Some(1),
@@ -137,9 +158,19 @@ enum Item {
 
 fn retained(key: &str) -> bool {
     key == "general.architecture"
-        || ["context_length", "block_count", "embedding_length", "head_count", "head_count_kv", "key_length", "value_length"]
-            .iter()
-            .any(|s| key.strip_suffix(s).is_some_and(|rest| rest.ends_with('.')))
+        || [
+            "context_length",
+            "block_count",
+            "embedding_length",
+            "head_count",
+            "head_count_kv",
+            "key_length",
+            "value_length",
+            "expert_count",
+            "nextn_predict_layers",
+        ]
+        .iter()
+        .any(|s| key.strip_suffix(s).is_some_and(|rest| rest.ends_with('.')))
 }
 
 pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
@@ -290,6 +321,18 @@ pub(crate) mod tests {
         out.extend([0u8; 12]);
         kv_str(&mut out, "general.name", "x");
         out
+    }
+
+    #[test]
+    fn sparse_and_draft_layers_belong_to_the_model_architecture() {
+        let mut bytes = sample(32768);
+        let dense = parse_gguf_header(&bytes).unwrap().features();
+        assert!(!dense.moe && !dense.mtp);
+        bytes[16..24].copy_from_slice(&10u64.to_le_bytes());
+        kv_u32(&mut bytes, "llama.expert_count", 128);
+        kv_u32(&mut bytes, "llama.nextn_predict_layers", 1);
+        let features = parse_gguf_header(&bytes).unwrap().features();
+        assert!(features.moe && features.mtp);
     }
 
     #[test]
