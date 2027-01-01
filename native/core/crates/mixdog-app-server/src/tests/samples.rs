@@ -19,6 +19,8 @@ const VALID: &[(&str, &str, &str)] = &[
     ("localProvider/discardLocalProviderInstallation", "", r#"{"phase":"runtime"}"#),
     ("localProvider/setLocalProviderContext", "", r#"{"modelId":"x","tokens":16384}"#),
     ("localProvider/startLocalProviderModelMaintenance", "", r#"{"operation":"verify"}"#),
+    ("voice/setVoiceModel", "", r#"{"modelId":"light"}"#),
+    ("voice/removeVoice", "", r#"{"target":"all"}"#),
     ("account/saveCustomProvider", "", r#"{"input":{"schemaVersion":2,"name":"x","protocol":"openai-chat","baseURL":"https://example.invalid"}}"#),
     ("account/testCustomProvider", "", r#"{"input":{"schemaVersion":2,"name":"x","protocol":"openai-chat","baseURL":"https://example.invalid"}}"#),
     ("account/discoverCustomProviderModels", "", r#"{"input":{"schemaVersion":2,"name":"x","protocol":"openai-chat","baseURL":"https://example.invalid"}}"#),
