@@ -1886,7 +1886,7 @@ async fn work_that_went_is_not_vouched_for_by_what_stayed_beside_it() {
     std::fs::write(folder.join("project.id"), "an-id").unwrap();
     std::fs::write(folder.join("the user's.txt"), "mine").unwrap();
     // Announced only, which git cannot give back.
-    git(&folder, &["add", "-N", "the user's.txt"]);
+    git(&folder, &["add", "-Nf", "the user's.txt"]);
     let pass = async |later: i64| {
         let report = world.pass(later).await;
         (report["removed"].clone(), world.worktrees.looks.swap(0, Ordering::SeqCst))

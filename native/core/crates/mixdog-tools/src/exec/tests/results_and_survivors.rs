@@ -58,7 +58,7 @@ async fn what_ends_by_itself_in_a_moment_is_not_told_of() {
     watch.gone.notify_one();
     let result = shell.call(&ctx(&rig, "s1"), serde_json::json!({"command": "echo hi"})).await;
     assert!(result.as_ref().is_ok_and(|out| out.meta.is_none()));
-    assert_eq!(body(result), "hi\n");
+    assert_eq!(body(result), "[exit code: 0]\n\nhi\n");
     let listed = body(task.call(&ctx(&rig, "s2"), serde_json::json!({"action": "list"})).await);
     assert!(!listed.contains("left running"), "{listed}");
 }
