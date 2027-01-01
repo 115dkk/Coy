@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
+import { get } from 'node:http';
 import { basename, dirname, join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { within } from '../../rust-core/lib/core-session.mjs';
 import { HANG_MS, until } from './until.mjs';
 
@@ -102,6 +104,26 @@ export class SoftPhone {
     assert.equal(await turn.end(), 0, turn.said.stderr);
     assert.ok(turn.said.stdout.endsWith(`${answer}\n- done\n`), turn.said.stdout);
     this.conversation += turn.said.stdout;
+  }
+
+  /** The way to the page, as a browser takes it. Who does not know its password gets nothing. */
+  async opensPage(_, { address }) {
+    const way = this.run(...this.host, 'page', new URL(address).port);
+    await way.hears('stdout', '\n');
+    const [, host, port, user, password] = /^proxy (\S+):(\d+) (\S+) (\S+)$/m.exec(way.said.stdout);
+    const ask = async (headers) => {
+      const [response] = await once(get({ host, port, path: address, headers, agent: false }), 'response');
+      return [response.statusCode, await text(response)];
+    };
+    const [refused] = await ask({});
+    assert.equal(refused, 407);
+    const [status, page] = await ask({
+      'proxy-authorization': `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`,
+    });
+    assert.equal(status, 200);
+    assert.match(page, /new WebSocket/);
+    way.stop();
+    await way.end();
   }
 
   /** The whole conversation is there. */

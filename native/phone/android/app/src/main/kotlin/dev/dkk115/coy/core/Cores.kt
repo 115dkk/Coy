@@ -18,6 +18,8 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.NoWay
+import dev.dkk115.coy.model.PageException
+import dev.dkk115.coy.model.PageTrouble
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.Reading
@@ -1027,6 +1029,15 @@ class Cores(
     } catch (_: RefusedException) {
         // It is not connected to any more.
         SettingsAnswer.Failed(sure = true, away = true)
+    }
+
+    /** Opens the way to a page that a program on the computer serves at [port]. Whoever asks for it ends it. */
+    suspend fun openPage(computer: String, port: Int): PageWayInterface = try {
+        connection(computer).openPage(port.toUShort())
+    } catch (refusal: PageRefusal) {
+        throw PageException(refusal.toModel())
+    } catch (_: RefusedException) {
+        throw PageException(PageTrouble.Away)
     }
 
     private inline fun <T> looking(call: () -> T): T = try {

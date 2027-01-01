@@ -43,6 +43,8 @@ import dev.dkk115.coy.ui.changes.ChangesRoute
 import dev.dkk115.coy.ui.files.FilesRoute
 import dev.dkk115.coy.ui.folders.FoldersRoute
 import dev.dkk115.coy.ui.hooks.HooksRoute
+import dev.dkk115.coy.ui.page.Links
+import dev.dkk115.coy.ui.page.PageRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.LocalShots
@@ -191,11 +193,11 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                     }
 
                     is Place.Talk -> {
-                        TalkRoute(app, places, place.ref, back = !wide || places.stack.indexOf(place) > 1)
+                        Links(places, place.ref.computer) { TalkRoute(app, places, place.ref, back = !wide || places.stack.indexOf(place) > 1) }
                     }
 
                     is Place.Side -> {
-                        SideRoute(app, places, place.ref)
+                        Links(places, place.ref.computer) { SideRoute(app, places, place.ref) }
                     }
 
                     is Place.Starting -> {
@@ -203,7 +205,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                     }
 
                     is Place.Asked -> {
-                        AskedRoute(app, places, place.ref)
+                        Links(places, place.ref.computer) { AskedRoute(app, places, place.ref) }
                     }
 
                     is Place.Changes -> {
@@ -236,6 +238,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
 
                     is Place.Folders -> {
                         FoldersRoute(app, places, place, next)
+                    }
+
+                    is Place.Page -> {
+                        PageRoute(app, places, place)
                     }
 
                     Place.Receiving -> {

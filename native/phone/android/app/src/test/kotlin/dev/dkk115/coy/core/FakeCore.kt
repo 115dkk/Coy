@@ -70,6 +70,9 @@ class FakeCore {
     var onLook: suspend (String?) -> FolderShown = { throw FolderFailure.Gone() }
     var onMake: suspend (String, String) -> FolderShown = { _, _ -> throw FolderFailure.Unwritable() }
     var onRules: suspend (String) -> List<String> = { emptyList() }
+
+    /** The way to a page of the computer, by its port. */
+    var onPage: suspend (Int) -> PageWay = { throw PageRefusal.Nobody() }
     var onChoose: suspend (String) -> Project = { Project(it, it.substringAfterLast('/')) }
 
     var onHookChange: suspend (String) -> HookFailure? = { null }
@@ -156,6 +159,11 @@ class FakeCore {
         }
 
         override suspend fun rulesFor(request: String) = onRules(request)
+
+        override suspend fun openPage(port: UShort): PageWay {
+            asked += "page $port"
+            return onPage(port.toInt())
+        }
 
         override suspend fun chooseFolder(path: String): Project {
             asked += "choose $path"
@@ -676,5 +684,22 @@ class FakeFiles(private val observer: FilesObserver) : CoreFiles(NoHandle) {
 
     override suspend fun stop() {
         stopped = true
+    }
+}
+
+/** The way to a page, which leads nowhere. */
+class FakePage : PageWay(NoHandle) {
+    var isOver = false
+
+    override fun port() = 1.toUShort()
+
+    override fun user() = "coy"
+
+    override fun password() = "secret"
+
+    override fun realm() = "Coy 1"
+
+    override fun end() {
+        isOver = true
     }
 }

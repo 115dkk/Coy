@@ -62,6 +62,7 @@ import dev.dkk115.coy.telling.fileWorkOf
 import dev.dkk115.coy.telling.stayFor
 import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
+import dev.dkk115.coy.ui.page.Kept
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.settings.Configs
 import dev.dkk115.coy.ui.smallPicture
@@ -127,6 +128,7 @@ open class CoyApp : Application() {
     }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val configs by lazy { Configs(scope, cores) }
+    internal val kept by lazy { Kept(getSharedPreferences("pages", MODE_PRIVATE)) }
     val putAway by lazy { PutAway(cores, scope) }
     val finder by lazy { Finder(cores, scope) }
     val models by lazy { Models(getSharedPreferences("models", MODE_PRIVATE), cores, scope) }
@@ -282,6 +284,7 @@ open class CoyApp : Application() {
     fun remove(computer: String) {
         porter.forget(computer)
         computers.remove(computer)
+        kept.forget(computer)
         configs.forget(computer)
         models.forget(computer)
         drafts.forget(computer)

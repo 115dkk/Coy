@@ -87,7 +87,7 @@ impl Proxy {
     async fn answer(self: &Arc<Self>, mut request: Request<Incoming>) -> Reply {
         if !self.authorized(&request) {
             let mut reply = empty(StatusCode::PROXY_AUTHENTICATION_REQUIRED);
-            reply.headers_mut().insert(header::PROXY_AUTHENTICATE, HeaderValue::from_static("Basic realm=\"Coy\""));
+            reply.headers_mut().extend(HeaderValue::from_str(&self.asks).ok().map(|asks| (header::PROXY_AUTHENTICATE, asks)));
             if !request.body().is_end_stream() {
                 reply.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
             }

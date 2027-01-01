@@ -36,6 +36,7 @@ use PageRefusal::{Failed, Unreachable};
 pub struct PageWay {
     port: u16,
     password: String,
+    realm: String,
     end: CancellationToken,
     places: Arc<Places>,
     owner: Arc<()>,
@@ -51,6 +52,12 @@ impl PageWay {
     pub fn password(&self) -> &str {
         &self.password
     }
+
+    /// The name under which the proxy asks for the password, new for each way. A WebView does not say whether the proxy or a page
+    /// asks, and a page that guessed a fixed name would be given the password.
+    pub fn realm(&self) -> &str {
+        &self.realm
+    }
 }
 
 impl Drop for PageWay {
@@ -65,13 +72,15 @@ impl Connection {
     /// before anything is shown.
     pub async fn open_page(&self, port: u16) -> Result<PageWay, PageRefusal> {
         let pinned = self.pinned.clone().ok_or(Unreachable)?;
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(|_| Failed)?;
-        let password = format!("{:032x}", u128::from_be_bytes(bytes));
+        let (mut secret, mut name) = ([0; 16], [0; 8]);
+        getrandom::fill(&mut secret).and_then(|()| getrandom::fill(&mut name)).map_err(|_| Failed)?;
+        let password = format!("{:032x}", u128::from_be_bytes(secret));
+        let realm = format!("Coy {:016x}", u64::from_be_bytes(name));
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.map_err(|_| Failed)?;
         let way = PageWay {
             port: listener.local_addr().map_err(|_| Failed)?.port(),
             password,
+            realm,
             end: CancellationToken::new(),
             places: pinned.pages.clone(),
             owner: Arc::new(()),
@@ -82,6 +91,7 @@ impl Connection {
             end: way.end.clone(),
             owner: way.owner.clone(),
             basic: STANDARD.encode(format!("{}:{}", way.user(), way.password())),
+            asks: format!("Basic realm=\"{}\"", way.realm()),
         });
         let place = way.places.take(None).await;
         let Place::Free(permit) = place else { unreachable!() };
@@ -98,6 +108,7 @@ struct Proxy {
     end: CancellationToken,
     owner: Arc<()>,
     basic: String,
+    asks: String,
 }
 
 type Line = TlsStream<TcpStream>;

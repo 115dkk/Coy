@@ -1,4 +1,4 @@
-//! The way lives as long as the app keeps this object, or until it closes it.
+//! The way lives as long as the app keeps this object, or until it ends it.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -48,7 +48,12 @@ impl PageWay {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or_else(String::new, |way| way.password().to_owned())
     }
 
-    pub fn close(&self) {
+    pub fn realm(&self) -> String {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or_else(String::new, |way| way.realm().to_owned())
+    }
+
+    /// Ends it with everything that goes through it. The generated classes have a `close` of their own.
+    pub fn end(&self) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 }

@@ -61,11 +61,13 @@ async fn every_request_needs_the_password_and_no_foreign_host_gets_through() {
     let other = phone.open_page(port(&site)).await.unwrap();
     drop(accepted(&site).await);
     assert_ne!(way.password(), other.password());
+    assert_ne!(way.realm(), other.realm(), "nobody can know beforehand under which name a proxy asks");
     let mut client = browser(&way).await;
     for credentials in [String::new(), auth(&other)] {
         say(&mut client, &format!("GET http://localhost:{}/ HTTP/1.1\r\nHost: localhost\r\n{credentials}\r\n", port(&site))).await;
         let reply = headers(&mut client).await;
-        assert!(reply.starts_with("http/1.1 407") && reply.contains("proxy-authenticate: basic realm=\"coy\"") && reply.contains("content-length: 0"));
+        let asks = format!("proxy-authenticate: basic realm=\"{}\"", way.realm().to_lowercase());
+        assert!(reply.starts_with("http/1.1 407") && reply.contains(&asks) && reply.contains("content-length: 0"));
         assert!(!reply.contains("connection: close"));
     }
     let basic = auth(&way);
