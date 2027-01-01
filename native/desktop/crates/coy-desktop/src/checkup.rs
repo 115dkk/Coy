@@ -2,6 +2,7 @@
 //! The core checks its parts (`diagnostics/runDoctor`), and the way to the provider is tried beside it, for most of what does not work does not
 //! work because of that. [`findings`] has the words, [`hidden`] what is left out of a text that is copied.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
@@ -19,7 +20,7 @@ use crate::network::{self, Outcome};
 use crate::prompt_cache::is_missing;
 use crate::provider_model::ProviderPage;
 use crate::settings::Category;
-use crate::strings::{I18n, local_time, now_ms, t};
+use crate::strings::{I18n, listed, local_time, now_ms, t};
 use crate::theme::AppTheme;
 use crate::updates::Updates;
 use crate::widgets::{self, Fact, Look, fact, facts};
@@ -28,7 +29,7 @@ use crate::working_mark::WorkingMark;
 mod findings;
 mod hidden;
 
-use findings::{COUNTS, Finding, Level, PROBLEMS, Way, as_text, counted, number};
+use findings::{COUNTS, Finding, Level, PROBLEMS, Said, Way, as_text, counted, number};
 use hidden::Hidden;
 
 const NAME: &str = "Check for problems";
@@ -40,6 +41,18 @@ const COPY: &str = "Copy the result";
 
 /// The core gives each of its checks a few seconds. After this long something is wrong with the core itself.
 const LONG: Duration = Duration::from_secs(60);
+/// Between two questions about a repair that outlasts the core's answer, or that somebody else has begun.
+const PAUSE: Duration = Duration::from_secs(3);
+
+/// A repair by the core, from the press until somebody checks again.
+enum Mending {
+    /// Given up with the page. The core carries it through.
+    Goes {
+        _asks: Task<()>,
+    },
+    Refused(Said),
+    Failed(SharedString),
+}
 
 struct Done {
     findings: Vec<Finding>,
@@ -62,6 +75,8 @@ pub struct Checkup {
     others: bool,
     /// Taken back with the check when somebody stops it.
     asking: Vec<Task<()>>,
+    /// By the core's name of the issue.
+    mending: HashMap<String, Mending>,
     /// Runs while the button says that it has copied.
     copied: Option<Task<()>>,
 }
@@ -72,11 +87,12 @@ impl EventEmitter<Category> for Checkup {}
 impl Checkup {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let version = Updates::of(cx).read(cx).seen().running.to_string();
-        Checkup { core, version, state: State::Idle, others: false, asking: Vec::new(), copied: None }
+        Checkup { core, version, state: State::Idle, others: false, asking: Vec::new(), mending: HashMap::new(), copied: None }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.core = core;
+        self.mending.clear();
         // What another core has found stays. What it was still looking for never comes.
         if matches!(self.state, State::Runs { .. }) {
             self.stop(cx);
@@ -88,6 +104,12 @@ impl Checkup {
         self.asking.clear();
         self.state = State::Idle;
         cx.notify();
+    }
+
+    /// By a press. What a repair has said stays until then, also when another one ends and has it all checked.
+    fn again(&mut self, cx: &mut Context<Self>) {
+        self.mending.retain(|_, mending| matches!(mending, Mending::Goes { .. }));
+        self.start(cx);
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -124,6 +146,10 @@ impl Checkup {
                 // Before the others of its level: without it nothing else works.
                 let at = all.iter().position(|finding| finding.level >= way.level).unwrap_or(all.len());
                 all.insert(at, way);
+                // Begun before this page was there, or by somebody else.
+                for issue in all.iter().filter_map(|it| it.repair.as_ref()).filter(|it| it.going).map(|it| it.issue.clone()).collect::<Vec<_>>() {
+                    self.mend(issue, cx);
+                }
                 State::Done(Done { findings: all, at: now_ms() })
             }
             Some(Err(error)) => {
@@ -135,13 +161,48 @@ impl Checkup {
         cx.notify();
     }
 
+    /// Has the core repair an issue, and checks again when it has. A question about one that goes is told its outcome.
+    fn mend(&mut self, issue: String, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        if matches!(self.mending.get(&issue), Some(Mending::Goes { .. })) {
+            return;
+        }
+        let asked = issue.clone();
+        let goes = cx.spawn(async move |this, cx| {
+            let answer = loop {
+                let answer = core.spawn_while_wanted(call(core.client.clone(), "diagnostics/repairDoctor", json!({ "issue": asked }))).await;
+                if !matches!(&answer, Some(Ok(answer)) if answer["pending"] == true) {
+                    break answer;
+                }
+                cx.background_executor().timer(PAUSE).await;
+            };
+            let _ = this.update(cx, |checkup, cx| {
+                let ended = match answer {
+                    Some(Ok(answer)) => Said::refused(&answer).map(Mending::Refused),
+                    Some(Err(error)) => Some(Mending::Failed(error_text(&error).into())),
+                    None => return,
+                };
+                match ended {
+                    Some(why) => drop(checkup.mending.insert(asked, why)),
+                    None => {
+                        checkup.mending.remove(&asked);
+                        checkup.start(cx);
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.mending.insert(issue, Mending::Goes { _asks: goes });
+        cx.notify();
+    }
+
     /// The first row: how it stands with the check, and what can be done. The buttons stay where they are whatever it says.
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let strings = cx.global::<I18n>().0;
         let ready = self.core.is_some();
         let start = |words: &str, cx: &mut Context<Self>| {
             let button = widgets::button("checkup-start", t(cx, words), Look::Plain, ready, app);
-            button.when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.start(cx)))).into_any_element()
+            button.when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.again(cx)))).into_any_element()
         };
         let line = |sign: Option<AnyElement>, says: Vec<Fact>| h_flex().gap(px(6.)).children(sign).child(widgets::quiet(facts(says), app).flex_1());
         let sign = |icon: IconName, ink: Hsla| Some(Icon::new(icon).size(px(14.)).flex_none().text_color(ink).into_any_element());
@@ -189,7 +250,19 @@ impl Checkup {
     fn problem(&self, at: usize, finding: &Finding, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let strings = cx.global::<I18n>().0;
         let (icon, ink) = if finding.level == Level::Fails { (IconName::CircleX, app.danger) } else { (IconName::TriangleAlert, app.warning) };
-        let icon = div().h(app.line_ui).flex().items_center().flex_none().child(Icon::new(icon).size(px(16.)).text_color(ink));
+        let mending = finding.repair.as_ref().and_then(|repair| self.mending.get(&repair.issue));
+        let goes = matches!(mending, Some(Mending::Goes { .. }));
+        let icon = if goes {
+            WorkingMark::new(app.status_running).with_size(Size::Size(px(16.))).into_any_element()
+        } else {
+            Icon::new(icon).size(px(16.)).text_color(ink).into_any_element()
+        };
+        let icon = div().h(app.line_ui).flex().items_center().flex_none().child(icon);
+        let why = match mending {
+            Some(Mending::Refused(said)) => Some(listed(&strings, said.facts(&strings)).into()),
+            Some(Mending::Failed(why)) => Some(why.clone()),
+            _ => None,
+        };
         let says = widgets::quiet(widgets::facts_in_lines(finding.facts(&strings).into_iter().map(fact)), app).text_color(app.text);
         let words = v_flex()
             .flex_1()
@@ -197,7 +270,13 @@ impl Checkup {
             .gap(px(2.))
             .child(title(t(cx, &finding.label), app))
             .child(says)
-            .children(finding.to_do(&strings).map(|to_do| widgets::muted(to_do, app)));
+            .children(finding.to_do(&strings).map(|to_do| widgets::muted(to_do, app)))
+            .children(why.map(|why: SharedString| widgets::muted(why, app).text_color(app.danger)));
+        let repair = finding.repair.as_ref().map(|repair| {
+            let button = widgets::button(("checkup-repair", at), t(cx, repair.words), Look::Plain, !goes, app);
+            let issue = repair.issue.clone();
+            button.when(!goes, |button| button.on_click(cx.listener(move |this, _, _, cx| this.mend(issue.clone(), cx))))
+        });
         let open = finding.way.map(|way| {
             let words = if way == Way::Proxy { "Proxy settings" } else { "Open settings" };
             let button = widgets::button(("checkup-open", at), t(cx, words), Look::Plain, true, app);
@@ -208,7 +287,7 @@ impl Checkup {
             }))
         });
         let row = h_flex().w_full().items_start().py(px(12.)).gap(px(10.)).border_b_1().border_color(app.border_muted);
-        row.child(icon).child(words).children(open).into_any_element()
+        row.child(icon).child(words).child(h_flex().flex_none().gap(px(8.)).children(open).children(repair)).into_any_element()
     }
 
     /// What is no problem: how many there are in one line, and each of them once it is folded out.
