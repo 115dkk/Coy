@@ -69,7 +69,7 @@ impl Sleeper for TokioSleeper {
 /// scheduled. The loop waits for that timer or until `changed` says a deadline was added or moved earlier, and asks again: a timer that
 /// fires for a deadline that has since moved (a download's idle renewal) finds nothing due and sleeps to the new one. The wake is
 /// subscribed before `end_due` looks, so an addition made meanwhile is not lost.
-pub async fn run_deadlines<F: Future<Output = ()>>(changed: &Notify, sleep: impl Fn(u64) -> F, mut end_due: impl FnMut() -> Option<u64>) {
+pub async fn run_deadlines<T, F: Future<Output = ()>>(changed: &Notify, sleep: impl Fn(T) -> F, mut end_due: impl FnMut() -> Option<T>) {
     loop {
         let woken = changed.notified();
         tokio::pin!(woken);

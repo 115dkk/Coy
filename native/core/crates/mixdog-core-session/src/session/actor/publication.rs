@@ -313,7 +313,7 @@ impl SessionActor {
                 self.settle_goal(settle);
             }
             Effect::AfterPublish(tx) => self.after_publish.push(tx),
-            Effect::Decided(_) => {}
+            Effect::Decided(_) | Effect::LoopClosing(_) => {}
             Effect::Draft(write, ack) => self.draft_push(write, ack),
             Effect::ChainUndo { .. } => {}
             Effect::RunCompacted(compacted) => {

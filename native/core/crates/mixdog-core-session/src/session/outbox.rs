@@ -163,6 +163,8 @@ pub(crate) enum Effect {
     /// A close's or delete's mark is durable: told as [`Effect::ItemAck`] is, but a failed save fails it rather than
     /// holding it (`closeSession` answers `false` when its tombstone does not land).
     MarkAck(oneshot::Sender<Result<(), RunError>>),
+    /// A failed closing gives the loop back with the closing it is owed.
+    LoopClosing(super::turn_loop::Closing),
     /// Publish the server request (its `requested` record is durable); `question` is the card of one that asks the person.
     PublishApproval {
         aid: ApprovalId,
@@ -258,7 +260,7 @@ impl Entry {
 pub(crate) fn answers_a_client(entry: &Entry) -> bool {
     entry.effects.iter().any(|effect| {
         matches!(effect, Effect::Reply { op, tx, .. } if op.is_some() || tx.is_some())
-            || matches!(effect, Effect::MarkAck(_) | Effect::AfterPublish(_) | Effect::Stored { .. })
+            || matches!(effect, Effect::MarkAck(_) | Effect::LoopClosing(_) | Effect::AfterPublish(_) | Effect::Stored { .. })
     }) || matches!(&entry.change, Change::Record { record, .. } if matches!(&**record, Record::Queue(queue) if queue.action == QueueAction::Enqueue))
 }
 

@@ -86,6 +86,11 @@ impl SessionActor {
                 Effect::AfterPublish(tx) => {
                     let _ = tx.send(Err(error.clone()));
                 }
+                Effect::LoopClosing(closing) => {
+                    if self.turn_loop.is_none() && self.loop_closing.is_none() {
+                        self.loop_closing = Some(closing);
+                    }
+                }
                 Effect::Decided(_) => {}
                 // The draft is what recovers the run when its records do not land: it is written still.
                 Effect::Draft(write, ack) => self.draft_push(write, ack),
@@ -188,7 +193,9 @@ impl SessionActor {
         }
         // A close's mark or a toast waiting behind the failed barrier was part of the save that threw in Node (`closeSession`
         // answers `false`, the notice posting rejects): its caller hears the failure. So does a run waiting for its compaction.
-        for id in self.outbox.waiting(|effect| matches!(effect, Effect::MarkAck(_) | Effect::AfterPublish(_) | Effect::RunCompacted(_))) {
+        for id in
+            self.outbox.waiting(|effect| matches!(effect, Effect::MarkAck(_) | Effect::LoopClosing(_) | Effect::AfterPublish(_) | Effect::RunCompacted(_)))
+        {
             if !waits.contains(&id) {
                 self.fail_unit(id, error);
             }

@@ -1556,8 +1556,6 @@ pub(in crate::session) enum JobDone {
     UnitsRead(Box<units::UnitsRead>),
     /// The recovery's records are durable (or failed): requests are served again.
     RecoveryDone(Result<(), RunError>),
-    /// A closing of the open loop written to be shown once stored was not stored: the closing it owed (see `loop_closing`).
-    LoopClosingFailed(super::turn_loop::Closing),
     /// The entries the stored queue of `worker` holds ([`SessionActor::check_earlier_sends`]).
     WorkerQueueRead {
         worker: ThreadId,
@@ -3829,17 +3827,6 @@ impl SessionActor {
                 }
                 self.recovery_ended();
             }
-            JobDone::LoopClosingFailed(closing) => {
-                // The loop stays open as the header keeps it ([`Self::loop_as_stored`] may have taken it back already), its closing
-                // owed as it was until it settles again.
-                if self.turn_loop.is_none() {
-                    self.turn_loop = super::turn_loop::stored(&self.projected.header);
-                }
-                if self.loop_closing.is_none() && self.turn_loop.as_ref().is_some_and(|open| open.turn == closing.turn && open.started_at == closing.started_at)
-                {
-                    self.loop_closing = Some(closing);
-                }
-            }
             JobDone::CommitUnread { turn, item, ack, error, .. } => {
                 self.mark_committing(&turn, &item);
                 tracing::warn!(thread = %self.id, "a run's row was not committed: its facts could not be read ({error:?})");
@@ -4040,6 +4027,7 @@ impl SessionActor {
             Err(error) => {
                 self.fail_unit(id, &error);
                 self.rebuild_projected();
+                self.loop_as_stored();
             }
         }
         // A record that could not be encoded holds back what is behind it no more, as one that was.

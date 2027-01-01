@@ -215,8 +215,13 @@ impl SessionActor {
     /// A withdrawn write that let go of the loop the header keeps ([`Self::loop_withdrawn`]) let go of nothing: the loop goes on as
     /// the header keeps it, to close as its work ends. Called once the state is rebuilt without it.
     pub(super) fn loop_as_stored(&mut self) {
-        if std::mem::take(&mut self.loop_withdrawn) && self.turn_loop.is_none() && self.loop_closing.is_none() {
+        if std::mem::take(&mut self.loop_withdrawn) && self.turn_loop.is_none() {
             self.turn_loop = super::super::turn_loop::kept(&self.projected.header, self.projected.window.iter().map(|row| row.item.as_ref()));
+            if let Some(owed) = &self.loop_closing
+                && !self.turn_loop.as_ref().is_some_and(|open| open.turn == owed.turn && open.started_at == owed.started_at)
+            {
+                self.loop_closing = None;
+            }
         }
     }
 
@@ -324,36 +329,22 @@ impl SessionActor {
         }
     }
 
-    /// The owed closing of the open loop, in a unit of its own shown only once stored: a failed save withdraws it whole, and the
-    /// loop stays open as the header keeps it ([`JobDone::LoopClosingFailed`]).
+    /// A failed save gives the closing back in the same step as the loop, before anything can settle it again.
     pub(in crate::session) fn write_closing_stored(&mut self) {
         let Some(closing) = self.loop_closing.take() else { return };
-        let (ack, stored) = oneshot::channel();
         let first = self.outbox.next_id();
         // The header record of the closing is no event that may let go of the loop: a failed closing waits for one.
         let check = self.loop_check;
         self.outbox.begin_unit(false);
-        let unattached = if closing.opener {
-            Some(Effect::MarkAck(ack))
-        } else {
-            let id = new_id();
-            self.show_stored_then(None, &id, super::super::turn_loop::done_row(&id, &closing), vec![Effect::MarkAck(ack)])
-                .err()
-                .and_then(|mut effects| effects.pop())
-        };
+        if !closing.opener {
+            self.show_loop_done(&closing);
+        }
         self.write_loop(None);
         self.outbox.end_unit();
         self.loop_check = check;
-        if let Some(effect) = unattached {
-            let Some(entry) = self.outbox.last_durable_mut(first) else { return };
-            entry.effects.push(effect);
+        if let Some(entry) = self.outbox.last_durable_mut(first) {
+            entry.effects.push(Effect::LoopClosing(closing));
         }
-        let jobs = self.jobs_tx.clone();
-        tokio::spawn(async move {
-            if !matches!(stored.await, Ok(Ok(()))) {
-                let _ = jobs.send(JobDone::LoopClosingFailed(closing));
-            }
-        });
     }
 
     /// The end of a turn that `end` leaves its loop by is stored in the unit the caller writes: an end that closed the loop takes
