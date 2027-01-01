@@ -172,6 +172,31 @@ impl DomainService for VoiceService {
                 status["result"] = result.to_json();
                 status
             }
+            "voice/cancelVoiceInstallation" => {
+                let cancelled = self.setup.cancel_installation();
+                let mut status = self.setup.status().await.map_err(voice_status_error)?;
+                status["result"] = serde_json::json!({"cancelled": cancelled});
+                status
+            }
+            "voice/setVoiceModel" | "voice/removeVoice" => {
+                let result = if req.method.as_str() == "voice/setVoiceModel" {
+                    let Some(model @ ("standard" | "light")) = req.params["modelId"].as_str() else {
+                        return Err(invalid("modelId", "standard or light"));
+                    };
+                    self.setup.choose(model).await
+                } else {
+                    let Some(target @ ("standard" | "light" | "runtime" | "all")) = req.params["target"].as_str() else {
+                        return Err(invalid("target", "standard, light, runtime or all"));
+                    };
+                    self.setup.remove(target).await
+                };
+                let mut status = self.setup.status().await.map_err(voice_status_error)?;
+                status["result"] = match result {
+                    Ok(()) => serde_json::json!({"ok": true}),
+                    Err(error) => serde_json::json!({"ok": false, "error": error}),
+                };
+                status
+            }
             "voice/setVoiceVocabulary" => {
                 self.set_vocabulary(&req.params).await?;
                 self.setup.status().await.map_err(voice_status_error)?
@@ -197,6 +222,9 @@ impl DomainService for VoiceService {
         &[
             "voice/getVoiceStatus",
             "voice/toggleVoice",
+            "voice/setVoiceModel",
+            "voice/cancelVoiceInstallation",
+            "voice/removeVoice",
             "voice/setVoiceVocabulary",
             "voice/transcribeAudio",
             "voice/prepareTranscription",
@@ -278,7 +306,7 @@ mod tests {
         struct NoInstall;
         #[async_trait]
         impl VoiceInstaller for NoInstall {
-            async fn install(&self, _: Missing, _: Option<crate::model_install::ProgressSink>) -> Result<(), String> {
+            async fn install(&self, _: Missing, _: &str, _: Option<crate::model_install::ProgressSink>, _: CancellationToken) -> Result<(), String> {
                 Ok(())
             }
         }
@@ -336,7 +364,13 @@ mod tests {
     struct NoopInstaller;
     #[async_trait]
     impl super::super::setup::VoiceInstaller for NoopInstaller {
-        async fn install(&self, _: super::super::setup::Missing, _: Option<crate::model_install::ProgressSink>) -> Result<(), String> {
+        async fn install(
+            &self,
+            _: super::super::setup::Missing,
+            _: &str,
+            _: Option<crate::model_install::ProgressSink>,
+            _: CancellationToken,
+        ) -> Result<(), String> {
             Ok(())
         }
     }
@@ -422,6 +456,8 @@ mod tests {
         });
 
         started.notified().await;
+        assert!(service.setup.remove("all").await.is_err());
+        assert!(service.pipeline.runtime().await.unwrap().installed);
         // Cancel from another connection, without takeId, or for an unknown takeId must do nothing.
         service.notify(Method(VOICE_TRANSCRIPTION_CANCEL_METHOD), serde_json::json!({"takeId": "take-11"}), ConnectionId(99));
         service.notify(Method(VOICE_TRANSCRIPTION_CANCEL_METHOD), serde_json::json!({}), ConnectionId(11));
@@ -825,6 +861,7 @@ impl VoiceService {
         if parent_cancel.is_cancelled() {
             return Err(cancelled());
         }
+        let _files = self.pipeline.reading().map_err(voice_error)?;
         let generation = self.setup.off_generation();
         self.require_dictation_enabled(generation)?;
         let data = input.get("data").and_then(Value::as_str).unwrap_or("");
@@ -900,4 +937,4 @@ impl VoiceService {
     }
 }
 
-const VOICE_DISABLED: &str = "Voice transcription is turned off. Turn it on in Extensions to dictate.";
+const VOICE_DISABLED: &str = "Voice transcription is turned off. Turn it on in Settings to dictate.";

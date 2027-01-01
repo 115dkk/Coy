@@ -191,7 +191,7 @@ impl WebSocketListener {
         let addr = listener.local_addr()?;
         // A host-role connection may send a media frame; text is bounded by the reader.
         let limits = hub.limits();
-        let message_bound = (limits.max_media_frame_bytes as usize + MEDIA_HEADER_ROOM).max(limits.max_inbound_frame_bytes as usize);
+        let message_bound = (limits.max_media_frame_bytes as usize + MEDIA_HEADER_ROOM).max(limits.request_limit("voice/transcribeAudio") as usize);
         let websocket = WebSocketConfig::default().max_message_size(Some(message_bound)).max_frame_size(Some(message_bound));
         let context = Arc::new(Context { hub, auth, origin: origin.into(), websocket });
         let (accepted_tx, accepted) = mpsc::channel(ACCEPT_QUEUE);

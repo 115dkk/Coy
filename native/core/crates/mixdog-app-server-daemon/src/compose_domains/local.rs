@@ -124,8 +124,8 @@ fn idle_ttl(config: &Config) -> Result<Option<u64>, ComposeDomainsError> {
 }
 
 /// The bundled voice manifest for this host (`voice-runtime-manifest.json`, platform key
-/// `<os>-<arch>`, model `standard`).
-fn voice_manifest(inputs: &DomainInputs) -> Result<RuntimeManifest, ComposeDomainsError> {
+/// `<os>-<arch>`). Older manifests have only the standard model.
+fn voice_manifest(inputs: &DomainInputs, model: &str) -> Option<RuntimeManifest> {
     let manifest: &Value = &inputs.voice_manifest;
     let os = if cfg!(windows) {
         "win32"
@@ -135,8 +135,7 @@ fn voice_manifest(inputs: &DomainInputs) -> Result<RuntimeManifest, ComposeDomai
         "linux"
     };
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
-    RuntimeManifest::from_json(manifest, &format!("{os}-{arch}"), "standard")
-        .ok_or_else(|| ComposeDomainsError::Build("voice-runtime-manifest.json names no voice runtime".to_owned()))
+    RuntimeManifest::from_json(manifest, &format!("{os}-{arch}"), model)
 }
 
 fn local_provider_enabled(config: &Config) -> bool {
@@ -238,22 +237,29 @@ pub(super) async fn build(inputs: &DomainInputs, config: &Config) -> Result<Loca
     let media_status = Arc::new(MediaStatus::new(store.clone()));
     transfer_sources.push(Arc::new(MediaAssetSource::new(store.clone())));
 
-    let manifest = voice_manifest(inputs)?;
+    let manifest =
+        voice_manifest(inputs, "standard").ok_or_else(|| ComposeDomainsError::Build("voice-runtime-manifest.json names no voice runtime".to_owned()))?;
     // A video's poster is ffmpeg's frame: `COY_FFMPEG_PATH`, else the ffmpeg of the managed voice runtime.
     let (poster_dir, poster_manifest, poster_env) = (data_dir.to_owned(), manifest.clone(), inputs.env.clone());
     renditions.enable_video_posters(processes.clone(), move || {
         mixdog_services::media::managed_ffmpeg(poster_env("COY_FFMPEG_PATH").as_deref(), &poster_dir, &poster_manifest)
     });
     let voice_settings = Arc::new(ConfigVoiceSettings::new(config.clone()));
-    let pipeline = Arc::new(VoicePipeline::new(
-        data_dir.to_owned(),
-        manifest,
-        voice_settings.clone(),
-        Arc::new(WhisperServer::with_defaults(&processes)),
-        Arc::new(ProcessAudioTools(processes)),
-        tokens.durability_io,
-    ));
-    let setup = Arc::new(VoiceSetup::new(pipeline.clone(), Arc::new(ConfigVoiceEnabled::new(config.clone())), seams.voice_installer.clone()));
+    let pipeline = Arc::new(
+        VoicePipeline::new(
+            data_dir.to_owned(),
+            manifest,
+            voice_settings.clone(),
+            Arc::new(WhisperServer::with_defaults(&processes)),
+            Arc::new(ProcessAudioTools(processes)),
+            tokens.durability_io,
+        )
+        .with_light(voice_manifest(inputs, "light")),
+    );
+    let setup = Arc::new(
+        VoiceSetup::new(pipeline.clone(), Arc::new(ConfigVoiceEnabled::new(config.clone())), seams.voice_installer.clone())
+            .with_hardware(provider.hardware().clone()),
+    );
     let mut voice_service = VoiceService::new(pipeline, setup.clone(), seams.voice_progress.clone()).with_vocabulary_store(voice_settings);
     if let Some(prompt_source) = seams.voice_prompt.clone() {
         voice_service = voice_service.with_prompt_source(prompt_source);

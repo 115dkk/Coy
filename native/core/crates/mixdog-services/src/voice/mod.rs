@@ -5,6 +5,7 @@
 pub mod cleanup;
 pub mod installer;
 pub mod language;
+mod management;
 pub mod pipeline;
 pub mod prompt;
 pub mod runtime;

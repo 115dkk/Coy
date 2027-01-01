@@ -186,7 +186,13 @@ impl MediaUsageLedger for Quiet {
 
 #[async_trait]
 impl VoiceInstaller for Quiet {
-    async fn install(&self, _: Missing, _: Option<mixdog_services::model_install::ProgressSink>) -> Result<(), String> {
+    async fn install(
+        &self,
+        _: Missing,
+        _: &str,
+        _: Option<mixdog_services::model_install::ProgressSink>,
+        _: tokio_util::sync::CancellationToken,
+    ) -> Result<(), String> {
         Ok(())
     }
 }

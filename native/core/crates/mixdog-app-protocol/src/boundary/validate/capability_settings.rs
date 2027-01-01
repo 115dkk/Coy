@@ -71,6 +71,8 @@ pub fn check(method: &str, params: Option<&Value>) -> Option<Result<(), ErrorDat
         "media/renameMediaBoard" => rename_media_board(&p),
         "media/deleteMediaBoard" => text(&p, "id", "board id", MEDIA_ID_MAX),
         "media/setMediaAssetBoard" => set_media_asset_board(&p),
+        "voice/setVoiceModel" => one_of(&p, "modelId", &["standard", "light"], "Expected standard or light."),
+        "voice/removeVoice" => one_of(&p, "target", &["standard", "light", "runtime", "all"], "Expected standard, light, runtime or all."),
         "localProvider/startLocalProviderInstallation" => start_installation(&p),
         "localProvider/cancelLocalProviderInstallation" => text(&p, "jobId", "jobId", 128),
         "localProvider/discardLocalProviderInstallation" => discard_installation(&p),

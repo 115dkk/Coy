@@ -43,6 +43,7 @@ async fn serve_on(address: &str, routes: BTreeMap<String, Vec<u8>>) -> (String, 
     let base = format!("http://{}", listener.local_addr().unwrap());
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     let seen = log.clone();
+    let routes = Arc::new(routes);
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let (routes, seen) = (routes.clone(), seen.clone());
@@ -165,7 +166,7 @@ async fn a_toggle_on_installs_every_missing_piece_and_cleans_up_after_itself() {
     std::fs::write(data.join("voice/models/old.bin"), "old").unwrap();
     std::fs::write(data.join("voice/models/.staging-1-2-m.bin"), "partial").unwrap();
 
-    installer(data, &world.manifest, "test-x64").install(ALL, None).await.unwrap();
+    installer(data, &world.manifest, "test-x64").install(ALL, "standard", None, CancellationToken::new()).await.unwrap();
 
     let manifest = RuntimeManifest::from_json(&world.manifest, "test-x64", "standard").unwrap();
     let runtime = resolve_voice_runtime(data, &manifest);
@@ -179,7 +180,7 @@ async fn a_toggle_on_installs_every_missing_piece_and_cleans_up_after_itself() {
 
     // Nothing missing: nothing is fetched again.
     let before = world.log.lock().unwrap().len();
-    installer(data, &world.manifest, "test-x64").install(ALL, None).await.unwrap();
+    installer(data, &world.manifest, "test-x64").install(ALL, "standard", None, CancellationToken::new()).await.unwrap();
     assert_eq!(world.log.lock().unwrap().len(), before, "an installed component is never re-fetched ({})", world.base);
 }
 
@@ -191,7 +192,7 @@ async fn the_vad_weight_is_fetched_verified_and_kept_beside_the_model() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path();
     let installer = installer(data, &world.manifest, "test-x64");
-    installer.install(ALL, None).await.unwrap();
+    installer.install(ALL, "standard", None, CancellationToken::new()).await.unwrap();
     installer.install_vad().await.unwrap();
     assert_eq!(std::fs::read(data.join("voice/models/v.bin")).unwrap(), b"silero weights");
     let manifest = RuntimeManifest::from_json(&world.manifest, "test-x64", "standard").unwrap();
@@ -199,7 +200,7 @@ async fn the_vad_weight_is_fetched_verified_and_kept_beside_the_model() {
 
     // A model re-fetch keeps the declared VAD weight.
     std::fs::remove_file(data.join("voice/models/m.bin")).unwrap();
-    installer.install(Missing { whisper: false, model: true, ffmpeg: false }, None).await.unwrap();
+    installer.install(Missing { whisper: false, model: true, ffmpeg: false }, "standard", None, CancellationToken::new()).await.unwrap();
     assert_eq!(names(&data.join("voice/models")), ["m.bin", "v.bin"]);
 
     // A VAD weight the server no longer has fails the fetch and leaves nothing behind.
@@ -215,7 +216,10 @@ async fn the_vad_weight_is_fetched_verified_and_kept_beside_the_model() {
 async fn a_digest_that_does_not_match_fails_the_install_and_removes_the_partial_file() {
     let world = world(Some(&"0".repeat(64))).await;
     let dir = tempfile::tempdir().unwrap();
-    let error = installer(dir.path(), &world.manifest, "test-x64").install(Missing { whisper: false, model: true, ffmpeg: false }, None).await.unwrap_err();
+    let error = installer(dir.path(), &world.manifest, "test-x64")
+        .install(Missing { whisper: false, model: true, ffmpeg: false }, "standard", None, CancellationToken::new())
+        .await
+        .unwrap_err();
     assert!(error.starts_with("[voice-runtime] sha256 mismatch for "), "{error}");
     assert!(error.contains(&format!("expected {}", "0".repeat(64))), "{error}");
     assert!(names(&dir.path().join("voice/models")).is_empty(), "no staging file and no lock stay behind");
@@ -232,4 +236,73 @@ async fn a_lock_is_listed_while_held_and_unlinked_when_its_install_is_dropped() 
     let lock = installer.acquire(&root, "install").await.unwrap();
     installer.release(lock).await;
     assert!(!path.exists() && !held().contains(&path));
+}
+
+/// Optional end-to-end check. Supply a local recording, and optionally a directory
+/// containing the four original, pinned Linux release assets for an offline trial.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[tokio::test]
+#[ignore = "downloads the managed runtime and light model; needs COY_TEST_VOICE_WAV"]
+async fn real_light_dictation() {
+    use crate::tidy::process::Processes;
+    use crate::voice::{ProcessAudioTools, VoicePipeline, WhisperServer, pipeline::tests::Fixed};
+    let wav = std::env::var_os("COY_TEST_VOICE_WAV").expect("COY_TEST_VOICE_WAV");
+    let dir = tempfile::tempdir().unwrap();
+    let audio = dir.path().join("take.wav");
+    std::fs::copy(wav, &audio).unwrap();
+    let mut manifest: Value = serde_json::from_str(include_str!("../../../../../../../src/runtime/channels/data/voice-runtime-manifest.json")).unwrap();
+    let platform = "linux-x64";
+    if let Some(folder) = std::env::var_os("COY_TEST_VOICE_ASSETS") {
+        let files = [
+            ("/platforms/linux-x64/variants/0", "whisper/server.zip"),
+            ("/ffmpeg/platforms/linux-x64", "ffmpeg/ffmpeg.gz"),
+            ("/models/light", "light/model.bin"),
+            ("/vad", "vad/vad.bin"),
+        ];
+        let routes = files.iter().map(|(_, file)| (format!("/{file}"), std::fs::read(Path::new(&folder).join(file)).unwrap())).collect();
+        let (base, _) = serve(routes).await;
+        for (pointer, file) in files {
+            manifest.pointer_mut(pointer).unwrap()["url"] = json!(format!("{base}/{file}"));
+        }
+    }
+    let installer = installer(dir.path(), &manifest, platform);
+    let started = std::time::Instant::now();
+    installer.install(ALL, "light", None, CancellationToken::new()).await.unwrap();
+    installer.install_vad().await.unwrap();
+    eprintln!("Install: {:?}", started.elapsed());
+    let processes = Processes::for_tests();
+    let server = Arc::new(WhisperServer::with_defaults(&processes));
+    let settings = json!({"enabled": true, "language": "ko", "transcription": {"modelId": "light", "threadCount": 4}});
+    let pipeline = Arc::new(
+        VoicePipeline::new(
+            dir.path().to_owned(),
+            RuntimeManifest::from_json(&manifest, platform, "standard").unwrap(),
+            Arc::new(Fixed(settings)),
+            server.clone(),
+            Arc::new(ProcessAudioTools(processes)),
+            mixdog_rt::testing::tokens().durability_io,
+        )
+        .with_light(RuntimeManifest::from_json(&manifest, platform, "light")),
+    );
+    for i in 1..=2 {
+        let start = std::time::Instant::now();
+        let text = pipeline.transcribe(&audio, None, &CancellationToken::new()).await.unwrap();
+        eprintln!("Take {i}: {:?} {text:?}", start.elapsed());
+        assert!(text.is_some());
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn both_declared_models_survive_a_switch() {
+    let mut world = world(None).await;
+    let dir = tempfile::tempdir().unwrap();
+    world.manifest["models"]["light"] = world.manifest["models"]["standard"].clone();
+    world.manifest["models"]["light"]["filename"] = json!("small.bin");
+    let installer = installer(dir.path(), &world.manifest, "test-x64");
+    for key in ["standard", "light", "standard"] {
+        installer.install(ALL, key, None, CancellationToken::new()).await.unwrap();
+    }
+    assert_eq!(names(&dir.path().join("voice/models")), ["m.bin", "small.bin"]);
+    assert_eq!(world.log.lock().unwrap().iter().filter(|path| path.as_str() == "/model.bin").count(), 2);
 }

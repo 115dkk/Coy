@@ -1448,6 +1448,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-microphone"
+version = "0.0.0"
+dependencies = [
+ "libloading",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "coy-page-link"
 version = "0.0.0"
 dependencies = [
