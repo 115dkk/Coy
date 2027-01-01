@@ -87,6 +87,7 @@ export const INPUT_READERS = [
     product: ['mixdog-services'],
   },
   { inputs: /^src\/runtime\/memory\/data\/runtime-manifest\.json$/, product: ['mixdog-import'] },
+  { inputs: /^src\/runtime\/channels\/data\/voice-runtime-manifest\.json$/, tests: ['mixdog-services'] },
   { inputs: /^src\/defaults\/agents\.json$/, product: ['mixdog-core-config'] },
   { inputs: /^src\/rules\/agent\//, product: ['mixdog-agent', 'mixdog-core-config', 'mixdog-tools'] },
   { inputs: /^src\/rules\/shared\/6(2-edit|4-patch)-authoring\.md$/, product: ['mixdog-core'] },
