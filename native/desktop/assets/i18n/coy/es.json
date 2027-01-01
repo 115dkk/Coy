@@ -675,6 +675,8 @@
   "Your own page tabs": "Tus propias pestañas web",
   "All tabs": "Todas las pestañas",
   "Import again": "Volver a importar",
+  "Imported": "Importada",
+  "Folder missing": "Falta la carpeta",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Se han importado las cookies de {{site}}. Abre el sitio para comprobar si tienes la sesión iniciada.",
   "{{place}}, imported {{time}}": "{{place}}, última importación: {{time}}",
   "Delete the sign-in of {{site}}": "Eliminar el inicio de sesión de {{site}}",

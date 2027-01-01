@@ -17,6 +17,7 @@ use crate::connection::{Core, LinkEvent};
 use crate::font_settings::FontsPanel;
 use crate::fonts::{self, FontPrefs};
 use crate::import_gate::{Appearance, DesktopPrefs};
+use crate::import_talks::FROM_OTHER_APPS;
 use crate::prefs::Prefs;
 use crate::settings::Category;
 use crate::standby::WhenClosed;
@@ -71,6 +72,7 @@ fn destination(target: &str) -> Option<Command> {
         "storage" => Command::Page(Category::Storage),
         "update" => Command::Page(Category::About),
         "automations" => Command::Automations,
+        "import" => Command::ImportTalks,
         "model" => Command::Model,
         "context" => Command::Context,
         _ => return None,
@@ -82,6 +84,7 @@ fn opened(command: Option<Command>, strings: &Strings) -> Value {
         Some(Command::Page(category)) => format!("{} → {}", strings.t("Settings"), strings.t(category.label())),
         Some(Command::Settings) => strings.t("Settings").into_owned(),
         Some(Command::Automations) => strings.t("Automations").into_owned(),
+        Some(Command::ImportTalks) => strings.t(FROM_OTHER_APPS).into_owned(),
         Some(Command::Model) => strings.t("Model").into_owned(),
         Some(Command::Context) => strings.t("Context usage").into_owned(),
         _ => return json!({ "opened": false }),
@@ -387,6 +390,7 @@ mod tests {
         assert_eq!(destination("profile"), Some(Command::Page(Category::General)));
         assert_eq!(destination("localmodels"), Some(Command::Page(Category::LocalModels)));
         assert_eq!(destination("skills"), destination("plugins"));
+        assert_eq!(destination("import"), Some(Command::ImportTalks));
         assert_eq!(destination("model"), Some(Command::Model));
         assert_eq!(destination("context"), Some(Command::Context));
         assert_eq!(opened(destination("missing"), &strings), json!({ "opened": false }));

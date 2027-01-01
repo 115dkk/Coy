@@ -546,10 +546,12 @@ fn positive(value: Option<&Value>) -> f64 {
     value.and_then(Value::as_f64).filter(|at| at.is_finite() && *at > 0.0).unwrap_or(0.0)
 }
 
-/// `positive(lastUsedAt) || positive(updatedAt)`.
+/// `positive(lastUsedAt) || positive(updatedAt)`, and no earlier than the session itself.
 fn last_activity(row: &Map<String, Value>) -> f64 {
     let used = positive(row.get("lastUsedAt"));
-    if used > 0.0 { used } else { positive(row.get("updatedAt")) }
+    let used = if used > 0.0 { used } else { positive(row.get("updatedAt")) };
+    // A conversation that came over from another app was last gone on with before it was here.
+    used.max(positive(row.get("createdAt")))
 }
 
 fn text(value: Option<&Value>) -> String {

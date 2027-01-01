@@ -675,6 +675,8 @@
   "Your own page tabs": "Suas próprias abas da Web",
   "All tabs": "Todas as abas",
   "Import again": "Importar novamente",
+  "Imported": "Importada",
+  "Folder missing": "Pasta ausente",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Os cookies de {{site}} foram importados. Abra o site para verificar se você está conectado.",
   "{{place}}, imported {{time}}": "{{place}}, última importação: {{time}}",
   "Delete the sign-in of {{site}}": "Excluir o login de {{site}}",

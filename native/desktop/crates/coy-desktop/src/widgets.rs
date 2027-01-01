@@ -1,6 +1,7 @@
 //! The small pieces the Settings page, the first-run wizard and the import screen share (17-settings.css,
 //! 21-onboarding.css): action buttons, status pills, setting groups and rows, text fields and notices.
 
+use gpui_kit::accesskit::Toggled;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -230,6 +231,18 @@ pub fn shows_itself(scroll: ScrollHandle) -> impl IntoElement + use<> {
         }
     };
     canvas(look, |_, _, _, _| {}).absolute().size_full()
+}
+
+/// The box of a choice, in the look of the Kit's own: empty, with a line where it is chosen in part, or with a check.
+pub fn tick(chosen: Toggled, app: &AppTheme) -> Div {
+    let side = app.font_ui;
+    let tick = div().size(side).flex_none().flex().items_center().justify_center().rounded(px(4.)).border_1();
+    let sign = |icon: IconName| Icon::new(icon).size(side * 0.75).text_color(app.accent_fg);
+    match chosen {
+        Toggled::False => tick.border_color(app.text_muted),
+        Toggled::Mixed => tick.border_color(app.accent_bg).bg(app.accent_bg).child(sign(IconName::Minus)),
+        Toggled::True => tick.border_color(app.accent_bg).bg(app.accent_bg).child(sign(IconName::Check)),
+    }
 }
 
 /// A bar as wide as its place, of which `percent` is filled.

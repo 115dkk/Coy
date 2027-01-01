@@ -32,6 +32,7 @@ user's language and say what the page is for.
 | `storage`       | Settings → Storage: what Coy's data takes, and deleting it       |
 | `update`        | Settings → About: version, updates, folders, a check, licenses   |
 | `automations`   | Automations: schedules and webhooks                              |
+| `import`        | Bringing conversations over from Claude Code, Codex or Cowork    |
 | `model`         | The model picker beside the message field                        |
 | `context`       | The context of the conversation, and compacting it               |
 
@@ -50,7 +51,8 @@ that is not on this list does not exist; do not send the user to one.
     (`set_network_proxy`; the check is in the UI only).
   - The shell that runs commands, on Windows (`set_system_shell`).
   - Terminal: whether the command `coy` works in a terminal. In the UI only.
-  - Conversation: the message list beside the chat. Page tab: websites in page
+  - Conversation: the message list beside the chat, and importing conversations
+    from Claude Code, Codex and (on Windows) Cowork. Page tab: websites in page
     tabs, the Gecko engine, cookies and site data. In the UI only.
   - Prompt cache (`set_prompt_cache`), Context size, Compaction
     (`set_compaction`).

@@ -675,6 +675,8 @@
   "Your own page tabs": "你自己打开的网页标签页",
   "All tabs": "所有标签页",
   "Import again": "重新导入",
+  "Imported": "已导入",
+  "Folder missing": "文件夹缺失",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "已导入 {{site}} 的 Cookie。请打开网站，确认是否已登录。",
   "{{place}}, imported {{time}}": "{{place}}，导入时间：{{time}}",
   "Delete the sign-in of {{site}}": "删除 {{site}} 的登录信息",

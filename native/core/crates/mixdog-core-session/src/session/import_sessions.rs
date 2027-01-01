@@ -105,6 +105,13 @@ fn imported_header(route: &Value, session: &ImportedSession, now_ms: i64) -> Hea
     }
     if let Some(title) = session.conversation.title.as_deref().filter(|title| !title.is_empty()) {
         header.insert("title".into(), json!(title));
+        // The person knows it by this name: no title of Coy's takes its place.
+        header.insert("titleLocked".into(), json!(true));
+        header.insert("titleSource".into(), json!("user"));
+    }
+    // It stands in the list where it was last gone on with, and not above what the person works on now.
+    if let Some(at) = session.conversation.turns.iter().filter_map(|turn| turn.at).max().filter(|at| (1..=now_ms).contains(at)) {
+        header.insert("lastUsedAt".into(), json!(at));
     }
     header.insert("importOrigin".into(), serde_json::to_value(&session.origin).unwrap_or(Value::Null));
     header
@@ -185,6 +192,7 @@ mod tests {
     use mixdog_services::import::Conversion;
     use mixdog_services::import::ImportOrigin;
     use mixdog_services::import::Source;
+    use mixdog_services::import::turns::{Role, Turn};
 
     use super::*;
 
@@ -229,5 +237,20 @@ mod tests {
         let task = imported_header(&route, &session(None, None), 100);
         assert_eq!(task["desktopSession"], json!({ "classification": "task", "projectPath": Value::Null }));
         assert!(!task.contains_key("cwd") && !task.contains_key("title"));
+        assert!(!task.contains_key("titleLocked") && !task.contains_key("lastUsedAt"));
+    }
+
+    #[test]
+    fn it_keeps_its_name_and_the_time_it_was_last_gone_on_with() {
+        let route = json!({ "provider": "p", "model": "m" });
+        let mut old = session(None, Some("Hello"));
+        let turn = |at| Turn { role: Role::User, text: "hi".into(), at, tool_runs: Vec::new(), title_text: None, command_text: None, stub: false };
+        old.conversation.turns = vec![turn(Some(40)), turn(Some(60)), turn(None)];
+        let header = imported_header(&route, &old, 100);
+        assert_eq!((&header["titleLocked"], &header["titleSource"]), (&json!(true), &json!("user")));
+        assert_eq!((&header["lastUsedAt"], &header["createdAt"]), (&json!(60), &json!(100)));
+        // A clock that went ahead says nothing.
+        old.conversation.turns = vec![turn(Some(140))];
+        assert!(!imported_header(&route, &old, 100).contains_key("lastUsedAt"));
     }
 }

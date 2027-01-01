@@ -45,6 +45,7 @@ pub mod goes_on;
 pub mod hooks_panel;
 pub mod idle;
 pub mod import_gate;
+pub mod import_talks;
 pub mod import_view;
 pub mod instructions;
 pub mod last_window;

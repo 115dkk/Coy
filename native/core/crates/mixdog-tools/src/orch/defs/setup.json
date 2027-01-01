@@ -181,6 +181,7 @@
           "storage",
           "update",
           "automations",
+          "import",
           "model",
           "context"
         ],

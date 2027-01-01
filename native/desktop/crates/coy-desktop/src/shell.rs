@@ -14,7 +14,7 @@ use coy_presentation::{Approval, ApprovalKind, Lane, mirror::Batch};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{ClientError, engine::Client};
@@ -32,6 +32,7 @@ use crate::context_settings;
 use crate::conversation_width;
 use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
+use crate::import_talks::Imports;
 use crate::import_view::ImportView;
 use crate::last_window::{LastWindow, Stood};
 use crate::memory;
@@ -74,6 +75,7 @@ mod damaged;
 mod early_stop;
 mod goals;
 mod going_back;
+mod import_talks;
 mod kept;
 mod rail;
 mod runs;
@@ -86,6 +88,7 @@ mod update_mark;
 mod was_open;
 mod ways_on;
 
+pub use import_talks::show_sessions;
 pub use side_chat::{conversation_title, put_into_message, show_providers};
 pub use task_folders::{
     delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, open_worked_session, session_in, title_of_folder, worker_of,
@@ -259,14 +262,16 @@ impl Shell {
         subscriptions.extend(follows);
         let (automations, follows) = Self::follow_automations(window, cx);
         subscriptions.extend(follows);
-        // What stands over the message field goes by both.
+        // What stands over the message field goes by both, and a line over the conversation by an import that has ended.
         let (own, agents) = (OwnBrowsers::shared(cx), workbench::page::agents::Agents::shared(cx));
+        let imports = Imports::shared(cx);
         subscriptions.extend([
             appearance,
             front,
             cx.subscribe_in(&program, window, |shell, _, told: &Told, window, cx| shell.hear(told, window, cx)),
             cx.observe(&own, |_, _, cx| cx.notify()),
             cx.observe(&agents, |_, _, cx| cx.notify()),
+            cx.observe(&imports, |_, _, cx| cx.notify()),
             cx.observe_self(Self::tell_screen),
             cx.observe_window_bounds(window, |shell, window, _| shell.stood = Some(window.inner_window_bounds().into())),
             cx.on_release(Self::go),
@@ -692,6 +697,9 @@ impl Shell {
             Command::Settings => self.show_page(Page::Settings, cx),
             Command::Page(category) => self.show_settings(category, cx),
             Command::Automations => self.show_automations(None, window, cx),
+            // Over another question it would only be in the way.
+            Command::ImportTalks if window.has_active_dialog(cx) => return false,
+            Command::ImportTalks => crate::import_talks::open(window, cx),
             Command::Model | Command::Context => {
                 let Some(thread) = self.active_thread() else { return false };
                 if command == Command::Context && self.core.as_ref().and_then(|core| core.model.context(thread)).is_none() {
@@ -1049,6 +1057,7 @@ impl Shell {
                 cx.notify();
             }
             ComposerEvent::Automations => this.show_automations(None, window, cx),
+            ComposerEvent::ImportTalks => crate::import_talks::open(window, cx),
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
             ComposerEvent::Hooks => this.show_hooks(window, cx),
@@ -1961,7 +1970,7 @@ impl Shell {
         let (spinning, title, detail) = match &self.state.status {
             LinkStatus::Ready => {
                 let notice = self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None));
-                return notice.or_else(|| self.core_news_line(app, cx)).or_else(|| self.fell_back_line(app, cx));
+                return notice.or_else(|| self.import_line(app, cx)).or_else(|| self.core_news_line(app, cx)).or_else(|| self.fell_back_line(app, cx));
             }
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
             LinkStatus::Reconnecting { attempt } => {
@@ -2189,6 +2198,15 @@ fn request_key(approval: &Approval) -> String {
 }
 
 fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Option<SharedString>, action: Option<AnyElement>) -> Div {
+    let sign = if spinning {
+        WorkingMark::new(app.status_running).into_any_element()
+    } else {
+        Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element()
+    };
+    banner_with(app, sign, title, detail, action)
+}
+
+fn banner_with(app: &AppTheme, sign: AnyElement, title: SharedString, detail: Option<SharedString>, action: Option<AnyElement>) -> Div {
     h_flex()
         .max_w(px(640.))
         .gap(px(10.))
@@ -2200,11 +2218,7 @@ fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Opti
         .bg(app.popup_bg)
         .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.24), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
         .text_size(app.font_meta)
-        .child(if spinning {
-            WorkingMark::new(app.status_running).into_any_element()
-        } else {
-            Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element()
-        })
+        .child(sign)
         .child(
             v_flex()
                 .min_w_0()

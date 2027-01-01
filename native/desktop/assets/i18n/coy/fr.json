@@ -675,6 +675,8 @@
   "Your own page tabs": "Vos propres onglets web",
   "All tabs": "Tous les onglets",
   "Import again": "Réimporter",
+  "Imported": "Importée",
+  "Folder missing": "Dossier manquant",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Les cookies de {{site}} ont été importés. Ouvrez le site pour vérifier si vous êtes connecté.",
   "{{place}}, imported {{time}}": "{{place}}, dernière importation : {{time}}",
   "Delete the sign-in of {{site}}": "Supprimer la connexion à {{site}}",

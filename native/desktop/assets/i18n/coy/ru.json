@@ -675,6 +675,8 @@
   "Your own page tabs": "Ваши вкладки с веб-страницами",
   "All tabs": "Все вкладки",
   "Import again": "Импортировать снова",
+  "Imported": "Импортировано",
+  "Folder missing": "Папка отсутствует",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Файлы cookie с сайта {{site}} импортированы. Откройте сайт и проверьте, вошли ли вы в аккаунт.",
   "{{place}}, imported {{time}}": "{{place}}, последний импорт: {{time}}",
   "Delete the sign-in of {{site}}": "Удалить данные для входа на {{site}}",
