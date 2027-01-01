@@ -1361,6 +1361,8 @@ pub struct HostServices {
     pub connectors: Arc<dyn ConnectorPermissions>,
     pub resolver: Arc<dyn ToolResolver>,
     pub gate_env: Arc<dyn GateEnv>,
+    /// Where a run restored from a queued routine marks itself.
+    pub unattended: Arc<super::unattended::UnattendedRunRegistry>,
     /// Where a run's approval asks go (held for its owner, or the session's own card).
     pub approvals: Arc<dyn super::run_approvals::RunApprovals>,
     pub blobs: Arc<dyn BlobReads>,
@@ -1597,6 +1599,10 @@ impl RunParts for HostRunParts {
 
     async fn cyber_access(&self, provider: &str, model: &str, account: Option<&str>) -> Option<String> {
         self.services.facts.cyber_access(provider, model, account).await
+    }
+
+    fn mark_routine_run(&self, thread: &ThreadId, routine: &mixdog_core_session::session::RestoredRoutine) -> Option<super::unattended::RunMark> {
+        self.services.unattended.mark(thread.as_str(), super::routine_host::run_kind(routine.kind), &routine.agent_id, &routine.name)
     }
 
     async fn preflight_turn(
