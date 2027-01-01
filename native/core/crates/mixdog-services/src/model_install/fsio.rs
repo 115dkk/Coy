@@ -100,6 +100,19 @@ pub async fn exists_confirmed<L: LaneToken>(lane: L, path: &Path) -> io::Result<
     io_on_lane(lane, move || path.try_exists()).await
 }
 
+/// Length of a saved download. An unreadable file is not an absent file.
+#[allow(clippy::disallowed_methods, reason = "the call is a lane job")]
+pub(super) async fn saved_len<L: LaneToken>(lane: L, path: &Path) -> io::Result<u64> {
+    let path = path.to_owned();
+    io_on_lane(lane, move || match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(meta.len()),
+        Ok(_) => Err(io::Error::other("the partial download is not a regular file")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e),
+    })
+    .await
+}
+
 /// A file being written in lane-sized batches: created, written and synced on `lane`.
 #[allow(clippy::disallowed_types, reason = "opened, written and synced only inside lane jobs")]
 pub struct LaneWriter<L: LaneToken> {
@@ -116,12 +129,18 @@ impl<L: LaneToken> LaneWriter<L> {
         Ok(Self { lane, file: Some(file), pending: Vec::new() })
     }
 
+    pub(super) async fn append(lane: L, path: &Path) -> io::Result<Self> {
+        let path = path.to_owned();
+        let file = io_on_lane(lane, move || std::fs::OpenOptions::new().append(true).open(path)).await?;
+        Ok(Self { lane, file: Some(file), pending: Vec::new() })
+    }
+
     pub async fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.pending.extend_from_slice(bytes);
         if self.pending.len() >= WRITE_BATCH { self.flush().await } else { Ok(()) }
     }
 
-    async fn flush(&mut self) -> io::Result<()> {
+    pub(super) async fn flush(&mut self) -> io::Result<()> {
         use std::io::Write;
         if self.pending.is_empty() {
             return Ok(());
