@@ -79,6 +79,10 @@ const TARGET = 'x86_64-pc-windows-gnu';
 // What native/coy-shell/unixtools answers to. WinuxCmd has none of them.
 export const ARCHIVES = ['bunzip2', 'bzcat', 'bzip2', 'gunzip', 'gzip', 'iconv', 'unzip', 'zcat', 'zip'];
 
+// What is built, and which other names each program answers to. The core copies these and knows no others (own_shell.rs).
+export const PROGRAMS = ['awk', 'bash', 'jq', 'lines', 'perl', 'unixtools', 'winuxcmd'];
+export const LINKS = { bash: ['sh'], lines: LINES, unixtools: ARCHIVES, winuxcmd: NAMES };
+
 // A file of its own ends what holds without one: that /c is the drive C. So it says that too, as the one of Git for Windows does.
 export const FSTAB = `none / cygdrive binary,posix=0,noacl,user 0 0
 none /tmp usertemp binary,posix=0,noacl 0 0
@@ -194,11 +198,15 @@ function build(out, perlSource) {
     licence('mingw-w64-gcc', '/usr/share/doc/gcc-mingw-w64-x86-64-posix/copyright');
 
     writeFileSync(join(out, 'etc/fstab'), FSTAB);
-    const links = { bash: ['sh'], lines: LINES, unixtools: ARCHIVES, winuxcmd: NAMES };
+    const made = readdirSync(bin).filter((file) => file.endsWith('.exe'));
+    if (made.sort().join() !== PROGRAMS.map((name) => `${name}.exe`).join()) throw new Error(`built: ${made}`);
     // The core keeps a copy for as long as the id stays, so whatever changes in the folder has to change it.
-    const hash = createHash('sha256').update(JSON.stringify(links));
+    const hash = createHash('sha256').update(JSON.stringify(LINKS));
     for (const file of filesBelow(out)) hash.update(`\n${file}\n`).update(readFileSync(join(out, file)));
-    writeFileSync(join(out, 'shell.json'), `${JSON.stringify({ id: hash.digest('hex').slice(0, 12), links })}\n`);
+    writeFileSync(
+      join(out, 'shell.json'),
+      `${JSON.stringify({ id: hash.digest('hex').slice(0, 12), links: LINKS })}\n`
+    );
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

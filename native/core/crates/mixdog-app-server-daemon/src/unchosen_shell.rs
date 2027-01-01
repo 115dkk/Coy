@@ -64,7 +64,7 @@ mod tests {
         for folder in ["usr/bin", "usr/lib/perl", "etc", "licenses"] {
             std::fs::create_dir_all(shipped.join(folder)).unwrap();
         }
-        for name in ["bash", "awk", "jq", "perl", "unixtools", "winuxcmd"] {
+        for name in ["bash", "awk", "jq", "lines", "perl", "unixtools", "winuxcmd"] {
             std::fs::write(shipped.join(format!("usr/bin/{name}.exe")), "no program").unwrap();
         }
         std::fs::write(shipped.join("etc/fstab"), "").unwrap();

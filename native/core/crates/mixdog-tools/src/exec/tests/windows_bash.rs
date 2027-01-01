@@ -37,7 +37,7 @@ fn stub(rig: &Rig) -> PathBuf {
     for folder in ["usr/bin", "usr/lib/perl", "etc", "licenses"] {
         std::fs::create_dir_all(shipped.join(folder)).unwrap();
     }
-    for name in ["bash", "awk", "jq", "perl", "unixtools", "winuxcmd"] {
+    for name in ["bash", "awk", "jq", "lines", "perl", "unixtools", "winuxcmd"] {
         std::fs::write(shipped.join(format!("usr/bin/{name}.exe")), name).unwrap();
     }
     std::fs::write(shipped.join("shell.json"), r#"{"id":"stub","links":{}}"#).unwrap();
