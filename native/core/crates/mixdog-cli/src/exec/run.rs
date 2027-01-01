@@ -410,13 +410,13 @@ async fn settle_commands(commands: &[Box<dyn Unawaited>], boundary: &Boundary, s
         match command.leave(&mut |processes| boundary.record_users(processes)) {
             Ok(Some(left)) => {
                 let pids: Vec<String> = left.pids.iter().map(u32::to_string).collect();
-                sink.err(&format!("coy:left running: {} (pid {})\n", command.shown(), pids.join(", ")));
+                sink.err(&format!("coy: left running: {} (pid {})\n", command.shown(), pids.join(", ")));
                 kept.extend(left.folder);
             }
             Ok(None) => {}
             Err(reason) => {
                 command.end().await;
-                sink.err(&format!("coy:ended with the run: {} ({reason})\n", command.shown()));
+                sink.err(&format!("coy: ended with the run: {} ({reason})\n", command.shown()));
             }
         }
     }

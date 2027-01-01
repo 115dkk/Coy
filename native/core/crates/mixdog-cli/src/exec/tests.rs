@@ -625,7 +625,7 @@ async fn an_answered_run_leaves_its_unawaited_commands_and_only_their_folder() {
         let root = launcher.root();
         if leave_error.is_none() {
             assert_eq!(order, ["close", "services", "left"]);
-            assert_eq!(sink.stderr(), ["coy:left running: serve (pid 7, 8)\n"]);
+            assert_eq!(sink.stderr(), ["coy: left running: serve (pid 7, 8)\n"]);
             let names = |dir: &Path| {
                 let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
                 names.sort();
@@ -635,7 +635,7 @@ async fn an_answered_run_leaves_its_unawaited_commands_and_only_their_folder() {
             assert!(root.join("data/scratch/in-use").is_file());
         } else {
             assert_eq!(order, ["close", "services", "left", "ended"]);
-            assert_eq!(sink.stderr(), ["coy:ended with the run: serve (no reader)\n"]);
+            assert_eq!(sink.stderr(), ["coy: ended with the run: serve (no reader)\n"]);
             assert!(!root.exists());
         }
     }

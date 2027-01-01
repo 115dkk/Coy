@@ -69,7 +69,9 @@ async fn an_answer_and_a_tool_cut_by_a_kill_say_so_once_and_the_waiting_messages
         last if last.contains("run it") => Reply::call("shell", goes_on("tool.txt")),
         _ => Reply::text("Noted"),
     });
-    let core = machine.start().await;
+    // A command goes to the background at a new message, and the model reads that at once: on a slow computer before the kill, and
+    // nothing waits any more. This one stays in front.
+    let core = machine.start_with(&[("COY_SHELL_AUTO_BACKGROUND_MS", "0")]).await;
     let (answer, tool) = (core.conversation(&machine).await, core.conversation(&machine).await);
     for (thread, prompt) in [(&answer, "tell me"), (&tool, "run it")] {
         core.open(thread).await;
