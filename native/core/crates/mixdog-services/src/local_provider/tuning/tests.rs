@@ -48,9 +48,8 @@ fn only_the_same_card_runtime_and_context_apply_and_caches_replace_each_other() 
 }
 
 #[test]
-fn a_trial_far_behind_the_fastest_is_cut_short_and_none_runs_longer_than_the_first_may() {
-    assert_eq!(limit(Duration::from_secs(20)), Duration::from_secs(70));
-    assert_eq!(limit(Duration::from_secs(400)), FIRST_TRIAL);
+fn a_trial_far_behind_the_fastest_is_cut_short() {
+    assert_eq!(limit(Duration::from_secs(20)), Patience::InAll(Duration::from_secs(70)));
 }
 
 #[derive(Clone, Copy)]
@@ -113,13 +112,19 @@ async fn reply(socket: TcpStream, response: Response, entered: &Notify, release:
     }
     let mut body = vec![0; length];
     stream.read_exact(&mut body).await?;
-    let mut result = json!({});
+    let mut events = vec![json!({"content": "", "stop": true, "timings": {"prompt_per_second": 1.0, "predicted_per_second": 1.0}})];
     if length > 0 {
         let request: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(request["cache_prompt"], false);
         assert_eq!(request["temperature"], 0);
         if request["n_predict"] == 200 {
             assert!(request["prompt"].as_str().unwrap().contains("RequestQueue"));
+            let mut begun = String::from("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+            for processed in [0, 500, 1000] {
+                let progress = json!({"total": 1000, "cache": 0, "processed": processed, "time_ms": processed});
+                begun += &format!("data: {}\n\n", json!({"content": "", "stop": false, "tokens_predicted": 0, "prompt_progress": progress}));
+            }
+            stream.write_all(begun.as_bytes()).await?;
             let rate = match response {
                 Response::Speed(write) => write,
                 Response::Wait => {
@@ -129,12 +134,18 @@ async fn reply(socket: TcpStream, response: Response, entered: &Notify, release:
                 }
                 Response::Dies => unreachable!(),
             };
-            result = json!({"timings":{"prompt_per_second":400.0,"predicted_per_second":rate}});
-        } else {
-            assert_eq!(request["n_predict"], 4);
+            events[0]["timings"] = json!({"prompt_per_second": 400.0, "predicted_per_second": rate});
+            events.insert(0, json!({"content": "x", "stop": false, "tokens_predicted": 100}));
+            let rest: String = events.iter().map(|event| format!("data: {event}\n\n")).collect();
+            // An event may come in pieces.
+            let (one, other) = rest.split_at(30);
+            stream.write_all(one.as_bytes()).await?;
+            tokio::task::yield_now().await;
+            return stream.write_all(other.as_bytes()).await;
         }
+        assert_eq!(request["n_predict"], 4);
     }
-    let text = result.to_string();
+    let text: String = events.iter().map(|event| format!("data: {event}\n\n")).collect();
     let message = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
     stream.write_all(message.as_bytes()).await
 }
@@ -272,6 +283,10 @@ async fn the_winner_reaches_a_waiting_request_and_a_cancelled_rerun_preserves_it
     let job = p.installs.status().pop().unwrap();
     assert_eq!(job["candidate"], "ubatch-2048");
     assert_eq!((job["done"].as_u64(), job["total"].as_u64()), (Some(1), Some(4)));
+    // One of four trials, and the whole text of the second is read.
+    while p.installs.status().pop().unwrap()["percent"] != 37 {
+        tokio::task::yield_now().await;
+    }
     let request = {
         let p = p.clone();
         tokio::spawn(async move { p.queue.run(None, |cancel| p.ensure_server(ID, Some(cancel))).await.unwrap().unwrap() })
