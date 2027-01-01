@@ -647,7 +647,7 @@ async fn the_branch_of_an_archived_worktree_is_taken() {
     let merged = world.worktrees.merge_branch_into_project(&world.repo, &branch, &target, true, &cancel).await;
     assert_eq!(merged.unwrap_err().code(), Some(errors::WORKTREE_DIRTY));
     let repo = world.worktrees.scm().open(&world.repo, &cancel).await.unwrap();
-    assert!(repo.rename_branch(&branch, "renamed").await.is_err() && repo.delete_branch(&branch).await.is_err());
+    assert!(repo.rename_branch(&branch, "renamed").await.is_err() && repo.delete_branch(&branch, true).await.is_err());
     restored(world.turn(&path, "s1").await.unwrap());
     assert_eq!(state(&path), before);
 }
