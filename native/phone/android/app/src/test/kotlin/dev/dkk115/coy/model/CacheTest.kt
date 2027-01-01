@@ -63,6 +63,7 @@ class CacheTest {
         }
         for (over in listOf(cache.copy(gone = Cache.Gone.Model), cache.copy(open = true), Cache(), cache.copy(endsAt = 1))) assertNull(changesIn(over, 1))
     }
+
     /** The desktop's own cases (`what_is_due_is_counted_down_and_not_the_end_behind_it`). */
     @Test
     fun `what is due is counted down, and not the end behind it`() {

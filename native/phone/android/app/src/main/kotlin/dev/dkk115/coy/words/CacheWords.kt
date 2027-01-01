@@ -49,9 +49,13 @@ private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid 
             when (stand.why) {
                 // The line in the conversation says what was changed.
                 Cache.Gone.Rewritten -> null
+
                 Cache.Gone.Provider -> text(R.string.cache_other_provider)
+
                 Cache.Gone.Model -> text(R.string.cache_other_model)
+
                 Cache.Gone.Account -> text(R.string.cache_other_account)
+
                 Cache.Gone.Expired -> null
             }
         val left =

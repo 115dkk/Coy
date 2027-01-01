@@ -64,14 +64,15 @@ pub struct Reading {
 }
 
 /// `row` in the gauge's own figures: `before`, which it showed until now, and `after`. What each part takes is stated in the same ones.
+/// The first can be the count of a provider and the second an estimate: where that would be growth, the row's own two stay.
 pub(super) fn restate(row: &mut Value, before: u64, after: u64) {
     let rough = |key: &str| row.get(key).and_then(Value::as_u64);
     let (Some(from), Some(to)) = (rough("tokensBefore"), rough("tokensAfter")) else { return };
-    row["tokensBefore"] = json!(before);
-    row["tokensAfter"] = json!(after);
     if from <= to || before <= after {
         return;
     }
+    row["tokensBefore"] = json!(before);
+    row["tokensAfter"] = json!(after);
     let share = (before - after) as f64 / (from - to) as f64;
     for part in row.get_mut("entries").and_then(Value::as_array_mut).into_iter().flatten() {
         if let Some(tokens) = part.get("tokens").and_then(Value::as_u64) {

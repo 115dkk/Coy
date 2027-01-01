@@ -150,6 +150,22 @@ async fn an_edit_uses_the_full_gauge_not_the_header_only_reading_or_the_pressure
     assert_eq!(estimate(&again), json!({"tokens": 33_171}));
 }
 
+/// The line counts the conversation by its letters until it can say what the gauge says.
+#[test]
+fn the_line_takes_the_gauges_figures_where_they_tell_of_a_smaller_context() {
+    let sizes = |row: &Value| (row["tokensBefore"].as_u64(), row["tokensAfter"].as_u64(), row["entries"][0]["tokens"].as_u64());
+    for (before, after, shown) in [
+        (64_000, 21_000, (Some(64_000), Some(21_000), Some(43_000))),
+        // A count of the provider beside an estimate that is larger, and a context that has become no smaller.
+        (30_000, 35_000, (Some(40_000), Some(28_000), Some(12_000))),
+        (30_000, 30_000, (Some(40_000), Some(28_000), Some(12_000))),
+    ] {
+        let mut row = row("done");
+        super::super::context_edit::restate(&mut row, before, after);
+        assert_eq!(sizes(&row), shown, "{before} {after}");
+    }
+}
+
 fn words(error: CoreError) -> String {
     let CoreError::DomainError { message, .. } = error else { panic!("a plain error: {error:?}") };
     message.expect("a message").to_string()

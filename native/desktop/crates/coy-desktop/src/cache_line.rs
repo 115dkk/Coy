@@ -280,7 +280,9 @@ mod tests {
     use mixdog_app_protocol::v2::cache::{CacheProof, CacheStatus, PromptCacheSettings};
     use serde_json::{Value, json};
 
-    use super::{ANEW, Cache, GONE, HELD, LEFT, NO_COMPACTION, NO_REFRESH, NO_TIDYING, REFUSED, Said, UNTIL, WORTH_TOKENS, Work, button, changes_in, coming, next, said};
+    use super::{
+        ANEW, Cache, GONE, HELD, LEFT, NO_COMPACTION, NO_REFRESH, NO_TIDYING, REFUSED, Said, UNTIL, WORTH_TOKENS, Work, button, changes_in, coming, next, said,
+    };
     use crate::strings::tests::untranslated;
 
     const NOW: i64 = 1_798_000_320_000;
@@ -350,7 +352,10 @@ mod tests {
         assert_eq!(beside("refresh", false, 540_000), "refresh in 9m");
         assert_eq!(beside("summary", false, 540_000), "compaction in 9m");
         assert_eq!(beside("summary", true, 119_000), "tidying in 1m 59s");
-        assert_eq!([beside("refresh", false, 0), beside("summary", false, -5), beside("summary", true, -5)], ["refreshing now", "compacting now", "tidying now"]);
+        assert_eq!(
+            [beside("refresh", false, 0), beside("summary", false, -5), beside("summary", true, -5)],
+            ["refreshing now", "compacting now", "tidying now"]
+        );
         let left = || "10m left".to_owned();
         assert_eq!([does("refresh", false, None), does("summary", false, None)], [(left(), String::new()), (left(), "A summary is ready.".into())]);
         let stopped = |why: &str| below(json!({ "action": "refresh", "done": 0, "most": 19, "stopped": why }));
@@ -371,7 +376,8 @@ mod tests {
         assert_eq!([held("refresh", false), held("summary", false), held("summary", true)], [NO_REFRESH, NO_COMPACTION, NO_TIDYING]);
         // What comes although it is not refreshed any more.
         let last = |why: &str, held: bool| {
-            let keep = json!({ "action": "summary", "edits": true, "actsAt": NOW + 540_000, "canStop": true, "stopped": why, "held": held, "done": 0, "most": 19 });
+            let keep =
+                json!({ "action": "summary", "edits": true, "actsAt": NOW + 540_000, "canStop": true, "stopped": why, "held": held, "done": 0, "most": 19 });
             let (beside, below) = told(&live(600_000, keep), None, 0);
             assert_eq!(beside, "tidying in 9m");
             below

@@ -1297,11 +1297,13 @@ async fn the_line_of_a_rewritten_context_says_what_the_gauge_says() {
     let world = compacting_world(provider).await;
     let (id, handle) = started_thread(&world, anthropic()).await;
     let gauge = async || world.directory.deps().context_status.context_status(Some(id.clone()), None).await.expect("a status");
+    let covered = handle.header_snapshot().get("turnCoverage").cloned();
     handle.request(request("turn/start", json!({ "threadId": id, "opId": "op", "input": { "prompt": "go" } }), "op")).await.expect("start");
     heard.recv().await.expect("a request");
-    eventually_on_awaiting(|| "the turn settled".to_owned(), &[handle.stepped()], || (!handle.turn_busy()).then_some(())).await;
-    let counted = gauge().await["measurement"]["tokens"].as_u64().expect("the provider's count");
-
+    let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+    eventually_on_awaiting(|| "the turn settled".to_owned(), &[handle.stepped()], settled).await;
+    // What `says` has the provider count of the prompt.
+    let counted = 70_010;
     let rows = world.directory.model_context(&id).read().await.expect("the context");
     let mut replacement = rows.clone();
     let (iid, answer) = replacement.iter_mut().find(|(_, row)| row["role"] == "assistant").expect("the answer");
@@ -1311,8 +1313,12 @@ async fn the_line_of_a_rewritten_context_says_what_the_gauge_says() {
     let change = ContextChange { replacement, row, first: true, reading: None };
     assert!(world.directory.commit_context_change(&id, rows, change, false).await.expect("committed"));
     let shown = gauge().await["usedTokens"].as_u64().expect("an estimate");
-    let items = world.directory.history_items(&id).await.expect("the transcript");
-    let line = items.iter().map(|item| json!(item)).find(|item| item["type"] == "contextEdit").expect("the line");
+    let history = world.directory.history_records(&id).await.expect("history");
+    let line = history.into_iter().find_map(|row| match row.body {
+        mixdog_store::schema::blob::Slot::Inline(body) => (body["kind"] == ROW).then_some(body),
+        mixdog_store::schema::blob::Slot::Blob(_) => None,
+    });
+    let line = line.expect("the line");
     assert_eq!((line["tokensBefore"].as_u64(), line["tokensAfter"].as_u64()), (Some(counted), Some(shown)), "{line}");
     assert_eq!(line["entries"][0]["tokens"].as_u64(), counted.checked_sub(shown).filter(|taken| *taken > 0), "the parts add up");
     assert_eq!(handle.header_snapshot()["contextEstimate"], shown);
