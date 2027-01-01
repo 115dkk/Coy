@@ -27,6 +27,9 @@ pub fn daybreak_name(value: &str) -> Option<&'static str> {
     }
 }
 
+/// Claude on a subscription: the core says there which verification program of Anthropic's covers a model for the account.
+const CLAUDE: &str = "anthropic-oauth";
+
 /// A model a task can run on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelChoice {
@@ -44,6 +47,9 @@ pub struct ModelChoice {
     pub parameters: Parameters,
     /// The values of [`DAYBREAK`] that turn it on.
     pub daybreak: Vec<String>,
+    /// The program that covers it for the signed-in account, by Anthropic's name (`CVP: Defense Access`). It holds by itself: there is
+    /// nothing to turn on.
+    pub program: Option<String>,
     pub answers: Answers,
     /// The size of the context that it gets by itself, and the largest that it has, in tokens; `None` where that is not known.
     pub window: Option<(i64, i64)>,
@@ -79,6 +85,7 @@ impl ModelChoice {
             effort_chosen: false,
             parameters: Parameters::default(),
             daybreak: Vec::new(),
+            program: None,
             answers: Answers::Words,
             window: None,
         }
@@ -115,6 +122,7 @@ impl ModelChoice {
         let (provider, id) = (text("provider")?, text("id")?);
         let daybreak = row["modelParameterOptions"].as_array().into_iter().flatten().filter(|parameter| parameter["id"] == DAYBREAK);
         let daybreak = daybreak.flat_map(|parameter| parameter["options"].as_array().into_iter().flatten());
+        let program = row["accessPrograms"][0].as_str().filter(|_| provider == CLAUDE).map(str::to_owned);
         Some(ModelChoice {
             provider_name: text("providerName"),
             name: text("display").or_else(|| text("name")).unwrap_or_else(|| id.clone()),
@@ -125,6 +133,7 @@ impl ModelChoice {
             effort_chosen,
             parameters: parameters(&row["savedModelParameters"]).unwrap_or_default(),
             daybreak: daybreak.filter_map(|option| option["value"].as_str()).filter(|value| daybreak_name(value).is_some()).map(str::to_owned).collect(),
+            program,
             answers: Answers::Words,
             window: tokens("contextWindow").map(|default| (default, tokens("maxContextWindow").unwrap_or_default().max(default))),
         })
@@ -339,6 +348,16 @@ mod tests {
 
         let model = read(&["off", "on"], json!({ "daybreak": "on", "verbosity": "low", "odd": 1 }));
         assert_eq!(model.parameters, Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())]));
+    }
+
+    #[test]
+    fn a_claude_model_names_the_program_that_covers_it() {
+        let program = |provider: &str, programs: serde_json::Value| {
+            ModelChoice::list(&json!([{ "provider": provider, "id": "m", "accessPrograms": programs }])).remove(0).program
+        };
+        assert_eq!(program("anthropic-oauth", json!(["CVP: Defense Access"])).as_deref(), Some("CVP: Defense Access"));
+        assert_eq!([program("anthropic-oauth", json!([])), program("anthropic-oauth", json!(null))], [None, None]);
+        assert_eq!(program("openai-oauth", json!(["standard", "daybreak_blue"])), None, "OpenAI's are asked for with Daybreak");
     }
 
     #[test]

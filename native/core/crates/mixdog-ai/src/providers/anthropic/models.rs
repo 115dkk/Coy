@@ -14,6 +14,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use mixdog_core_api::domain::provider::ModelRecord;
@@ -364,6 +365,25 @@ pub(crate) fn listing_url(flavor: Flavor, config: &AnthropicConfig) -> String {
         Flavor::OAuth => DEFAULT_BASE_URL,
     };
     format!("{base}/v1/models")
+}
+
+/// Where Claude Code asks at its start which models the signed-in account has a verification program for, such as the Cyber
+/// Verification Program. The model listing says nothing of them, and without `program_badges` neither does this answer.
+pub(crate) fn programs_url() -> String {
+    format!("{DEFAULT_BASE_URL}/api/claude_cli/bootstrap?entrypoint=cli&program_badges=1")
+}
+
+/// The programs of an answer to [`programs_url`] by model id, under Anthropic's own name (`CVP: Defense Access`); an empty
+/// list for a model that no program of the account covers. An answer without the list names no model.
+pub(crate) fn parse_programs(body: &[u8]) -> HashMap<String, Vec<String>> {
+    let answer: Value = serde_json::from_slice(body).unwrap_or_default();
+    let models = answer["program_badge_models"].as_array().into_iter().flatten();
+    models
+        .filter_map(|model| {
+            let program = model["program_badge"]["message"].as_str().map(str::trim).filter(|name| !name.is_empty());
+            Some((model["id"].as_str()?.to_owned(), program.map(str::to_owned).into_iter().collect()))
+        })
+        .collect()
 }
 
 /// Every normalized row of a listing body, in the order served. A body that

@@ -555,6 +555,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy 和 Mixdog 必須使用不同的資料夾，且任一資料夾都不能放在另一個裡面。",
   "Coy's own update did not finish": "Coy 更新未完成",
   "Daybreak is not available for this model and account.": "此模型和帳戶無法使用 Daybreak。",
+  "Your account has {{name}} for this model. Claude’s safeguards block that kind of work less often.": "你的帳戶在此模型上擁有 {{name}}。Claude 的安全機制較少攔截此類工作。",
   "Decision models such as Jev answer with nothing but a probability.": "Jev 等判定專用模型只會回傳機率。",
   "Declined on the phone": "已在手機上拒絕",
   "Delivered next": "下一步送達",

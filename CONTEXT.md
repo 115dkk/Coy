@@ -96,6 +96,10 @@ The per-turn status the model sees under the lean profile: context size, tokens 
 OpenAI's access programs for security work, Blue and Red. A request on the ChatGPT sign-in names one; OpenAI's model list says, for the signed-in account, which models take which. Coy keeps the choice per model as the `daybreak` model parameter (`off`, `on` for Blue, `red`), and offers it only where the list has it. The list grants nothing: OpenAI decides on each request.
 _Avoid_: cyber mode, security mode.
 
+**Cyber Verification Program (CVP)**:
+Anthropic's access program for security work, with the tiers Defense, Red Team and Specialized. It holds for the signed-in account by itself: no request names it, and there is nothing to switch. Claude's model list does not mention it; the core asks for it beside the list, at the address where Claude Code does, and shows the tier on each model that it covers, in Anthropic's words (`CVP: Defense Access`).
+_Avoid_: cyber mode, a switch for CVP (Daybreak has one)
+
 ### Auto mode
 
 **Auto mode**:
