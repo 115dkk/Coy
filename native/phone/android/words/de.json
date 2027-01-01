@@ -157,6 +157,7 @@
   "folder_bad_name": "Dieser Name ist für einen Ordner nicht zulässig",
   "folder_choice": "Arbeitsordner",
   "folder_choose": "Diesen Ordner wählen",
+  "folder_computer": "Dieser PC",
   "folder_denied": "Coy darf diesen Ordner nicht öffnen",
   "folder_empty": "Keine Unterordner",
   "folder_failed": "Der Ordner konnte nicht geladen werden",

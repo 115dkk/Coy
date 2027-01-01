@@ -160,6 +160,7 @@
   "folder_bad_name": "Ce nom ne peut pas être utilisé pour un dossier",
   "folder_choice": "Dossier de travail",
   "folder_choose": "Choisir ce dossier",
+  "folder_computer": "Ce PC",
   "folder_denied": "Coy n’est pas autorisé à ouvrir ce dossier",
   "folder_empty": "Aucun sous-dossier",
   "folder_failed": "Impossible de charger le dossier",

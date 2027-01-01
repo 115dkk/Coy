@@ -43,12 +43,15 @@ internal fun FoldersRoute(app: CoyApp, places: Places, place: Place.Folders, nex
     val seen = remember(id) { mutableStateMapOf<String, FolderView>() }
     var trouble by remember(id, way) { mutableStateOf<FolderTrouble?>(null) }
     var starts by remember(id) { mutableStateOf<List<FolderPlace>?>(null) }
+    // A folder says itself what is wrong. Above the drives there is nothing but these.
+    var placeless by remember(id) { mutableStateOf<FolderTrouble?>(null) }
     var again by remember { mutableIntStateOf(0) }
     var choosing by remember { mutableStateOf(false) }
     var unchosen by remember(way) { mutableStateOf<FolderTrouble?>(null) }
     var naming by remember(way) { mutableStateOf<NewFolder?>(null) }
     LaunchedEffect(id, way, computer.there, again) {
         val at = way.at
+        if (at == FolderWay.COMPUTER) return@LaunchedEffect
         trouble =
             try {
                 seen[at] = app.cores.lookInto(id, at.takeIf { it != FolderWay.START })
@@ -58,25 +61,30 @@ internal fun FoldersRoute(app: CoyApp, places: Places, place: Place.Folders, nex
             }
     }
     LaunchedEffect(id, computer.there, again) {
-        try {
-            starts = app.cores.folderPlaces(id)
-        } catch (_: FolderException) {
-            // The folder itself says what is wrong.
-        }
+        placeless =
+            try {
+                starts = app.cores.folderPlaces(id)
+                null
+            } catch (failure: FolderException) {
+                // What is known already stays.
+                failure.why.takeIf { starts == null }
+            }
     }
     BackHandler(way.hasBefore) { way = way.back() }
     DisposableEffect(places) {
         onDispose { if (places.stack.last() == Place.Home) next.keys.want() }
     }
     val view = seen[way.at]
+    val above = way.at == FolderWay.COMPUTER
     FoldersScreen(
-        FoldersShown(computer.name, way.at, view.takeIf { trouble == null }, trouble, starts, choosing, unchosen, naming),
+        FoldersShown(computer.name, way.at, view.takeIf { trouble == null }, if (above) placeless else trouble, starts, choosing, unchosen, naming),
         FoldersActions(
             // The folder that it began in has no path until the computer says it.
             into = { if (it != view?.path) way = way.into(it) },
             close = places::back,
             again = {
                 trouble = null
+                placeless = null
                 again++
             },
             name = { naming = if (it) NewFolder() else null },

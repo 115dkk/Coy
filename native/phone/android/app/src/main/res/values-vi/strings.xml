@@ -1237,6 +1237,7 @@
     <string name="folder_bad_name">Không thể dùng tên này cho thư mục</string>
     <string name="folder_choice">Thư mục làm việc</string>
     <string name="folder_choose">Chọn thư mục này</string>
+    <string name="folder_computer">PC này</string>
     <string name="folder_denied">Coy không có quyền mở thư mục này</string>
     <string name="folder_empty">Không có thư mục con</string>
     <string name="folder_failed">Không thể tải thư mục</string>

@@ -50,6 +50,8 @@ import dev.dkk115.coy.model.FolderPlace
 import dev.dkk115.coy.model.FolderPlace.Kind
 import dev.dkk115.coy.model.FolderTrouble
 import dev.dkk115.coy.model.FolderView
+import dev.dkk115.coy.model.FolderWay
+import dev.dkk115.coy.model.above
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Choice
@@ -78,7 +80,7 @@ import dev.dkk115.coy.ui.parts.Column as ReadingColumn
 data class FoldersShown(
     /** The computer's name. */
     val computer: String,
-    /** Tells this folder from the ones before it: each keeps how far it was read. */
+    /** Tells this folder from the ones before it: each keeps how far it was read. [FolderWay.COMPUTER]: the drives are shown instead of a folder. */
     val at: String,
     /** Null until the computer has said what is in it. */
     val view: FolderView?,
@@ -155,10 +157,19 @@ private fun Bar(shown: FoldersShown, onPlaces: () -> Unit, onClose: () -> Unit) 
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAct(Icons.Places, text(R.string.folder_places), onPlaces)
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            val name = shown.view?.name ?: path.takeIf { it.isNotEmpty() }?.let(::folderName) ?: text(R.string.folder_choice)
+            val atDrives = shown.at == FolderWay.COMPUTER
+            val name =
+                when {
+                    atDrives -> text(R.string.folder_computer)
+                    shown.view != null -> shown.view.name
+                    path.isNotEmpty() -> folderName(path)
+                    else -> text(R.string.folder_choice)
+                }
             Text(name, Modifier.semantics { heading() }, style = Type.title, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
             // At the root of a drive the name is the path.
-            if (path.isNotEmpty() && path != name) {
+            if (atDrives) {
+                Text(shown.computer, color = Coy.colors.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (path.isNotEmpty() && path != name) {
                 Text(path, color = Coy.colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             }
         }
@@ -176,6 +187,11 @@ private fun Inside(shown: FoldersShown, actions: FoldersActions) {
             Column(wide.verticalScroll(rememberScrollState()).padding(12.dp)) { Trouble(shown.trouble, shown.computer, actions.again) }
         }
 
+        shown.at == FolderWay.COMPUTER -> {
+            val drives = shown.places?.filter { it.kind == Kind.Drive }
+            if (drives == null) Waiting() else kept.SaveableStateProvider(shown.at) { Drives(drives, wide, actions.into) }
+        }
+
         view == null -> {
             Waiting()
         }
@@ -185,6 +201,13 @@ private fun Inside(shown: FoldersShown, actions: FoldersActions) {
         }
     }
 }
+
+/** What the computer has above its folders. */
+@Composable
+private fun Drives(drives: List<FolderPlace>, wide: Modifier, onInto: (String) -> Unit) =
+    LazyColumn(wide, rememberLazyListState(), PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+        items(drives, key = { it.path }) { drive -> Entry(Icons.Drive, drive.says(), { onInto(drive.path) }) }
+    }
 
 @Composable
 private fun Listed(view: FolderView, wide: Modifier, actions: FoldersActions) {
@@ -263,7 +286,8 @@ private fun Below(shown: FoldersShown, actions: FoldersActions) {
         Column(Modifier.widthIn(max = ReadingColumn).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp)) {
             if (shown.unchosen != null) Text(text(shown.unchosen.says()), color = Coy.colors.danger, style = Type.body)
             Choices {
-                Act(text(R.string.folder_up), { view?.parent?.let(actions.into) }, icon = Icons.Up, enabled = view?.parent != null)
+                val above = view?.above(shown.places)
+                Act(text(R.string.folder_up), { above?.let(actions.into) }, icon = Icons.Up, enabled = above != null)
                 Act(text(R.string.folder_choose), actions.choose, look = Look.Filled, enabled = view != null && !shown.choosing)
             }
         }

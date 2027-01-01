@@ -1237,6 +1237,7 @@
     <string name="folder_bad_name">この名前はフォルダーに使えません</string>
     <string name="folder_choice">作業フォルダー</string>
     <string name="folder_choose">このフォルダーを選択</string>
+    <string name="folder_computer">PC</string>
     <string name="folder_denied">このフォルダーを開く権限がありません</string>
     <string name="folder_empty">サブフォルダーなし</string>
     <string name="folder_failed">フォルダーを読み込めませんでした</string>
