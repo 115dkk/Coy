@@ -1541,6 +1541,7 @@
     <string name="page_pay">Pagar no navegador</string>
     <string name="page_script">Executar um script no navegador</string>
     <string name="page_send">Enviar no navegador</string>
+    <string name="page_unread">Este cartão não consegue mostrar o que é enviado.</string>
     <string name="page_upload">Enviar arquivos no navegador</string>
     <string name="pair_camera">Permitir acesso à câmera</string>
     <string name="pair_camera_failed">Não é possível usar a câmera</string>

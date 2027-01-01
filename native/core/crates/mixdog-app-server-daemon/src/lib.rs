@@ -141,6 +141,7 @@ pub mod system_proxy_claim;
 pub mod takeover_port;
 pub mod temp_sweep;
 pub mod terminal_folder_release;
+mod unchosen_shell;
 #[cfg(test)]
 mod workers_stop_tests;
 pub mod worktree_cache_cleanups;

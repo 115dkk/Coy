@@ -166,7 +166,9 @@ const OWN_RULES: [(&str, &str, &str); 3] = [
     ("set_when_stopped", "who goes on when a safeguard stops an answer", mixdog_ai::service::when_stopped::KEY),
 ];
 /// `OWN_AGENT_ACTIONS`: actions on one agent's own settings.
-const OWN_AGENT: [&str; 4] = ["set_agent_route", "set_agent_permission", "set_agent_connector", "set_agent_connector_tool"];
+/// A bot names itself: the heartbeat actions' omitted `agent` is Mixy.
+const OWN_AGENT: [&str; 6] =
+    ["set_agent_route", "set_agent_permission", "set_agent_connector", "set_agent_connector_tool", "set_heartbeat_enabled", "set_heartbeat_interval"];
 /// What an unattended run may still change.
 const UNATTENDED_OWN: [&str; 5] = ["save_automation", "set_automation_enabled", "delete_automation", "run_automation", "set_agent_route"];
 
@@ -261,8 +263,10 @@ fn applies_to(action: &str) -> &'static str {
         "set_ai_session_titles" => "titles generated from now on; existing titles are unchanged",
         "set_quota_auto_resume" => "subsequent usage-limit stops; turning it off cancels automatic resumes, not ones the user reserved",
         "set_model_preferences" => "the /model picker and model management lists",
-        "set_heartbeat_enabled" => "Mixy's next heartbeat check; no restart required",
-        "set_heartbeat_interval" => "Mixy's heartbeat from the next tick: the next check is due the new interval after the last one; no restart required",
+        "set_heartbeat_enabled" => "that bot's next heartbeat check (Mixy's when no agent is named); no restart required",
+        "set_heartbeat_interval" => {
+            "that bot's heartbeat (Mixy's when no agent is named) from the next tick: the next check is due the new interval after the last one; no restart required"
+        }
         "set_reactions_enabled" => {
             "bots' chats, this conversation included, from their next turn; while off a reaction is refused at once; reactions already left stay visible"
         }
@@ -345,6 +349,29 @@ fn check_scope(scope: &CallerScope, action: &str, args: &Value) -> Result<(), Po
 
 /// The voice receipt's own `appliesTo` (`setVoice`).
 const VOICE_APPLIES_TO: &str = "channel voice transcription and Desktop dictation now";
+
+/// An older Desktop drops a field it does not know and still answers saved: its reply names every field it holds.
+fn report_unsupported_appearance(args: &Value, reply: &mut Value) {
+    let unsupported: Vec<String> = args["appearance"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(key, _)| key.clone())
+        .filter(|key| match key.as_str() {
+            "skinTransparency" => reply.get("skinOuterTransparency").is_none() || reply.get("skinMainTransparency").is_none(),
+            key => reply.get(key).is_none(),
+        })
+        .collect();
+    if unsupported.is_empty() {
+        return;
+    }
+    if let Some(fields) = reply.as_object_mut() {
+        fields.insert("saved".into(), Value::Bool(false));
+        fields
+            .insert("note".into(), Value::String(format!("This Desktop does not support appearance.{}; it was not saved.", unsupported.join(", appearance."))));
+        fields.insert("unsupported".into(), serde_json::json!(unsupported));
+    }
+}
 
 fn invalid(field: &str, reason: impl Into<String>) -> PortError {
     PortError::Invalid { field: field.into(), reason: reason.into() }
@@ -547,7 +574,9 @@ impl SetupService {
     async fn check_agent_editor(&self, scope: &CallerScope, acting: &str, action: &str, args: &Value) -> Result<(), PortError> {
         let agent_definition = AGENT_DEFINITION.contains(&action) && args.get("definitionKind").and_then(Value::as_str) == Some("agent");
         let own_rules = OWN_RULES.iter().find(|rules| rules.0 == action).map(|rules| rules.1);
-        if (agent_definition || own_rules.is_some() || action == HARNESS_TEXT_WRITE)
+        // The handoff limit is the guard on runaway bot chains: a bot does not raise its own.
+        let handoff_limit = action == "set_desktop_settings" && args.get("desktop").and_then(|d| d.get("botHandoffLimit")).is_some();
+        if (agent_definition || own_rules.is_some() || handoff_limit || action == HARNESS_TEXT_WRITE)
             && !matches!(scope, CallerScope::RoomMember | CallerScope::Headless)
             && !matches!(scope, CallerScope::Agent { unattended: true, .. })
         {
@@ -561,6 +590,10 @@ impl SetupService {
                 } else if let Some(rules) = own_rules {
                     format!(
                         "Only {name} (the representative agent) or the user's own session can change {rules} (setup {action}); ask the user to do it there or in Settings"
+                    )
+                } else if handoff_limit {
+                    format!(
+                        "Only {name} (the representative agent) or the user's own session can change the bot handoff limit; ask the user to do it with {name} or in Settings → Bots"
                     )
                 } else {
                     format!(
@@ -698,6 +731,11 @@ impl SetupService {
             "set_desktop_settings" => {
                 self.confirm_deletion(args).await?;
                 self.hosted(call.thread, args).await
+            }
+            "set_appearance" => {
+                let mut reply = self.hosted(call.thread, args).await?;
+                report_unsupported_appearance(args, &mut reply);
+                Ok(reply)
             }
             action if DESKTOP_ROUTED.contains(&action) => self.hosted(call.thread, args).await,
             other => Err(PortError::Unavailable { capability: format!("setup.{other}"), message: format!("setup {other} is not served by the config actor") }),

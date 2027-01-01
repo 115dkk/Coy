@@ -1457,6 +1457,7 @@
     <string name="page_pay">在瀏覽器中付款</string>
     <string name="page_script">在瀏覽器中執行指令碼</string>
     <string name="page_send">在瀏覽器中傳送</string>
+    <string name="page_unread">此卡片無法顯示將傳送的內容。</string>
     <string name="page_upload">在瀏覽器中上傳檔案</string>
     <string name="pair_camera">請允許使用相機</string>
     <string name="pair_camera_failed">無法使用相機</string>

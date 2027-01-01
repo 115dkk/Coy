@@ -154,6 +154,8 @@ impl SelectItem for Item {
 struct Held {
     command: String,
     effective: String,
+    /// What is taken where nobody has chosen, if the core says it.
+    automatic: String,
     /// This Coy has a bash of its own.
     has_bash: bool,
 }
@@ -162,7 +164,7 @@ impl Held {
     fn read(answer: &Value) -> Held {
         let text = |key: &str| answer[key].as_str().unwrap_or_default().to_owned();
         let has_bash = answer["coyBashAvailable"] == true || !cfg!(windows) && is_offered();
-        Held { command: text("command"), effective: text("effective"), has_bash }
+        Held { command: text("command"), effective: text("effective"), automatic: automatic(answer, &[]).to_owned(), has_bash }
     }
 
     fn choice(&self, found: &[String]) -> Choice {
@@ -180,6 +182,11 @@ impl Held {
     fn in_use<'a>(&'a self, found: &'a [String]) -> &'a str {
         if self.effective.is_empty() { found.first().map_or("", String::as_str) } else { &self.effective }
     }
+}
+
+/// The name of `program`, a path or Coy's own.
+fn called(program: &str, cx: &App) -> SharedString {
+    if program == COY_BASH { t(cx, COYS_BASH) } else { name_of(program).into() }
 }
 
 impl Core {
@@ -305,12 +312,12 @@ impl ShellGroup {
             about: about(path).map(|about| t(cx, about)),
             place: place(path, &all).map(|place| place.to_owned().into()),
         };
-        // Where there is one alone, the choice of it is the automatic one.
-        let found = Some(&self.found).filter(|found| found.len() > 1).into_iter().flatten().map(named);
-        let item = |choice, name: &str, about: Option<SharedString>| Item { choice, name: t(cx, name), about, place: None };
-        let automatic = item(Choice::Automatic, AUTOMATIC, self.found.first().map(|path| name_of(path).into()));
-        let own = item(Choice::Own, OWN, None);
         let held = self.held.clone().unwrap_or_default();
+        let found = Some(&self.found).filter(|found| are_choices(&held.automatic, found.len())).into_iter().flatten().map(named);
+        let item = |choice, name: &str, about: Option<SharedString>| Item { choice, name: t(cx, name), about, place: None };
+        let by_itself = Some(&held.automatic).filter(|program| !program.is_empty()).or(self.found.first());
+        let automatic = item(Choice::Automatic, AUTOMATIC, by_itself.map(|program| called(program, cx)));
+        let own = item(Choice::Own, OWN, None);
         let coys = (held.has_bash || held.command == COY_BASH).then(|| item(Choice::Coys, COYS_BASH, Some(t(cx, ITS_TOOLS))));
         let items: Vec<_> = [automatic].into_iter().chain(coys).chain(found).chain([own]).collect();
         let choice = if self.entering { Choice::Own } else { held.choice(&self.found) };
@@ -410,10 +417,7 @@ impl ShellGroup {
         let select = div().w(px(240.)).max_w_full().child(select);
         let used = held.in_use(&self.found);
         // The list names it, unless Coy has chosen.
-        let in_use = held.command.is_empty().then(|| {
-            let name = if used == COY_BASH { t(cx, COYS_BASH) } else { SharedString::from(name_of(used)) };
-            widgets::muted(t_with(cx, IN_USE, &[("path", Arg::Str(&name))]), app)
-        });
+        let in_use = held.command.is_empty().then(|| widgets::muted(t_with(cx, IN_USE, &[("path", Arg::Str(&called(used, cx)))]), app));
         let about = about(used).map(|about| widgets::muted(t(cx, about), app));
         // Why one that was found is not taken stands below it, for there is no field then.
         let refused = |here: bool, cx: &App| self.refused.filter(|_| here).map(|why| widgets::muted(t(cx, why), app).text_color(app.danger));
@@ -462,12 +466,12 @@ mod tests {
     #[test]
     fn what_the_core_has_written_down_is_found_in_the_list() {
         let both = ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"].map(str::to_owned);
-        let held = |command: &str| Held { command: command.into(), effective: command.into(), has_bash: true };
+        let held = |command: &str| Held { command: command.into(), effective: command.into(), automatic: String::new(), has_bash: true };
         assert_eq!((held("").choice(&both), held("").in_use(&both)), (Choice::Automatic, both[0].as_str()));
         assert_eq!(held(&both[1].to_uppercase()).choice(&both), Choice::Found(both[1].clone()));
         assert_eq!(held("D:\\tools\\pwsh.exe").choice(&both), Choice::Own);
         assert_eq!((held(COY_BASH).choice(&both), held(COY_BASH).in_use(&both)), (Choice::Coys, COY_BASH));
-        let named = Held { command: String::new(), effective: "pwsh".into(), has_bash: false };
+        let named = Held { command: String::new(), effective: "pwsh".into(), automatic: "pwsh".into(), has_bash: false };
         assert_eq!((named.choice(&both), named.in_use(&both)), (Choice::Automatic, "pwsh"), "a variable names it");
     }
 

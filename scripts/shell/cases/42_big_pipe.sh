@@ -9,3 +9,8 @@ echo "${#x}"
 seq 1 100000 | head -1
 yes | head -2
 printf '%s\n' "$x" | tail -1
+# A reader that has enough ends the tool before it without a word, as SIGPIPE does.
+seq 200000 | grep 1 | head -1
+echo "${PIPESTATUS[*]}"
+seq 200000 | sed p | head -1
+echo "${PIPESTATUS[*]}"

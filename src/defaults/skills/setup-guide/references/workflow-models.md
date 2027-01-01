@@ -1,64 +1,44 @@
 # Models and delegation
 
-Read this before recommending any model or roster.
-
 ## Model picks
 
-Model lineups change too fast to name models here. Pick from what the user's
-providers offer now: the models and effort levels `list_models` gives for each
-signed-in provider, judged by where a model stands in that provider's own
-lineup.
+Use only models and effort levels `list_models` offers for signed-in providers.
+Compare tiers within each provider. Prefer a subscription; use an API key only
+if no subscription fits. Never show ids or file names.
 
-- Use only providers the user is signed in to, and only models their lists
-  offer. A subscription sign-in comes first; fall back to a provider billed by
-  API key only when no subscription offers a fitting model.
-- Lead, Heavy Worker and Front Worker: the provider's most capable
-  coding model, at medium effort (Heavy Worker high). On a plan whose usage of
-  that model is tight, its next tier down serves these roles.
-- Worker and Writer: the provider's middle tier at medium effort.
-- Reviewer and Advisor: high effort, the Advisor the highest the model offers.
-  Take them from a provider other than the Lead's and Heavy Worker's when the
-  user has more than one: a different model family catches what the main one
-  misses. Say so in one line.
-- Web Search: a fast model at low effort.
-- Maintainer: the cheapest fast model at the lowest effort.
-- Explore: a fast model at low effort that searches code for the Lead in
-  separate parallel sessions. In Coy's measurements the smallest budget
-  models missed about half the key locations, so leave Explore off when the
-  user has nothing above that tier.
-- Never print ids or file names.
+- Lead, Heavy Worker and Front Worker: best coding model, or one tier down if
+  usage is tight. Medium effort except Heavy Worker (high).
+- Worker and Writer: middle tier, medium effort.
+- Reviewer: high effort. Advisor: highest available. If possible use another
+  provider than Lead and Heavy Worker. Explain in one line that a different
+  model family can catch what the first missed.
+- Web Search: fast model, low effort. Maintainer: cheapest fast model, lowest effort.
+- Explore searches code for Lead in parallel sessions. Use a fast model at low
+  effort. If only the cheapest tier is available, leave it off: those models
+  missed key locations in Coy's tests.
 
 ## Delegation and roster
 
-Modes and the agents each turns on:
+Ask once whether the user wants one model or parallel help. Solo saves usage
+on any plan and a strong model can do nearly as well alone. Delegation spends
+more for speed. Suggest by the Lead provider's `plan` in `status providers`;
+preference wins. If unclear, ask; if unknown, suggest Focused.
 
-- Solo (`none`): no agents.
-- Focused (`focused`): Worker, Reviewer.
-- Balanced (`balanced`): Worker, Reviewer, Heavy Worker, Advisor.
-- Swarm (`swarm`): Worker, Reviewer, Heavy Worker, Advisor, Writer, Front
-  Worker.
+- Solo (`none`): no delegated agents. No subscription or free plan (including
+  Google `free-tier`).
+- Focused (`focused`): Worker and Reviewer. Claude Pro, ChatGPT Go or Plus,
+  Google `standard-tier` or `legacy-tier`.
+- Balanced (`balanced`): add Heavy Worker and Advisor. Team, business,
+  enterprise or Google `g1-pro-tier`.
+- Swarm (`swarm`): add Writer and Front Worker to Balanced. Claude Max,
+  ChatGPT `prolite`, `pro` or `promax`, Google `g1-ultra-tier`.
 
-Maintainer and Web Search are on in every mode. The default suggestion follows
-the Lead provider's plan (`plan` in `status providers`): no subscription or a
-free tier (Anthropic `none`; OpenAI `free`, `none`; Google `free-tier`) Solo;
-Anthropic `pro`, OpenAI `plus`, Google `standard-tier`, `legacy-tier` Focused;
-Anthropic `team`, `enterprise`, OpenAI `team`, `business`, `enterprise`, Google
-`g1-pro-tier` Balanced; Anthropic `max`, OpenAI `pro`, Google `g1-ultra-tier`
-Swarm. For a plan not listed, ask which plan the user has; if they do not
-know, suggest Focused.
+For Solo or Focused, offer lean review: Lead reviews, Reviewer stays off and
+Advisor helps only when stuck. In Balanced or Swarm, use Advisor for occasional
+second opinions at key decisions.
 
-1. Ask once how the user likes to work: one agent doing everything, or
-   splitting work across agents. Say plainly that Solo is a good choice at any
-   plan: it is the most efficient, and with a strong model its quality is often
-   not much lower; delegation trades more usage for speed and parallel work.
-2. Suggest the mode the plan points to (the default suggestion); the user's
-   preference overrides it. Ask once, set it with `set_orchestration_mode`, and
-   say it can be changed later by asking for it.
-3. The roster follows the chosen mode: turn on only Maintainer, Web Search and
-   that mode's agents, using `set_agent_route` with `route.disabled` false for
-   what the user accepts and true for the rest; do not enable others.
-4. For Solo or Focused, offer lean review as a cost saver: the Lead reviews its
-   own work, Reviewer stays off, Advisor is on but used rarely (only when
-   stuck). Advisor in Balanced or Swarm is a light, occasional second opinion
-   from a different model family at key decision points, not on every task.
-5. Say in one line that more agents can be turned on later on the page Agents.
+Confirm once. `set_orchestration_mode` does not switch agents on or off.
+Include Maintainer and Web Search in every recommendation. Use `set_agent_route`
+with `route.disabled` false for accepted agents and true for the rest. Set the
+Web Search model separately with `set_web_search_route`. Tell the user they can
+ask to change mode later or turn on more agents in Agents.

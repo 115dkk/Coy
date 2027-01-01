@@ -98,6 +98,6 @@ So Coy comes with [unabashed](https://github.com/skeeto/unabashed), an open sour
 - **Hooks written for Bash work.** Most hooks in plugins for Claude Code are written for it, and Coy runs them in this shell on Windows too. A hook that needs a tool the shell does not have yet will still fail, and I am filling those gaps.
 - **It is the same shell on every Windows.** It comes with Coy, so no computer has another version of it or lacks one of the tools.
 
-PowerShell is still the default for agents. You can change it to Coy's Bash in the settings.
+Agents on Windows use this shell by default now. If you need PowerShell, you can choose it in the settings.
 
 An AI that moves about on Windows as **freely** as it does on Linux would be quite something.

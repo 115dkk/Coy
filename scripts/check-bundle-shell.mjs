@@ -129,31 +129,38 @@ async function check(core) {
   writeFileSync(join(agent.project, 'gradlew.bat'), batch);
   writeFileSync(join(agent.project, 'bin', 'coy-tool.cmd'), batch);
 
-  assert.equal(said.kind, 'powershell', JSON.stringify(said));
+  // Nobody has chosen: a conversation begins with Coy's bash.
+  assert.deepEqual([said.command, said.automatic, said.kind], ['', 'coy-bash', 'bash'], JSON.stringify(said));
   const before = await agent.begin(core);
-  await agent.use(core, before, 'powershell', powershell);
-  inPowerShell(asked);
-  const first = asked;
-  await choose('coy-bash');
-  assert.equal((await ask('config/getSystemShell')).kind, 'bash');
-  const after = await agent.begin(core);
   const todo = [...bash, ...inWindows];
-  await agent.use(core, after, 'bash', todo);
+  await agent.use(core, before, 'bash', todo);
   inBash(asked);
-  await agent.use(core, before, 'powershell again', powershell);
-  assert.deepEqual(asked, first, 'the front of a conversation has changed with the setting');
-  await choose('auto');
-  await agent.use(core, after, 'bash again', [run(`echo "$BASH_VERSION" | grep -c '^5'`, /1/)]);
-  inBash(asked);
+  const first = asked;
   // What a phone offers by its path is there, and runs what it is given.
-  assert.match(said.installed.at(-1), /\\powershell\.exe$/i, JSON.stringify(said));
+  const bundled = said.installed.at(-1);
+  assert.match(bundled, /\\powershell\.exe$/i, JSON.stringify(said));
+  assert.equal((await choose(bundled)).kind, 'powershell');
+  const after = await agent.begin(core);
+  await agent.use(core, after, 'powershell', powershell);
+  inPowerShell(asked);
+  await agent.use(core, before, 'bash again', [run(`echo "$BASH_VERSION" | grep -c '^5'`, /1/)]);
+  assert.deepEqual(asked, first, 'the front of a conversation has changed with the setting');
   for (const program of said.installed) {
     assert.equal((await choose(program)).command, program);
     const edition = /pwsh\.exe$/i.test(program) ? /Core/ : /Desktop/;
-    await agent.use(core, before, program, [run('$PSVersionTable.PSEdition', edition)]);
+    await agent.use(core, after, program, [run('$PSVersionTable.PSEdition', edition)]);
   }
+  await choose('coy-bash');
+  await agent.use(core, await agent.begin(core), 'chosen by name', [run('echo "$0"', /bash/)]);
   await choose('auto');
-  return `PowerShell, ${todo.length} commands in Coy's bash, both again after the setting was changed, and ${said.installed.length} programs by path`;
+  await agent.use(core, after, 'powershell again', powershell);
+  inPowerShell(asked);
+  assert.equal(
+    (await ask('config/getSystemShell')).automatic,
+    'coy-bash',
+    'the shell has run, and stays the automatic one'
+  );
+  return `${todo.length} commands in Coy's bash, PowerShell, both again after the setting was changed, and ${said.installed.length} programs by path`;
 }
 
 const began = Date.now();

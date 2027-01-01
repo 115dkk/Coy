@@ -1684,10 +1684,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let _ = b.configured_shell.looks.set(b.tokens.interactive_io);
     if let Some(layout) = hook_bus.shell_layout() {
         let _ = b.configured_shell.layout.set(layout.clone());
-        // Not `get`: that makes the person's copy of the shell, which the first command or hook waits for and not the start of the core.
-        if let Ok(probe) = b.tokens.maintenance_io.submit(&b.cancel, move |_| layout.shipped()) {
-            let _ = b.configured_shell.available.set(probe.await.unwrap_or(false));
-        }
+        crate::unchosen_shell::offer(&b.configured_shell, layout, b.tokens.maintenance_io, b.tidy_processes.clone(), b.cancel.clone()).await;
     }
     // The one `DesktopNotices` (the `notice` section): the sessions report turn ends and failed saves, the connector hub its sign-in problems (flip-gaps-ai-3).
     let desktop_notices = mixdog_core_domains::notify::desktop_notice::DesktopNotices::new(state.publisher.clone());
@@ -5080,10 +5077,14 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                 channel_runtime: channel_runtime.clone(),
                 channel_admin: channel_admin.clone(),
                 hooks: hook_status.clone(),
+                folders: extension_host.clone(),
                 bridge: bridges.clone(),
                 config: config.clone(),
                 live: live_surface.clone(),
                 memory: (!skip_memory).then(|| memory.clone()),
+                main_route: config_hosts.clone(),
+                catalog: b.catalog.clone(),
+                remote: built_remote.runtime.clone(),
             }),
             harness_tools: Arc::new(crate::compose_domains::DaemonHarnessTools::new(
                 &tool_pool,
@@ -5688,6 +5689,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         )),
         mixdog_core_session::session::worktree::AdmissionGate::new(),
     );
+    workspaces.end_with(close_requested.clone());
     late_workspaces.bind(Arc::new(workspaces.clone())).map_err(|_| ComposeError::AlreadyBound("session workspaces"))?;
     let resolver = Arc::new(crate::project_workspaces::SessionProjectWorkspaces::new(
         Arc::new(mixdog_core_session::session::thread_settings::WorkspaceFolders::new(workspace.clone(), session_lanes())),

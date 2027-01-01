@@ -240,13 +240,15 @@ mod tests {
 
     #[test]
     fn the_question_about_a_stopped_refresh_stands_under_the_refresh_alone() {
-        let rows = |before: &str| {
+        let rows = |on: bool, before: &str| {
             let held = json!({
-                "keep":true,"rule":"share","share":10,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
+                "keep":on,"rule":if on { "share" } else { "off" },"share":10,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
             });
-            cache_group(&serde_json::from_value(held).unwrap()).items.into_iter().map(|row| row.id).collect::<Vec<_>>()
+            let rows = cache_group(&serde_json::from_value(held).unwrap()).items;
+            rows.into_iter().map(|row| format!("{}{}", row.id, if row.enabled { "" } else { " off" })).collect::<Vec<_>>()
         };
-        assert_eq!(rows("refresh"), ["keep", "share", "before", "whenStopped", "whenGone"]);
-        assert_eq!(rows("compact"), ["keep", "share", "before", "whenGone"]);
+        assert_eq!(rows(true, "refresh"), ["keep", "share", "before", "whenStopped", "whenGone"]);
+        assert_eq!(rows(true, "compact"), ["keep", "share", "before", "whenGone"]);
+        assert_eq!(rows(false, "refresh"), ["keep", "share off", "before off", "whenGone"], "what is done before the end follows the switch");
     }
 }

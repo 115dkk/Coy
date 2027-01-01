@@ -778,6 +778,9 @@ fn row_of_record(record: &ModelRecord) -> Value {
     if let Some(v) = record.mode.as_ref().map(|v| json!(v)).or_else(|| extra("mode")) {
         row.insert("mode".into(), v);
     }
+    if let Some(programs) = &record.picker.access_programs {
+        row.insert("accessPrograms".into(), json!(programs));
+    }
     Value::Object(row)
 }
 
@@ -812,6 +815,7 @@ fn record_of_row(row: &Value) -> Option<ModelRecord> {
     record.picker.tier = row.get("tier").and_then(Value::as_str).map(str::to_owned);
     record.picker.latest = row.get("latest").and_then(Value::as_bool).unwrap_or(false);
     record.picker.release_date = row.get("releaseDate").and_then(Value::as_str).map(str::to_owned);
+    record.picker.access_programs = row.get("accessPrograms").and_then(|programs| serde_json::from_value(programs.clone()).ok());
     let thinking = row.get("thinkingTypes");
     record.thinking_adaptive = thinking.and_then(|t| t.get("adaptive")).and_then(Value::as_bool);
     record.thinking_enabled = thinking.and_then(|t| t.get("enabled")).and_then(Value::as_bool);

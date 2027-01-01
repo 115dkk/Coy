@@ -1583,6 +1583,7 @@
     <string name="page_pay">Оплата в браузере</string>
     <string name="page_script">Запуск скрипта в браузере</string>
     <string name="page_send">Отправка в браузере</string>
+    <string name="page_unread">На этой карточке нельзя показать то, что будет отправлено.</string>
     <string name="page_upload">Загрузить файлы в браузере</string>
     <string name="pair_camera">Разрешите доступ к камере</string>
     <string name="pair_camera_failed">Камера недоступна</string>

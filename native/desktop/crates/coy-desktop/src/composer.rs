@@ -1347,8 +1347,9 @@ impl Render for Composer {
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
         let attach = self.adder(&app, cx);
         let dictate = self.dictation.clone().filter(|_| Dictation::is_on(cx));
-        let daybreak = if self.picker.read(cx).offers_daybreak() { DAYBREAK } else { 0. };
-        let narrow = self.row_width < px(NARROW + daybreak) + if dictate.is_some() { dictation::LEAST } else { px(0.) };
+        let picker = self.picker.read(cx);
+        let beside = if picker.offers_daybreak() { DAYBREAK } else { picker.program().map_or(0., |_| PROGRAM) };
+        let narrow = self.row_width < px(NARROW + beside) + if dictate.is_some() { dictation::LEAST } else { px(0.) };
         self.picker.update(cx, |picker, cx| picker.set_narrow(narrow, cx));
         // Left of the figure of the context: it grows into the room between when somebody speaks, and nothing in the row moves.
         let heard = dictate.as_ref().and_then(|control| {
@@ -1466,9 +1467,11 @@ impl Render for Composer {
 }
 
 /// Below this width the row under the field keeps its room for the model's name: the switches show their pictures alone, and the
-/// context its figure. The switch for Daybreak needs this much more.
+/// context its figure. The switch for Daybreak needs this much more, and the name of a program of Anthropic's the last.
 const NARROW: f32 = 520.;
 const DAYBREAK: f32 = 120.;
+/// The field is 800 wide at most, and with the microphone in its row this is the largest that fits there.
+const PROGRAM: f32 = 180.;
 
 fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
     if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
