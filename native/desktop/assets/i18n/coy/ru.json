@@ -554,6 +554,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Для Coy и Mixdog нужны отдельные папки. Ни одна из них не должна находиться внутри другой.",
   "Coy's own update did not finish": "Обновление Coy не завершено",
   "Daybreak is not available for this model and account.": "Daybreak недоступен для этой модели и этого аккаунта.",
+  "Your account has {{name}} for this model. Claude’s safeguards block that kind of work less often.": "Для этой модели у вашего аккаунта есть {{name}}. Система защиты Claude реже блокирует такую работу.",
   "Decision models such as Jev answer with nothing but a probability.": "Модели решений, такие как Jev, отвечают только вероятностью.",
   "Declined on the phone": "Отклонён на телефоне",
   "Delivered next": "На следующем шаге",

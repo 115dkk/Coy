@@ -555,6 +555,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy und Mixdog benötigen getrennte Ordner. Keiner der beiden Ordner darf im anderen liegen.",
   "Coy's own update did not finish": "Das Update von Coy wurde nicht abgeschlossen",
   "Daybreak is not available for this model and account.": "Daybreak ist für dieses Modell und dieses Konto nicht verfügbar.",
+  "Your account has {{name}} for this model. Claude’s safeguards block that kind of work less often.": "Ihr Konto hat für dieses Modell {{name}}. Claudes Schutzmaßnahmen blockieren solche Arbeiten seltener.",
   "Decision models such as Jev answer with nothing but a probability.": "Entscheidungsmodelle wie Jev antworten nur mit einer Wahrscheinlichkeit.",
   "Declined on the phone": "Auf dem Smartphone abgelehnt",
   "Delivered next": "Im nächsten Schritt",

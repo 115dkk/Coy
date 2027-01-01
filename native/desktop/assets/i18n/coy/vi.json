@@ -556,6 +556,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy và Mixdog phải dùng hai thư mục riêng biệt. Không thư mục nào được nằm trong thư mục kia.",
   "Coy's own update did not finish": "Coy chưa cập nhật xong",
   "Daybreak is not available for this model and account.": "Daybreak không khả dụng cho mô hình và tài khoản này.",
+  "Your account has {{name}} for this model. Claude’s safeguards block that kind of work less often.": "Tài khoản của bạn có {{name}} cho mô hình này. Cơ chế bảo vệ của Claude ít chặn loại công việc đó hơn.",
   "Decision models such as Jev answer with nothing but a probability.": "Các mô hình quyết định như Jev chỉ trả lời bằng xác suất.",
   "Declined on the phone": "Đã bị từ chối trên điện thoại",
   "Delivered next": "Gửi ở bước tiếp theo",
