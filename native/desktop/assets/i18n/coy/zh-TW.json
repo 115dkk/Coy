@@ -675,6 +675,8 @@
   "Your own page tabs": "你自己開啟的網頁分頁",
   "All tabs": "所有分頁",
   "Import again": "重新匯入",
+  "Imported": "已匯入",
+  "Folder missing": "資料夾遺失",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "已匯入 {{site}} 的 Cookie。請開啟網站，確認是否已登入。",
   "{{place}}, imported {{time}}": "{{place}}，匯入時間：{{time}}",
   "Delete the sign-in of {{site}}": "刪除 {{site}} 的登入資訊",

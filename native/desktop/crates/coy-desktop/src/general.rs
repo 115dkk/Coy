@@ -1,5 +1,5 @@
 //! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
-//! while Coy works on it, what closing the window does (`standby.rs`), the proxy (`network.rs`) and the shell (`command_shell.rs`), whether dots beside a conversation stand for the person's messages, whether page tabs open the web and what is stored there, what becomes of
+//! while Coy works on it, what closing the window does (`standby.rs`), the proxy (`network.rs`) and the shell (`command_shell.rs`), whether dots beside a conversation stand for the person's messages, the way to bring conversations over from other apps (`import_talks.rs`), whether page tabs open the web and what is stored there, what becomes of
 //! the provider's cache (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
@@ -23,6 +23,7 @@ use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::context_settings::ContextSizes;
 use crate::gecko_settings;
+use crate::import_talks;
 use crate::model_picker::{Models, Names};
 use crate::network::NetworkGroup;
 use crate::own_browsers::{self, OwnBrowsers};
@@ -334,7 +335,10 @@ impl Render for GeneralPanel {
             cx.notify();
         }));
         let (title, help) = prompt_rail::SETTING;
-        let rail = widgets::setting(t(cx, title), Some(t(cx, help)), rail, true, &app);
+        let rail = widgets::setting(t(cx, title), Some(t(cx, help)), rail, false, &app);
+        let import = widgets::button("import-talks", t(cx, "Import…"), Look::Plain, self.core.is_some(), &app).role(Role::Button);
+        let import = import.when(self.core.is_some(), |button| button.on_click(|_, window, cx| import_talks::open(window, cx)));
+        let import = widgets::wrapping_setting(t(cx, import_talks::FROM_OTHER_APPS), import_talks::apps(cx), import, true, &app);
         // Without the part that shows pages there is no such tab.
         let web = page::is_offered(cx).then(|| self.page_tab(&app, cx));
         let compaction = COMPACTION.iter().enumerate().map(|(at, (field, title, help))| {
@@ -372,7 +376,7 @@ impl Render for GeneralPanel {
             .child(network)
             .children(self.shell.clone())
             .children(self.terminal.clone().filter(|terminal| terminal.read(cx).is_there()))
-            .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail], &app))
+            .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail, import], &app))
             .children(web)
             .children(sign_ins)
             .children(own_browsers::settings(&app, cx))

@@ -1414,6 +1414,7 @@
     <string name="limit_reached_any">Sie haben das Nutzungslimit des Anbieters erreicht.</string>
     <string name="limit_resets">Zurücksetzung: %1$s.</string>
     <string name="loading">Wird geladen</string>
+    <string name="local_models">Lokale Modelle</string>
     <string name="local_network">Zugriff auf das lokale Netzwerk erlauben</string>
     <string name="local_network_off">Zugriff auf das lokale Netzwerk nicht erlaubt</string>
     <string name="local_network_settings">Erteilen Sie Coy in den Einstellungen des Smartphones die Berechtigung „Geräte in der Nähe“. Ohne sie kann die App Ihre Computer nicht erreichen.</string>

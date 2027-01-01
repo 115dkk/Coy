@@ -675,6 +675,8 @@
   "Your own page tabs": "Le tue schede web",
   "All tabs": "Tutte le schede",
   "Import again": "Importa di nuovo",
+  "Imported": "Importata",
+  "Folder missing": "Cartella mancante",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "I cookie di {{site}} sono stati importati. Apri il sito per verificare se hai effettuato l’accesso.",
   "{{place}}, imported {{time}}": "{{place}}, ultima importazione: {{time}}",
   "Delete the sign-in of {{site}}": "Elimina l’accesso a {{site}}",

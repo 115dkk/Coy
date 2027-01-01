@@ -8557,6 +8557,76 @@
     },
     {
       "class": "C2",
+      "method": "voice/setVoiceModel",
+      "mutation": {
+        "domain": "voice",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "voice",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "VoiceSetVoiceModelParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "voice/cancelVoiceInstallation",
+      "mutation": {
+        "domain": "voice",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "voice",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "VoiceCancelVoiceInstallationParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "voice/removeVoice",
+      "mutation": {
+        "domain": "voice",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "voice",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "VoiceRemoveVoiceParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
       "method": "voice/setVoiceVocabulary",
       "mutation": {
         "domain": "voice",

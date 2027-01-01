@@ -1373,6 +1373,7 @@
     <string name="limit_reached_any">프로바이더 사용 한도에 도달했습니다.</string>
     <string name="limit_resets">%1$s에 초기화됩니다.</string>
     <string name="loading">불러오는 중</string>
+    <string name="local_models">로컬 모델</string>
     <string name="local_network">로컬 네트워크에 연결하도록 허용하세요</string>
     <string name="local_network_off">로컬 네트워크 사용이 허용되지 않았습니다</string>
     <string name="local_network_settings">휴대폰 설정에서 Coy의 ‘근처 기기’ 권한을 허용하세요. 허용하지 않으면 컴퓨터에 연결할 수 없습니다.</string>

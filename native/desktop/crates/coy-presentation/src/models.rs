@@ -54,7 +54,7 @@ const STEPS: [i64; 9] = [64_000, 100_000, 200_000, 300_000, 500_000, 750_000, 1_
 
 /// Coy's own local models: their size is settled where they are started.
 pub fn is_local(provider: &str) -> bool {
-    matches!(provider, "mixdog-local" | "local")
+    matches!(provider, LOCAL | "local")
 }
 
 /// What a model answers with. A task runs on one that writes; auto mode's first judge may be one that only gives a probability.
@@ -149,6 +149,9 @@ pub fn provider_label(id: &str, row: &Value) -> String {
     text("name").or_else(|| text("label")).unwrap_or(id).to_owned()
 }
 
+/// The models that run on the computer itself. The core has a name for them that says nothing to a person.
+pub const LOCAL: &str = "mixdog-local";
+
 pub fn provider_names(setup: &Value) -> HashMap<String, String> {
     ["oauth", "api"]
         .into_iter()
@@ -157,6 +160,7 @@ pub fn provider_names(setup: &Value) -> HashMap<String, String> {
             let id = row["id"].as_str().filter(|s| !s.is_empty())?;
             Some((id.into(), provider_label(id, row)))
         })
+        .chain([(LOCAL.into(), crate::settings::words::LOCAL_MODELS.into())])
         .collect()
 }
 

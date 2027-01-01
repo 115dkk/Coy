@@ -181,6 +181,10 @@ pub struct WhisperServer {
 
 #[async_trait]
 impl WhisperEngine for WhisperServer {
+    async fn stop(&self) {
+        WhisperServer::stop(self).await;
+    }
+
     async fn ensure_ready(&self, contract: &ServerContract) -> Result<(), VoiceError> {
         self.ensure_ready_with_liveness(contract, &Liveness::noop()).await
     }

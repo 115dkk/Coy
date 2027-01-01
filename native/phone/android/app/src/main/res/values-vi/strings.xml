@@ -1373,6 +1373,7 @@
     <string name="limit_reached_any">Bạn đã đạt giới hạn sử dụng của nhà cung cấp.</string>
     <string name="limit_resets">Đặt lại lúc %1$s.</string>
     <string name="loading">Đang tải</string>
+    <string name="local_models">Mô hình cục bộ</string>
     <string name="local_network">Cho phép truy cập mạng cục bộ</string>
     <string name="local_network_off">Ứng dụng chưa được phép dùng mạng cục bộ</string>
     <string name="local_network_settings">Trong phần cài đặt của điện thoại, hãy cấp quyền “Thiết bị ở gần” cho Coy. Nếu không có quyền này, ứng dụng không thể kết nối với máy tính của bạn.</string>

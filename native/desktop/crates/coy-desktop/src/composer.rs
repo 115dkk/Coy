@@ -149,6 +149,8 @@ pub enum ComposerEvent {
     /// Show the archived sessions.
     Archived,
     Automations,
+    /// Bring conversations over from other apps.
+    ImportTalks,
     /// Show the settings, or one page of them.
     Settings(Option<Category>),
     /// Show the list of the hooks.
@@ -435,6 +437,7 @@ impl Composer {
             Command::Clear => cx.emit(ComposerEvent::Clear),
             Command::NewTask => cx.emit(ComposerEvent::NewTask),
             Command::Archived => cx.emit(ComposerEvent::Archived),
+            Command::ImportTalks => cx.emit(ComposerEvent::ImportTalks),
             Command::Settings => cx.emit(ComposerEvent::Settings(None)),
             Command::Page(category) => cx.emit(ComposerEvent::Settings(Some(category))),
             Command::Hooks => cx.emit(ComposerEvent::Hooks),

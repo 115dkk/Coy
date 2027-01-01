@@ -43,6 +43,7 @@ import dev.dkk115.coy.ui.settings.nameOf
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
+import dev.dkk115.coy.words.title
 
 // The model that a task begins on or a conversation goes on with: which one it is, beside the field, and the sheet in which it is chosen.
 
@@ -171,7 +172,7 @@ private fun Providers(all: List<ModelGroup>, field: ModelField, onPick: (ModelCh
         }
         items(all, key = { "provider/${it.provider}" }) { group ->
             val holds = field.chosen?.takeIf { it.provider == group.provider }
-            Option(group.name, holds?.let { all.nameOf(it) }, holds != null, Rounded, InList) { onProvider(group.provider) }
+            Option(group.title(), holds?.let { all.nameOf(it) }, holds != null, Rounded, InList) { onProvider(group.provider) }
         }
     }
 }
@@ -186,7 +187,7 @@ private fun ModelsOf(group: ModelGroup, field: ModelField, onBack: (() -> Unit)?
     val list = rememberLazyListState(remember(group.provider) { (group.models.indexOfFirst { it.id == holds?.model } - 1).coerceAtLeast(0) })
     // As high as it can be while somebody searches in it: the field would run away from under the finger.
     Choosing(
-        group.name,
+        group.title(),
         onBack,
         if (many) Modifier.fillMaxHeight().imePadding() else Modifier,
         list,

@@ -1373,6 +1373,7 @@
     <string name="limit_reached_any">你已达到提供商的使用上限。</string>
     <string name="limit_resets">将于 %1$s 重置。</string>
     <string name="loading">正在加载</string>
+    <string name="local_models">本地模型</string>
     <string name="local_network">请允许访问本地网络</string>
     <string name="local_network_off">此应用无权访问本地网络</string>
     <string name="local_network_settings">请在手机设置中授予 Coy“附近的设备”权限。否则，此应用无法连接到你的电脑。</string>

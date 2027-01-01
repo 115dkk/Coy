@@ -50,6 +50,7 @@ import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.dayAndTime
 import dev.dkk115.coy.words.goesOn
 import dev.dkk115.coy.words.text
+import dev.dkk115.coy.words.title
 
 // How a conversation goes on that a limit or an error has stopped: the buttons under the words that say why, the models to go on in, and the
 // line over the field while the computer waits for the limit. Which ways there are is decided in Rust, for the desktop too (`ways_on.rs`).
@@ -210,7 +211,7 @@ internal fun ModelsDetail(models: ModelsRead, onPick: (provider: String, model: 
                 if (models.all.isEmpty()) Text(text(R.string.models_none), note, color = colors.muted, style = Type.body.breaking)
                 LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
                     models.all.forEach { group ->
-                        item("provider/${group.provider}") { GroupName(group.name) }
+                        item("provider/${group.provider}") { GroupName(group.title()) }
                         items(group.models, key = { "model/${group.provider}/${it.id}" }) { model ->
                             Line(model.name, Modifier.padding(horizontal = Edge - 14.dp), leads = false) { onPick(group.provider, model.id) }
                         }

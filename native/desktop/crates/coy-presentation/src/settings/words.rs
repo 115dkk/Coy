@@ -462,6 +462,7 @@ keys! {
     REFUSED => "Refused",
     KEPT_BY_THE_APP => "Kept by the app",
     ALL_PROJECTS => "All projects",
+    LOCAL_MODELS => "Local models",
     ADD_MEMORY => "Add memory",
     MEMORY_TEXT => "Memory text",
     MEMORY_SCOPE => "Memory scope",

@@ -1373,6 +1373,7 @@
     <string name="limit_reached_any">プロバイダーの利用上限に達しました。</string>
     <string name="limit_resets">%1$sにリセットされます。</string>
     <string name="loading">読み込み中</string>
+    <string name="local_models">ローカルモデル</string>
     <string name="local_network">ローカルネットワークへのアクセスを許可してください</string>
     <string name="local_network_off">ローカルネットワークへのアクセスが許可されていません</string>
     <string name="local_network_settings">スマートフォンの設定で、Coy の「付近のデバイス」を許可してください。許可しないとコンピューターに接続できません。</string>

@@ -50,10 +50,20 @@ impl VadPin {
     }
 }
 
+/// The legacy single weight is always standard, never a substitute for the light one.
+pub(super) fn model_entry<'a>(manifest: &'a Value, key: &str) -> Option<&'a Value> {
+    match key {
+        "standard" => manifest.pointer("/models/standard").or_else(|| manifest.get("model")),
+        "light" => manifest.pointer("/models/light"),
+        _ => None,
+    }
+    .filter(|v| !v.is_null())
+}
+
 impl RuntimeManifest {
     /// `platform_key` is `<os>-<arch>` in the manifest's vocabulary (`win32-x64`, `linux-x64`).
     pub fn from_json(manifest: &Value, platform_key: &str, model: &str) -> Option<Self> {
-        let model_entry = manifest.pointer(&format!("/models/{model}")).or_else(|| manifest.get("model"))?;
+        let model_entry = model_entry(manifest, model)?;
         let variants = manifest
             .pointer(&format!("/platforms/{platform_key}/variants"))
             .and_then(Value::as_array)

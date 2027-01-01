@@ -233,6 +233,15 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "maxVoiceFrameBytes": {
+          "description": "Local voice/transcribeAudio only. Two minutes of PCM as base64 without persisting a blob.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "orderedQueueBytes": {
           "description": "The ordered class's event room (events never dropped, P §6.5), apart from `queueBytes`: one event of any size enters an empty room; behind it, events queue while the queued bytes stay within this bound, and the connection closes 4000 when the peer has not drained them.",
           "format": "uint64",

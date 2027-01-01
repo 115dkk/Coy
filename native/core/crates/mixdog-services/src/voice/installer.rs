@@ -38,7 +38,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use super::runtime::{VadPin, has_data};
+use super::runtime::{VadPin, has_data, model_entry};
 use super::setup::{Missing, VoiceInstaller};
 use crate::lane::on_lane;
 use crate::model_install::{DownloadError, Progress, ProgressSink, Spec, download_once, run_on_lane, sha256_file};
@@ -155,26 +155,28 @@ pub struct InstallerParts {
 
 pub struct ManagedVoiceInstaller {
     parts: Arc<InstallerParts>,
+    cancel: CancellationToken,
 }
 
 impl ManagedVoiceInstaller {
     pub fn new(parts: InstallerParts) -> Self {
-        Self { parts: Arc::new(parts) }
+        Self { parts: Arc::new(parts), cancel: CancellationToken::new() }
     }
 }
 
 #[async_trait]
 impl VoiceInstaller for ManagedVoiceInstaller {
     /// Only the missing pieces, whisper first, then the model, then ffmpeg.
-    async fn install(&self, missing: Missing, progress: Option<ProgressSink>) -> Result<(), String> {
+    async fn install(&self, missing: Missing, model: &str, progress: Option<ProgressSink>, cancel: CancellationToken) -> Result<(), String> {
+        let run = Self { parts: self.parts.clone(), cancel };
         if missing.whisper {
-            self.ensure_whisper(progress.clone()).await?;
+            run.ensure_whisper(progress.clone()).await?;
         }
         if missing.model {
-            self.ensure_model(progress.clone()).await?;
+            run.ensure_model(model, progress.clone()).await?;
         }
         if missing.ffmpeg {
-            self.ensure_ffmpeg(progress.clone()).await?;
+            run.ensure_ffmpeg(progress.clone()).await?;
         }
         Ok(())
     }
@@ -229,11 +231,6 @@ fn size(value: &Value) -> u64 {
 
 fn unsupported(key: &str) -> String {
     format!("voice runtime not supported on {key} — voice transcription is unavailable on this platform")
-}
-
-/// `manifestModelEntry`: `models[modelId]`, else the single `model`.
-fn model_entry(manifest: &Value) -> Option<&Value> {
-    manifest.pointer("/models/standard").or_else(|| manifest.get("model")).filter(|v| !v.is_null())
 }
 
 /// What the user sees of a failed download, in Node's words: the fetcher's own text for an HTTP
@@ -578,7 +575,7 @@ trait Steps {
         staging: &Path,
     ) -> Result<(), String>;
     async fn extras(&self, progress: Option<ProgressSink>, extras: Option<&Value>, staging: &Path) -> Result<(), String>;
-    async fn ensure_model(&self, progress: Option<ProgressSink>) -> Result<(), String>;
+    async fn ensure_model(&self, key: &str, progress: Option<ProgressSink>) -> Result<(), String>;
     async fn ensure_vad(&self) -> Result<(), String>;
     async fn matches_or_removed(&self, path: &Path, expected: &str) -> Result<bool, String>;
     async fn stage_model(&self, progress: Option<ProgressSink>, model: &Value, dir: &Path, path: &Path, timeout: Duration) -> Result<(), String>;
@@ -609,6 +606,9 @@ impl Steps for ManagedVoiceInstaller {
         let path = root.join(format!(".{name}.lock"));
         let mut waits = Waits::default();
         loop {
+            if self.cancel.is_cancelled() {
+                return Err("cancelled".into());
+            }
             let (lock, now) = (path.clone(), self.now());
             let pid = self.parts.pid;
             // Bound first: the scrutinee's temporaries would otherwise live across the poll sleep.
@@ -642,9 +642,12 @@ impl Steps for ManagedVoiceInstaller {
     ) -> Result<(), String> {
         let sink: Option<ProgressSink> =
             progress.map(|inner| Arc::new(move |progress: Progress| inner(Progress { label: phase.to_owned(), ..progress })) as ProgressSink);
+        if let Some(sink) = &sink {
+            sink(Progress { label: phase.to_owned(), downloaded: 0, total: expected });
+        }
         let limit = if expected == 0 { u64::MAX } else { expected };
         let spec = Spec { url, dest, max_bytes: limit, expected_bytes: expected, label: "voice runtime download", lane: self.parts.bulk };
-        let outcome = mixdog_rt::time::timeout(timeout, download_once(&spec, sink.as_ref(), &CancellationToken::new())).await;
+        let outcome = mixdog_rt::time::timeout(timeout, download_once(&spec, sink.as_ref(), &self.cancel)).await;
         match outcome {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(error)) => Err(download_text(error, url)),
@@ -834,9 +837,9 @@ impl Steps for ManagedVoiceInstaller {
         Ok(())
     }
 
-    async fn ensure_model(&self, progress: Option<ProgressSink>) -> Result<(), String> {
+    async fn ensure_model(&self, key: &str, progress: Option<ProgressSink>) -> Result<(), String> {
         let manifest = &self.parts.manifest;
-        let Some(model) = model_entry(manifest) else {
+        let Some(model) = model_entry(manifest, key) else {
             return Err("[voice-runtime] manifest is missing the `model` section — cannot resolve whisper model".to_owned());
         };
         let dir = self.parts.data_dir.join("voice").join("models");

@@ -676,6 +676,8 @@
   "Your own page tabs": "Tab trang web bạn tự mở",
   "All tabs": "Tất cả các tab",
   "Import again": "Nhập lại",
+  "Imported": "Đã nhập",
+  "Folder missing": "Thiếu thư mục",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Đã nhập cookie của {{site}}. Mở trang web để kiểm tra xem bạn đã đăng nhập chưa.",
   "{{place}}, imported {{time}}": "{{place}}, lần nhập gần nhất: {{time}}",
   "Delete the sign-in of {{site}}": "Xóa thông tin đăng nhập của {{site}}",

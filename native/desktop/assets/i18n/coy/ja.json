@@ -675,6 +675,8 @@
   "Your own page tabs": "自分で開くページタブ",
   "All tabs": "すべてのタブ",
   "Import again": "再インポート",
+  "Imported": "インポート済み",
+  "Folder missing": "フォルダーなし",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "{{site}} の Cookie をインポートしました。サイトを開いて、サインインしているか確認してください。",
   "{{place}}, imported {{time}}": "{{place}}、{{time}}にインポート",
   "Delete the sign-in of {{site}}": "{{site}} のサインイン情報を削除",
