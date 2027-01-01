@@ -2662,7 +2662,11 @@ export type GithubPrListParams = { cwd: string, };
 /**
  * Params of `github/pr/merge`.
  */
-export type GithubPrMergeParams = { opId: OpId, cwd: string, value: JsonValue, method: JsonValue, };
+export type GithubPrMergeParams = { opId: OpId, cwd: string, value: JsonValue, method: JsonValue,
+/**
+ * The head commit the caller saw: GitHub refuses the merge once the pull request has another.
+ */
+expectedHead?: string, };
 
 /**
  * Params of `github/pr/view`.
