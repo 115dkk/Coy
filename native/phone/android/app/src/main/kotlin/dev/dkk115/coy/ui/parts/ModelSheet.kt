@@ -208,7 +208,7 @@ private fun ModelsOf(group: ModelGroup, field: ModelField, onBack: (() -> Unit)?
         if (found.isEmpty()) item("nothing") { Note(text(R.string.nothing_to_show)) }
         items(found, key = { "model/${it.id}" }) { one ->
             val here = holds?.takeIf { it.model == one.id }
-            Option(one.name, here?.effort?.let(::effortName), here != null, Rounded, InList) { onModel(one) }
+            Option(one.name, one.mark, here != null, Rounded, InList, here?.effort?.let(::effortName)) { onModel(one) }
         }
     }
 }

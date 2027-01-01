@@ -238,7 +238,7 @@ internal fun ModelDetail(title: String, under: Say?, kind: SettingKind.AModel, m
                 }
                 items(group.models, key = { "model/${group.provider}/${it.id}" }) { one ->
                     val holds = chosen?.provider == group.provider && chosen.model == one.id
-                    Option(one.name, chosen?.effort?.takeIf { holds }?.let(::effortName), holds, Rounded, InList) {
+                    Option(one.name, one.mark, holds, Rounded, InList, chosen?.effort?.takeIf { holds }?.let(::effortName)) {
                         if (one.efforts.isEmpty()) onPick(ModelChoice(group.provider, one.id)) else next = group.provider to one.id
                     }
                 }

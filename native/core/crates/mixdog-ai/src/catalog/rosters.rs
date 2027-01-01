@@ -338,6 +338,13 @@ impl Rosters {
         }
         Self::read_cached_rows(dir.join(file), None)
     }
+
+    /// The rows that `provider` listed for the identity of `key` ([`super::oauth_cache::roster_key`]), whichever account is signed in now.
+    pub fn rows_of(&self, provider: &str, key: &str) -> Arc<[Value]> {
+        let (Some(dir), Some(roster)) = (&self.dir, super::oauth_cache::Roster::of(provider)) else { return Arc::from([]) };
+        Self::read_cached_rows(dir.join(roster.keyed_file(key)), Some((roster, key.to_owned())))
+    }
+
     /// `effort-rejections.json` of the data directory as its entries (what an endpoint refused per route); none
     /// without a directory. Read at each call, like the roster files.
     pub fn effort_rejections(&self) -> HashMap<String, crate::effort::RejectionEntry> {

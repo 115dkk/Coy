@@ -213,7 +213,7 @@ internal fun ModelsDetail(models: ModelsRead, onPick: (provider: String, model: 
                     models.all.forEach { group ->
                         item("provider/${group.provider}") { GroupName(group.title()) }
                         items(group.models, key = { "model/${group.provider}/${it.id}" }) { model ->
-                            Line(model.name, Modifier.padding(horizontal = Edge - 14.dp), leads = false) { onPick(group.provider, model.id) }
+                            Line(model.name, Modifier.padding(horizontal = Edge - 14.dp), model.mark, leads = false) { onPick(group.provider, model.id) }
                         }
                     }
                 }

@@ -293,6 +293,7 @@ class ConfigTest {
     fun `a model is picked with its effort, or none`() {
         shows(setting(SettingKind.AModel(null, own("That of the conversation"))))
         tap("It")
+        assertTrue("the program that the account has for a model", there("CVP: Defense Access"))
         tap("Swift")
         assertEquals("this one is not told how much to think", ModelChoice("b", "2"), (sent.last().second as SettingChange.Model).choice)
         tap("It")
@@ -396,7 +397,7 @@ class ConfigTest {
     private companion object {
         val MODELS =
             listOf(
-                ModelGroup("a", "One", listOf(ModelName("1", "Deep", listOf("high", "xhigh")))),
+                ModelGroup("a", "One", listOf(ModelName("1", "Deep", listOf("high", "xhigh"), "CVP: Defense Access"))),
                 ModelGroup("b", "Two", listOf(ModelName("2", "Swift"))),
             )
     }

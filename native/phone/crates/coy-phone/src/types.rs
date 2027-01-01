@@ -944,6 +944,9 @@ pub struct Model {
     pub name: String,
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
+    /// The access program that the account has for it: `Daybreak`, `CVP: Defense Access`.
+    #[uniffi(default = None)]
+    pub mark: Option<String>,
 }
 
 /// The provider and model ids, not their display names. None leaves effort to the core.
@@ -959,7 +962,11 @@ impl From<core::Provider> for Provider {
         Self {
             id: provider.id,
             name: provider.name,
-            models: provider.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect(),
+            models: provider
+                .models
+                .into_iter()
+                .map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort, mark: m.mark })
+                .collect(),
         }
     }
 }
