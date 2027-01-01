@@ -1,5 +1,4 @@
-//! GPU detection for the managed llama.cpp runtime: NVIDIA through `nvidia-smi` on Windows x64,
-//! Apple Silicon (unified memory) on macOS arm64. The probe is cached for a few seconds.
+//! Cached hardware for the managed llama.cpp runtime.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,8 +8,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::change::ChangeSignal;
+use super::{catalog::Catalog, devices, platform};
 use crate::media::store::now_ms;
 use crate::tidy::process::{Processes, RunOptions};
+use mixdog_protocol::LocalMemory;
+use std::sync::{OnceLock, Weak};
 
 const GPU_FIELDS: &str = "index,uuid,name,memory.total,memory.free";
 const CACHE_MS: i64 = 5_000;
@@ -33,10 +35,11 @@ impl Gpu {
     }
 }
 
-/// The manifest runtime this host runs; empty where no llama.cpp build is pinned.
+/// The base key. Windows resolves the installed build at boot.
 pub fn platform_key(os: &str, arch: &str) -> &'static str {
     match (os, arch) {
         ("windows", "x86_64") => "win32-x64-nvidia",
+        ("linux", "x86_64") => "linux-x64-vulkan",
         ("macos", "aarch64") => "darwin-arm64-metal",
         _ => "",
     }
@@ -44,7 +47,10 @@ pub fn platform_key(os: &str, arch: &str) -> &'static str {
 
 /// The host a manifest runtime is built for: the inverse of [`platform_key`].
 pub fn host_of_platform_key(key: &str) -> Option<(&'static str, &'static str)> {
-    [("windows", "x86_64"), ("macos", "aarch64")].into_iter().find(|(os, arch)| platform_key(os, arch) == key)
+    if key == "win32-x64-vulkan" {
+        return Some(("windows", "x86_64"));
+    }
+    [("windows", "x86_64"), ("macos", "aarch64"), ("linux", "x86_64")].into_iter().find(|(os, arch)| platform_key(os, arch) == key)
 }
 
 /// Metal wires the `iogpu.wired_limit_mb` override when set, else two thirds of RAM, and
@@ -93,6 +99,8 @@ pub struct Hardware {
     pub platform: String,
     pub arch: String,
     pub gpus: Vec<Gpu>,
+    pub memory: LocalMemory,
+    pub(super) vulkan: bool,
     pub supported: bool,
     pub checking: bool,
     pub checked_at: Option<i64>,
@@ -122,22 +130,21 @@ impl Hardware {
     pub fn to_json(&self) -> Value {
         json!({"platform": node_platform(&self.platform), "arch": node_arch(&self.arch), "gpu": self.gpus.first().map(Gpu::to_json),
                "gpus": self.gpus.iter().map(Gpu::to_json).collect::<Vec<_>>(), "supported": self.supported,
-               "checking": self.checking, "checkedAt": self.checked_at, "error": self.error})
-    }
-    pub fn max_gpu_memory(&self) -> i64 {
-        self.gpus.iter().map(|g| g.memory_bytes).max().unwrap_or(0)
+               "memory": self.memory, "checking": self.checking, "checkedAt": self.checked_at, "error": self.error})
     }
 }
 
-/// What a probe query returns: the raw `nvidia-smi` text, or the Apple Silicon facts.
+/// A hardware probe result.
 pub enum Query {
     Nvidia(String),
+    Vulkan(Vec<Gpu>),
     Apple { name: String, total_bytes: i64, wired_limit_mb: i64 },
 }
 
 fn gpus_from_query(outcome: Result<Query, String>) -> (Vec<Gpu>, Option<String>) {
     match outcome {
         Ok(Query::Apple { name, total_bytes, wired_limit_mb }) => (vec![apple_silicon_gpu(&name, total_bytes, wired_limit_mb)], None),
+        Ok(Query::Vulkan(cards)) => (cards, None),
         Ok(Query::Nvidia(text)) => {
             let mut gpus = parse_nvidia_gpus(&text);
             gpus.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes).then(b.free_memory_bytes.cmp(&a.free_memory_bytes)).then(a.index.cmp(&b.index)));
@@ -152,6 +159,9 @@ pub struct HardwareProbe {
     os: String,
     arch: String,
     supported_platform: bool,
+    pub(super) key: String,
+    pub(super) catalog: OnceLock<Weak<Catalog>>,
+    serial: tokio::sync::Semaphore,
     cache_ms: i64,
     value: Mutex<Hardware>,
     /// A probe started by [`HardwareProbe::start_refresh`] has not finished (Node's `pending`).
@@ -164,27 +174,33 @@ pub struct HardwareProbe {
 pub enum GpuSelectError {
     #[error("[local-provider] GPU detection failed: {0}")]
     Detection(String),
-    #[error("[local-provider] model is missing a GPU memory estimate")]
+    #[error("[local-provider] This model has no memory estimate.")]
     NoEstimate,
+    #[error("{0}")]
+    TooLarge(String),
     #[error(
-        "[local-provider] insufficient available GPU memory: estimated requirement {required} bytes; best compatible GPU has {best_free} bytes free. Free GPU memory or choose a smaller compatible model."
+        "[local-provider] This model needs {:.1} GB of free graphics memory, but the best compatible card has {:.1} GB free.",
+        super::fit::gb(*.required), super::fit::gb(*.best_free)
     )]
     Insufficient { required: i64, best_free: i64 },
 }
 
-pub fn select_gpu(hardware: &Hardware, estimated_vram: i64, minimum_vram: i64) -> Result<Gpu, GpuSelectError> {
+pub fn select_gpu(hardware: &Hardware, estimated_vram: i64, minimum_vram: i64) -> Result<Option<Gpu>, GpuSelectError> {
     if !hardware.supported {
         return Err(GpuSelectError::Detection(hardware.error.clone().unwrap_or_else(|| "unsupported hardware".into())));
     }
     if estimated_vram <= 0 {
         return Err(GpuSelectError::NoEstimate);
     }
+    if hardware.vulkan {
+        return hardware.choose_device(estimated_vram);
+    }
     let mut candidates: Vec<&Gpu> = hardware.gpus.iter().filter(|g| g.memory_bytes >= minimum_vram).collect();
     candidates.sort_by(|a, b| b.free_memory_bytes.cmp(&a.free_memory_bytes).then(a.index.cmp(&b.index)));
     candidates
         .iter()
         .find(|g| g.free_memory_bytes >= estimated_vram)
-        .map(|g| (*g).clone())
+        .map(|g| Some((*g).clone()))
         .ok_or(GpuSelectError::Insufficient { required: estimated_vram, best_free: candidates.first().map_or(0, |g| g.free_memory_bytes) })
 }
 
@@ -198,7 +214,12 @@ impl HardwareProbe {
 
     /// A probe that ticks `signal` when what it reports (not merely when it was checked) changes.
     pub fn with_signal(os: &str, arch: &str, cache_ms: Option<i64>, signal: ChangeSignal, processes: Processes) -> Arc<Self> {
-        let supported_platform = !platform_key(os, arch).is_empty();
+        Self::for_key(platform_key(os, arch), os, arch, cache_ms, signal, processes)
+    }
+
+    pub(super) fn for_key(key: &str, os: &str, arch: &str, cache_ms: Option<i64>, signal: ChangeSignal, processes: Processes) -> Arc<Self> {
+        let supported_platform = !key.is_empty();
+        let vulkan = platform::vulkan(key);
         Arc::new(Self {
             signal,
             processes,
@@ -206,17 +227,30 @@ impl HardwareProbe {
             os: os.into(),
             arch: arch.into(),
             supported_platform,
-            cache_ms: cache_ms.unwrap_or(CACHE_MS),
+            key: key.into(),
+            catalog: OnceLock::new(),
+            serial: tokio::sync::Semaphore::new(1),
+            cache_ms: cache_ms.unwrap_or(if vulkan { 60_000 } else { CACHE_MS }),
             value: Mutex::new(Hardware {
                 platform: os.into(),
                 arch: arch.into(),
                 gpus: Vec::new(),
-                supported: false,
+                vulkan,
+                memory: LocalMemory::default(),
+                supported: vulkan,
                 checking: supported_platform,
                 checked_at: None,
                 error: None,
             }),
         })
+    }
+
+    pub(super) async fn runtime_changed(self: &Arc<Self>) {
+        if platform::vulkan(&self.key) {
+            let _permit = self.serial.acquire().await.expect("the probe semaphore is never closed");
+            self.value.lock().unwrap().checked_at = None;
+            self.start_refresh();
+        }
     }
 
     /// The last answer; cheap and never waits.
@@ -254,6 +288,10 @@ impl HardwareProbe {
         {
             let mut value = self.value.lock().unwrap();
             if !force && value.checked_at.is_some_and(|at| now_ms() - at < self.cache_ms) {
+                if value.checking && value.vulkan {
+                    value.checking = false;
+                    self.signal.notify();
+                }
                 return value.clone();
             }
             if !self.supported_platform {
@@ -271,11 +309,19 @@ impl HardwareProbe {
                 self.signal.notify();
             }
         }
-        let (gpus, error) = gpus_from_query(query().await);
+        let result = query().await;
+        let mut memory = super::assets::probe(self.processes.durability(), devices::memory).await.unwrap_or_default();
+        if let Ok(Query::Apple { total_bytes, .. }) = &result {
+            memory = LocalMemory { total_bytes: (*total_bytes > 0).then_some(*total_bytes), available_bytes: None };
+        }
+        let (gpus, error) = gpus_from_query(result);
+        let vulkan = platform::vulkan(&self.key);
         let next = Hardware {
             platform: self.os.clone(),
             arch: self.arch.clone(),
-            supported: !gpus.is_empty(),
+            memory,
+            vulkan,
+            supported: vulkan || !gpus.is_empty(),
             gpus,
             checking: false,
             checked_at: Some(now_ms()),
@@ -283,7 +329,11 @@ impl HardwareProbe {
         };
         let changed = {
             let mut value = self.value.lock().unwrap();
-            let changed = value.gpus != next.gpus || value.supported != next.supported || value.checking != next.checking || value.error != next.error;
+            let changed = value.memory != next.memory
+                || value.gpus != next.gpus
+                || value.supported != next.supported
+                || value.checking != next.checking
+                || value.error != next.error;
             *value = next.clone();
             changed
         };
@@ -293,8 +343,12 @@ impl HardwareProbe {
         next
     }
 
-    /// The real probe: `nvidia-smi` or `sysctl`, run under the shared process manager.
+    /// All probe commands run under the shared process manager.
     pub async fn detect(&self, force: bool) -> Hardware {
+        if platform::vulkan(&self.key) {
+            let _permit = self.serial.acquire().await.expect("the probe semaphore is never closed");
+            return self.refresh(force, || async { Ok(Query::Vulkan(devices::query(self.catalog.get(), &self.key, &self.processes).await)) }).await;
+        }
         let apple = self.os == "macos";
         let processes = self.processes.clone();
         self.refresh(force, || async move { if apple { query_apple(&processes).await } else { query_nvidia(&processes).await } }).await

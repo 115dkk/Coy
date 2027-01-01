@@ -90,8 +90,8 @@ sealed interface Content {
         val from: Sender? = null,
     ) : Content
 
-    /** A part of the reply, in Markdown. It grows while the turn runs. */
-    data class Reply(val text: String) : Content
+    /** A part of the reply, in Markdown. It grows while the turn runs. [branches]: a new conversation can go on from it, once its turn has ended. */
+    data class Reply(val text: String, val branches: Boolean = false) : Content
 
     /** The reply of an automation's run that has nothing to tell. */
     data object NothingNew : Content

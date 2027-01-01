@@ -77,6 +77,7 @@ import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.in24Hours
 import dev.dkk115.coy.words.text
+import dev.dkk115.coy.words.title
 import kotlinx.coroutines.flow.first
 import java.time.LocalTime
 import kotlin.math.floor
@@ -233,7 +234,7 @@ internal fun ModelDetail(title: String, under: Say?, kind: SettingKind.AModel, m
             found.forEach { group ->
                 item("provider/${group.provider}") {
                     val place = Modifier.padding(start = InList, end = InList, top = 14.dp, bottom = 4.dp).semantics { heading() }
-                    Text(group.name, place, color = colors.muted, style = Type.label)
+                    Text(group.title(), place, color = colors.muted, style = Type.label)
                 }
                 items(group.models, key = { "model/${group.provider}/${it.id}" }) { one ->
                     val holds = chosen?.provider == group.provider && chosen.model == one.id

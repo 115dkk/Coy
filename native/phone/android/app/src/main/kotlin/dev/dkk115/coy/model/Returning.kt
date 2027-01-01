@@ -35,7 +35,8 @@ class WentBack(val prompt: Returned?, val left: Told?, val changed: GoingBack?)
 data class PendingUndo(val operation: String, val waits: Boolean, val told: Told?)
 
 sealed interface Branch {
-    class Opened(val session: SessionRef, val prompt: Returned) : Branch
+    /** [prompt]: the message that it goes on from. After an answer there is none. */
+    class Opened(val session: SessionRef, val prompt: Returned?) : Branch
 
     data class Refused(val told: Told) : Branch
 }

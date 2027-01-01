@@ -23,8 +23,8 @@ to stop, pause or resume a download, or when a model fails to start or load.
   installer. Never bypass a checksum failure.
 - Startup failure: use the `starting`, `lastError` and `lastExit` diagnostics.
   Do not print authentication keys or attempt unmanaged server commands.
-- Resource checks: all NVIDIA GPUs on Windows, or the Apple Silicon GPU on a
-  Mac (Metal, on unified memory), are checked without blocking the app.
-  Loading chooses a compatible GPU with enough free memory for the catalog's
-  estimate. That estimate is a guard, not a guarantee against driver or
-  runtime allocation failure. Never bypass a failed resource check.
+- Check `fit` and `hardware.memory`. Apple Silicon and Windows x64 with CUDA
+  need a GPU with enough free memory. On Linux x64 and Windows x64 with
+  Vulkan, `split` shares work and `cpu` works alone but reads long texts
+  slowly. Check again after runtime installation. For `tooLarge`, choose a
+  smaller model. Never bypass the check.

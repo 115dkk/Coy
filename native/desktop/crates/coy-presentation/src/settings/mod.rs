@@ -12,6 +12,7 @@ pub mod files;
 mod general;
 mod instructions;
 pub mod layers;
+pub mod memory;
 pub mod network;
 pub mod notifications;
 pub mod outcome;
@@ -59,7 +60,10 @@ impl From<ClientError> for Refused {
             "configNoSpace" => failure::NOT_WRITTEN[1].1,
             "PROMPT_LAYER_EXISTS" => words::THAT_NAME_IS_ALREADY_IN_USE_CHOOSE,
             "PROMPT_LAYER_CONFLICT" | "INSTRUCTION_FILE_CONFLICT" | "AGENT_DEFINITION_CONFLICT" => words::THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT,
-            _ => failure::not_written(&error).or_else(|| servers::code_key(code)).unwrap_or(words::THE_SETTING_COULD_NOT_BE_SAVED),
+            _ => match memory::refusal(code) {
+                Some(text) => return Self::Said(say(text).with("limit", data["detail"]["limit"].as_i64().unwrap_or_default())),
+                None => failure::not_written(&error).or_else(|| servers::code_key(code)).unwrap_or(words::THE_SETTING_COULD_NOT_BE_SAVED),
+            },
         };
         Self::Said(say(text))
     }
@@ -110,12 +114,13 @@ fn version(value: &Value) -> String {
 fn part(id: &str) -> (&str, &str) {
     id.split_once('/').unwrap_or((id, ""))
 }
-const CATEGORIES: [(&str, &str); 11] = [
+const CATEGORIES: [(&str, &str); 12] = [
     ("general", words::GENERAL),
     ("auto", words::AUTO_MODE),
     ("commands", words::COMMAND_PERMISSIONS),
     ("ultracode", words::ULTRACODE),
     ("instructions", words::INSTRUCTIONS),
+    ("memory", words::MEMORY),
     ("agents", words::AGENTS),
     ("mcp", words::MCP),
     ("skills", words::SKILLS),
@@ -135,6 +140,7 @@ pub async fn page(client: Client<'_>, id: &str) -> Result<SettingsPage, Refused>
         "auto" | "commands" | "ultracode" | "notifications" => sections::read(client, id, title).await,
         "storage" => storage::read(client, id, subject).await,
         "instructions" => instructions::read(client, id, subject).await,
+        "memory" => memory::read(client, subject).await,
         "agents" | "mcp" | "skills" | "plugins" => subjects::read(client, id, category, subject, title).await,
         _ => Err(Refused::Gone),
     }
@@ -147,6 +153,7 @@ pub async fn change(client: Client<'_>, id: &str, setting: &str, change: Setting
         "general" if subject.is_empty() => return general::write(client, setting, change).await,
         "auto" | "commands" | "ultracode" | "notifications" => sections::write(client, category, subject, setting, change, seen).await?,
         "storage" => return storage::write(client, id, subject, setting, change).await,
+        "memory" => return memory::write(client, subject, setting, change).await,
         "instructions" => instructions::write(client, subject, setting, change, seen).await?,
         "agents" | "mcp" | "skills" | "plugins" => subjects::write(client, category, subject, setting, change, seen).await?,
         _ => return Err(Refused::Gone),

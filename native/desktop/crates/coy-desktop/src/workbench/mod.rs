@@ -36,7 +36,7 @@ pub mod fs;
 pub mod keys;
 mod layout;
 pub mod links;
-mod long;
+pub mod long;
 mod makers;
 pub mod page;
 mod pane;

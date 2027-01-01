@@ -587,7 +587,7 @@ class Shown(internal val korean: Boolean) {
     private fun person(id: String, text: String, vararg attached: String, from: Sender? = null) =
         RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.map { Attachment(it, "", null) }, true, emptyList(), from))
 
-    private fun reply(id: String, text: String) = RowItem(id, NOW - 2 * MINUTE, RowContent.Reply(text))
+    private fun reply(id: String, text: String) = RowItem(id, NOW - 2 * MINUTE, RowContent.Reply(text, true))
 
     private fun tool(
         id: String,

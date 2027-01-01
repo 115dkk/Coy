@@ -31,6 +31,7 @@
     "config/read": ["keys"],
     "config/setCacheWarmingEnabled": ["enabled", "opId"],
     "config/setCompactionSettings": ["input", "input.auto", "input.onModelChange", "opId"],
+    "config/setMemoryToolsEnabled": ["enabled", "opId"],
     "config/setNetworkProxy": [
       "opId",
       "options",
@@ -50,6 +51,7 @@
       "input.whenStopped",
       "opId"
     ],
+    "config/setRecapEnabled": ["enabled", "opId"],
     "config/setSystemShell": ["input", "input.command", "opId"],
     "config/setWhenStopped": [
       "input",
@@ -129,6 +131,18 @@
     "mcp/setMcpServerEnabled": ["enabled", "name", "opId"],
     "mcp/signOutMcpServer": ["name", "opId"],
     "model/list": ["quick"],
+    "memory/changeEntry": [
+      "change",
+      "change.id",
+      "change.project",
+      "change.revision",
+      "change.text",
+      "change.to",
+      "change.to.project",
+      "change.type",
+      "opId"
+    ],
+    "memory/readEntries": [],
     "notify/test": ["opId", "target"],
     "op/status": ["fence", "opIds", "scope"],
     "plugins/pluginsStatus": [],
@@ -214,8 +228,7 @@
       "route.modelParameters.*"
     ],
     "thread/list": ["archived", "cursor", "limit"],
-    "thread/delete": ["opId", "threadId"],
-    "thread/fork": ["intoThreadId", "opId", "threadId"],
+    "thread/fork": ["beforePosition", "opId", "threadId", "throughPosition"],
     "thread/goal/control": ["action", "args", "args.objective", "args.time_limit_minutes", "opId", "threadId"],
     "thread/goal/set": ["goal", "goal.action", "goal.objective", "goal.timeLimitMs", "opId", "threadId"],
     "thread/name/set": ["opId", "threadId", "title"],
@@ -226,7 +239,6 @@
     "thread/reapplyTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
     "thread/repair": ["threadId"],
     "thread/rewind": ["itemId", "opId", "threadId"],
-    "thread/rewindTargets/list": ["cursor", "limit", "threadId"],
     "thread/undo": ["mode", "opId", "position", "previewToken", "threadId"],
     "thread/undo/abandon": ["opId", "threadId"],
     "thread/undo/preview": ["position", "threadId"],

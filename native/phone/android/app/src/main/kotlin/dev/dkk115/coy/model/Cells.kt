@@ -38,8 +38,9 @@ sealed interface Cell {
     /** Files that an agent has sent to a phone. They go on after the call is over, so they are a card and no step. */
     data class Sent(override val key: String, val sent: Content.Sent) : Cell
 
-    /** [reply]: all that the turn answered, to be copied. [worked]: it did more than to answer. */
-    data class End(override val key: String, val end: Content.TurnEnd, val reply: String, val worked: Boolean, val at: Long?) : Cell
+    /** [reply]: all that the turn answered, to be copied. [branches]: a new conversation can go on from it. [worked]: it did more than to answer. */
+    data class End(override val key: String, val end: Content.TurnEnd, val reply: String, val worked: Boolean, val at: Long?, val branches: Boolean = false) :
+        Cell
 
     /** Something that happened to the conversation as a whole. */
     data class Break(override val key: String, val content: Content) : Cell
@@ -71,6 +72,7 @@ class Cells {
         val kept = HashMap<String, Read>(read.size)
         val steps = ArrayList<Row>()
         val reply = StringBuilder()
+        var branches = false
         var used = false
 
         fun fold() {
@@ -108,6 +110,7 @@ class Cells {
                 is Content.Person -> {
                     // A core that was ended has not closed its turn.
                     reply.clear()
+                    branches = false
                     used = false
                     val (text, files) = namedIn(content.text.trim(), several = content.sentAs.size > 1)
                     cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails, content.returns, content.skills, content.from)
@@ -117,12 +120,15 @@ class Cells {
                     cells += prose(row.id, content, growing = working && place == rows.lastIndex, kept)
                     if (reply.isNotEmpty()) reply.append("\n\n")
                     reply.append(content.text.trim())
+                    // The computer goes on from the last one.
+                    branches = content.branches
                 }
 
                 is Content.TurnEnd -> {
                     val worked = used || (content.tools ?: 0) > 0 || content.changes?.files.orEmpty().isNotEmpty()
-                    cells += Cell.End(row.id, content, reply.toString(), worked, row.at)
+                    cells += Cell.End(row.id, content, reply.toString(), worked, row.at, branches)
                     reply.clear()
+                    branches = false
                     used = false
                 }
 

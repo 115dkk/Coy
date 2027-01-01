@@ -97,9 +97,11 @@ const OPTIONAL_METHODS: &[&str] = &[
     "config/read",
     "config/setCacheWarmingEnabled",
     "config/setCompactionSettings",
+    "config/setMemoryToolsEnabled",
     "config/setNetworkProxy",
     "config/setProfile",
     "config/setPromptCacheSettings",
+    "config/setRecapEnabled",
     "config/setSystemShell",
     "config/setWhenStopped",
     "config/testNetworkProxy",
@@ -134,6 +136,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "mcp/removeMcpServer",
     "mcp/setMcpServerEnabled",
     "mcp/signOutMcpServer",
+    "memory/changeEntry",
+    "memory/readEntries",
     "notify/test",
     "plugins/pluginsStatus",
     "plugins/removePlugin",
@@ -168,7 +172,6 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/compact/start",
     "thread/contextClear",
     "thread/items/list",
-    "thread/delete",
     "thread/fork",
     "thread/goal/control",
     "thread/goal/set",
@@ -178,7 +181,6 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/repair",
     "thread/revertTurnChanges",
     "thread/rewind",
-    "thread/rewindTargets/list",
     "thread/undo",
     "thread/undo/abandon",
     "thread/undo/preview",
@@ -930,7 +932,6 @@ impl Connection {
         session
     }
 
-    // Do not put an empty thread in the list before a copy into it has succeeded.
     async fn start_thread(client: &Client, task: OpenTask, first: Option<Json>) -> Result<ThreadSummary, ClientError> {
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(input) = first {

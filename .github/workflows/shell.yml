@@ -52,7 +52,7 @@ jobs:
           node-version: "22"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.24.7"
+          go-version: "1.27.5"
           cache: false
       - name: Install MinGW-w64
         run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" g++-mingw-w64-x86-64-posix
@@ -84,7 +84,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.24.7"
+          go-version: "1.27.5"
           cache: false
       - name: Check the format
         if: runner.os == 'Linux'

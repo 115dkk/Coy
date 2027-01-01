@@ -776,16 +776,6 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.16.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e859cd57d0710d9e06c381b550c06e76992472a8c6d527aecd2fc673dcc231fb"
-dependencies = [
- "time",
- "version_check",
-]
-
-[[package]]
-name = "cookie"
 version = "0.18.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
@@ -875,7 +865,7 @@ dependencies = [
 name = "coy-engine"
 version = "0.0.0"
 dependencies = [
- "cookie 0.18.4",
+ "cookie",
  "coy-engine-host",
  "coy-engine-reach",
  "coy-frame-channel",
@@ -4972,7 +4962,7 @@ checksum = "5de0c1cc3153484a47e50d950e9e03c2b9137e38bb18914005bdb0b141973e4f"
 dependencies = [
  "accesskit",
  "bitflags 2.13.3",
- "cookie 0.18.4",
+ "cookie",
  "crossbeam-channel",
  "dpi",
  "env_logger",
@@ -5286,7 +5276,7 @@ dependencies = [
  "bitflags 2.13.3",
  "bytes",
  "content-security-policy",
- "cookie 0.18.4",
+ "cookie",
  "crossbeam-channel",
  "euclid",
  "http",
@@ -5418,7 +5408,7 @@ version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93986975775d560e3939b7847d4f07f411f2b5e8dd6a79470d2082616f16d417"
 dependencies = [
- "cookie 0.18.4",
+ "cookie",
  "headers",
  "http",
  "hyper",
@@ -5550,7 +5540,7 @@ dependencies = [
  "atomic_refcell",
  "bytes",
  "content-security-policy",
- "cookie 0.18.4",
+ "cookie",
  "crossbeam-channel",
  "data-url",
  "encoding_rs",
@@ -5785,7 +5775,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "content-security-policy",
- "cookie 0.18.4",
+ "cookie",
  "crossbeam-channel",
  "data-url",
  "fst",
@@ -5861,7 +5851,7 @@ checksum = "834bd68f32a2e2e0f1469062b6e9470056309fa0d8ab7b0ee9e92e40d514ebb7"
 dependencies = [
  "bytes",
  "content-security-policy",
- "cookie 0.18.4",
+ "cookie",
  "crossbeam-channel",
  "data-url",
  "headers",
@@ -6037,7 +6027,7 @@ dependencies = [
  "bytes",
  "chardetng",
  "content-security-policy",
- "cookie 0.18.4",
+ "cookie",
  "crossbeam-channel",
  "cssparser",
  "data-url",
@@ -7789,12 +7779,9 @@ dependencies = [
 [[package]]
 name = "webdriver"
 version = "0.54.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "799eea1e97dc3b3505b178be76e301138ced2af3b62490d8d932ace71168a948"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "cookie 0.16.2",
  "http",
  "icu_segmenter",
  "log",

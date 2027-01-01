@@ -1,13 +1,13 @@
-//! The message the phone knows by its row id, and what comes back to its field.
+//! The message or the reply that the phone knows by a row id, and what comes back to its field.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::prompt;
-use coy_presentation::rewind::{self, Asked, Back, Left, Point, Told, Went};
+use coy_presentation::rewind::{self, Asked, Back, Cut, Left, Point, Told, Went};
 use mixdog_app_protocol::v2::thread::{PendingUndoState, UndoOutcome};
-use mixdog_app_server_client::{ClientError, engine::new_op_id};
+use mixdog_app_server_client::ClientError;
 use serde_json::Value;
 
-use super::{Connection, ModelChoice, OpenTask, Place};
+use super::Connection;
 use crate::{PhoneError, Session};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,29 +173,29 @@ impl ReturnedFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Branch {
-    Opened { session: Session, prompt: Returned },
+    /// `prompt`: the message that it goes on from. After a reply there is none.
+    Opened {
+        session: Session,
+        prompt: Option<Returned>,
+    },
     Refused(Told),
 }
 
 impl Connection {
-    /// Go on in a new conversation. Only the copy goes back to the message.
-    pub async fn branch_off(&self, session: &str, message: &str) -> Result<Branch, PhoneError> {
-        let Some(point) = self.point(session, message) else { return Ok(Branch::Refused(rewind::no_point())) };
-        let folder = Place::Session(session.into()).project(&self.inner).await?;
-        let model =
-            self.inner.model.route(session).and_then(|route| Some(ModelChoice { provider: route.provider?, model: route.model?, effort: route.effort }));
-        let task = OpenTask { name: new_op_id(), folder, model, ultracode: self.inner.model.ultracode(session) };
+    fn cut(&self, session: &str, row: &str) -> Option<Cut> {
+        let rows = self.inner.model.rows(session);
+        rewind::cut(&rows, rows.iter().position(|it| it.id() == row)?)
+    }
+
+    /// Goes on in a new conversation: from a message of the person, or from the last reply of the turn that the row ends.
+    pub async fn branch_off(&self, session: &str, row: &str) -> Result<Branch, PhoneError> {
+        let Some(cut) = self.cut(session, row) else { return Ok(Branch::Refused(rewind::no_cut())) };
         let client = self.inner.client().await?;
-        let start = Self::start_thread(&client, task, None);
-        let mut cleanup = None;
-        let result = rewind::branch_off(client.clone(), session.into(), point.position, start, |error| cleanup = Some(error)).await;
-        if let Some(error) = cleanup {
-            return Err(error.into());
-        }
-        match result {
-            Ok((summary, value)) => Ok(Branch::Opened { session: self.list_task(summary), prompt: Returned::read(&value) }),
-            Err(why @ (rewind::NoBranch::Compacted | rewind::NoBranch::Call(ClientError::Rpc(_)))) => Ok(Branch::Refused(rewind::branch_refused(&why))),
-            Err(rewind::NoBranch::Call(error)) => Err(error.into()),
+        match rewind::branch_off(client, session.into(), cut).await {
+            Ok((summary, prompt)) => Ok(Branch::Opened { session: self.list_task(summary), prompt: prompt.as_ref().map(Returned::read) }),
+            // A computer that does not know the cut answers something else than was asked.
+            Err(error @ (ClientError::Rpc(_) | ClientError::ProtocolViolation(_))) => Ok(Branch::Refused(rewind::branch_refused(&error))),
+            Err(error) => Err(error.into()),
         }
     }
 }

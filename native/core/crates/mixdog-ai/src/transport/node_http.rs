@@ -1616,7 +1616,8 @@ impl NodeClient {
         // Once the first byte may have left, the request is never sent again: undici fails the request that was running
         // when its socket dies (`client-h1.js` `onHttpSocketClose`) and re-queues only those not yet written. A write
         // error, wherever in the head, the body or the final flush, is therefore the request's error.
-        let answered = mixdog_rt::time::timeout(HEADERS_TIMEOUT, conn.exchange(&head, &request.body, &request.method, close)).await;
+        let timeout = super::model_driver::socket_timeout(HEADERS_TIMEOUT);
+        let answered = mixdog_rt::time::timeout(timeout, conn.exchange(&head, &request.body, &request.method, close)).await;
         let (response, written) = match answered {
             Err(_) => {
                 let error = timed_out("UND_ERR_HEADERS_TIMEOUT", "Headers Timeout Error", DeliveryState::Ambiguous, surface);
@@ -1839,3 +1840,7 @@ impl BodyStream for H2Body {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "node_http/local_wait.rs"]
+mod local_wait;

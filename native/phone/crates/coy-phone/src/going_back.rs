@@ -161,14 +161,20 @@ impl From<core::WentBack> for WentBack {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Branch {
-    Opened { session: SessionItem, prompt: Returned },
-    Refused { told: Told },
+    /// `prompt`: the message that it goes on from. After a reply there is none.
+    Opened {
+        session: SessionItem,
+        prompt: Option<Returned>,
+    },
+    Refused {
+        told: Told,
+    },
 }
 
 impl From<core::Branch> for Branch {
     fn from(branch: core::Branch) -> Self {
         match branch {
-            core::Branch::Opened { session, prompt } => Self::Opened { session: session.into(), prompt: prompt.into() },
+            core::Branch::Opened { session, prompt } => Self::Opened { session: session.into(), prompt: prompt.map(Into::into) },
             core::Branch::Refused(told) => Self::Refused { told: told.into() },
         }
     }

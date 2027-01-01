@@ -83,11 +83,11 @@ internal class Returning(private val app: CoyApp, private val ref: SessionRef, p
         }
     }
 
-    private fun branch(message: String) {
+    private fun branch(row: String) {
         if (asked.branching != null) return
-        asked = ReturnAsked(branching = message)
+        asked = ReturnAsked(branching = row)
         app.scope.launch {
-            val branch = failing({ Branch.Refused(Told(Say("Couldn’t continue in a new task"), it)) }) { app.cores.branchOff(ref, message) }
+            val branch = failing({ Branch.Refused(Told(Say("Couldn’t continue in a new task"), it)) }) { app.cores.branchOff(ref, row) }
             asked =
                 when (branch) {
                     is Branch.Refused -> {
@@ -95,7 +95,7 @@ internal class Returning(private val app: CoyApp, private val ref: SessionRef, p
                     }
 
                     is Branch.Opened -> {
-                        giveBack(branch.session, branch.prompt)
+                        branch.prompt?.let { giveBack(branch.session, it) }
                         open(branch.session)
                         ReturnAsked()
                     }

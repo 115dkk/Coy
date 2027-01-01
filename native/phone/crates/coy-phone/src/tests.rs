@@ -165,7 +165,7 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
     );
     let RowContent::Tool { summary, state, body, agent: None, verdict: None, .. } = &rows[1].content else { panic!("{:?}", rows[1]) };
     assert_eq!((summary.as_str(), *state, body.as_deref()), ("ls", ToolState::Done, Some("a.txt")));
-    assert_eq!(rows[2].content, RowContent::Reply { text: "**Done**".into() });
+    assert_eq!(rows[2].content, RowContent::Reply { text: "**Done**".into(), can_branch: false });
     let RowContent::TurnEnd { ending: Ending::Failed, worked_ms: 1200, failure: Some(failure), .. } = &rows[3].content else { panic!("{:?}", rows[3]) };
     assert!(!failure.summary.is_empty() && !failure.recovery.as_deref().unwrap_or_default().contains("{{"), "{failure:?}");
 
@@ -266,7 +266,7 @@ async fn a_reply_that_streams_comes_in_no_more_updates_than_a_screen_shows() {
     until(&told, "all of it", |update| {
         let PhoneUpdate::Conversation { edits, .. } = update else { return false };
         count += 1;
-        matches!(&edits[..], [RowEdit::Replace { at: 0, item }] if item.content == RowContent::Reply { text: whole.clone() })
+        matches!(&edits[..], [RowEdit::Replace { at: 0, item }] if item.content == RowContent::Reply { text: whole.clone(), can_branch: false })
     });
     // The first comes at once, and one that was told before the count began may still have been on its way.
     let most = began.elapsed().as_millis() / BEAT.as_millis() + 2;
@@ -614,6 +614,15 @@ fn only_a_message_that_began_a_turn_or_came_with_the_copy_offers_a_way_back() {
         .unwrap();
         let RowContent::Person { can_go_back, .. } = RowItem::of(&row, "phone", &|_| None).content else { panic!() };
         assert_eq!(can_go_back, expected);
+    }
+}
+
+#[test]
+fn only_a_saved_reply_offers_a_way_on() {
+    for position in [Some("p"), None] {
+        let reply = json!({"type":"agentMessage", "id":"a", "text":"Done", "meta":{"ext":{"historyPosition":position}}});
+        let content = RowItem::of(&coy_phone_core::Row::read(&reply).unwrap(), "phone", &|_| None).content;
+        assert_eq!(content, RowContent::Reply { text: "Done".into(), can_branch: position.is_some() });
     }
 }
 

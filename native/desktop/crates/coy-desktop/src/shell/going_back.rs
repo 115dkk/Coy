@@ -1,5 +1,5 @@
 //! Going back in a conversation: the question before it, the call, and what is shown of it over the message field until the person
-//! has read it; going on from a message in a new task; and what came of taking a turn's changes back. What is said is decided
+//! has read it; going on from a message or a reply in a new task; and what came of taking a turn's changes back. What is said is decided
 //! in `rewind.rs`.
 
 use std::time::Duration;
@@ -11,7 +11,7 @@ use mixdog_app_protocol::v2::thread::{ThreadUndoResponse, UndoOutcome, UndoPromp
 
 use super::*;
 use crate::confirm::{Choice, More, ask_which};
-use crate::rewind::{self, About, Asked, Back, Latest, Left, Outlook, Point, Told, Way, Went};
+use crate::rewind::{self, About, Asked, Back, Cut, Latest, Left, Outlook, Point, Told, Way, Went};
 use crate::widgets;
 
 /// What is on its way for a session, for as long as nothing else may be asked of it.
@@ -328,19 +328,13 @@ impl Shell {
         }
     }
 
-    /// Opens a new task that goes on from a message: the conversation up to it, and the message in the field. The copy of a long
-    /// conversation takes a while, and a person who has gone elsewhere by then, or types here, stays where they are.
-    pub(super) fn branch_off(&mut self, thread: String, point: Point, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens a new task that goes on from a message, with the message in the field, or from a reply, with an empty one. The core can
+    /// take a while, and a person who has gone elsewhere by then, or types here, stays where they are.
+    pub(super) fn branch_off(&mut self, thread: String, cut: Cut, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.free(&thread, "Couldn’t continue in a new task", cx) else { return };
-        let folder = self.sessions.get(&thread).and_then(listing::folder_of).map(str::to_owned);
-        let on = self.picked.get(&thread).cloned().or_else(|| {
-            let route = core.model.route(&thread)?;
-            Some(RoutePick { provider: route.provider?, model: route.model?, effort: route.effort, parameters: Some(route.parameters) })
-        });
         let typed = |shell: &Self, thread: &str, cx: &App| shell.composer_of(thread).map(|composer| composer.read(cx).text(cx));
         let before = typed(self, &thread, cx);
-        let (route, ultracode) = (on.as_ref().map(RoutePick::value), self.ultracode_in(&thread));
-        let branching = core.spawn(Core::branch_off(core.client.clone(), thread.clone(), point.position, folder, route, ultracode));
+        let branching = core.spawn(Core::branch_off(core.client.clone(), thread.clone(), cut));
         self.doing(&thread, Doing::Branch, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(branch) = branching.await else { return };
@@ -350,12 +344,17 @@ impl Shell {
                     Ok((summary, prompt)) => {
                         let new = summary.id.0.clone();
                         shell.sessions.upsert(summary);
-                        if shell.shows(&thread) && typed(shell, &thread, cx) == before {
-                            shell.show_session(new.clone(), window, cx);
-                        } else {
+                        let stays = !shell.shows(&thread) || typed(shell, &thread, cx) != before;
+                        if stays {
                             shell.open_behind(new.clone(), window, cx);
+                        } else {
+                            shell.show_session(new.clone(), window, cx);
                         }
-                        if let Some(composer) = shell.composer_of(&new) {
+                        let Some(composer) = shell.composer_of(&new) else { return };
+                        if !stays {
+                            composer.update(cx, |composer, cx| composer.focus(window, cx));
+                        }
+                        if let Some(prompt) = prompt {
                             shell.give_back(&composer, prompt, window, cx);
                         }
                     }

@@ -837,6 +837,7 @@ pub(crate) mod tests {
     use mixdog_app_server_client::mock::{MockConn, MockNetwork};
 
     use super::*;
+    use crate::rewind::Cut;
 
     /// The next frame the client sends.
     pub(crate) async fn sent(conn: &MockConn) -> Value {
@@ -953,41 +954,35 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_task_from_a_message_is_a_copy_cut_there_and_one_that_fails_is_deleted() {
+    async fn a_new_task_goes_on_from_a_message_that_comes_back_or_from_a_reply() {
         let (client, conn, _) = connected().await;
-        let branch = || {
-            let (client, route) = (client.clone(), json!({ "provider": "p", "model": "m" }));
-            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route), Some(true)))
-        };
-        let target = |position: &str, text: &str| json!({ "position": position, "text": text });
-        let mine = json!({ "data": [target("a2", "later"), target("a1", "this one")] });
+        let branch = |cut: Cut| tokio::spawn(Core::branch_off(client.clone(), "sess_a".into(), cut));
         let summary =
             json!({ "id": "sess_b", "title": "", "preview": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "classification": {}, "projectPath": "/w" });
+        let copy = json!({ "thread": summary, "messages": 2, "compacted": false });
+        let cut_ahead = json!({ "thread": summary, "messages": 2, "compacted": false, "restoredPrompt": { "text": "this one" } });
 
-        let branching = branch();
-        assert_eq!(answered(&conn, mine.clone()).await.1["threadId"], "sess_a");
-        let (_, start) = answered(&conn, json!({ "thread": summary })).await;
-        assert_eq!((&start["projectPath"], &start["draft"]["route"]["model"]), (&json!("/w"), &json!("m")), "where it is and what it runs on");
-        assert_eq!(start["draft"]["ultracode"], true, "and with ultracode as it had it");
-        let (fork, params) = answered(&conn, json!({ "thread": summary, "compacted": false })).await;
-        assert_eq!((fork.as_str(), &params["threadId"], &params["intoThreadId"]), ("thread/fork", &json!("sess_a"), &json!("sess_b")));
-        assert_eq!(answered(&conn, json!({ "data": [target("b2", "later"), target("b1", "this one")] })).await.1["threadId"], "sess_b");
-        let (rewind, params) = answered(&conn, json!({ "text": "this one", "removed": 4, "messages": 4 })).await;
-        assert_eq!(
-            (rewind.as_str(), &params["threadId"], &params["itemId"]),
-            ("thread/rewind", &json!("sess_b"), &json!("b1")),
-            "the copy goes back, by its own name"
-        );
-        let (new, prompt) = branching.await.unwrap().unwrap();
-        assert_eq!((new.id.as_str(), prompt.text.as_str()), ("sess_b", "this one"));
+        // One call, and nothing beside the place: the core gives the new task what the conversation runs on.
+        for (cut, place, answer, comes_back) in
+            [(Cut::Before("a1".into()), "beforePosition", &cut_ahead, Some("this one")), (Cut::Through("a2".into()), "throughPosition", &copy, None)]
+        {
+            let at = if comes_back.is_some() { "a1" } else { "a2" };
+            let branching = branch(cut);
+            let (fork, mut params) = answered(&conn, answer.clone()).await;
+            params.as_object_mut().unwrap().remove("opId");
+            assert_eq!((fork.as_str(), params), ("thread/fork", json!({ "threadId": "sess_a", (place): at })));
+            let (new, prompt) = branching.await.unwrap().unwrap();
+            assert_eq!((new.id.as_str(), prompt.as_ref().map(|prompt| prompt.text.as_str())), ("sess_b", comes_back));
+        }
 
-        let branching = branch();
-        answered(&conn, mine).await;
-        answered(&conn, json!({ "thread": summary })).await;
-        turned_down(&conn, "turnRunning").await;
-        let (delete, params) = answered(&conn, json!(true)).await;
-        assert_eq!((delete.as_str(), &params["threadId"]), ("thread/delete", &json!("sess_b")));
-        assert!(branching.await.unwrap().is_err());
+        // All of the conversation was copied, and not what stands before the message.
+        let branching = branch(Cut::Before("a1".into()));
+        answered(&conn, copy).await;
+        assert!(matches!(branching.await.unwrap(), Err(ClientError::ProtocolViolation(_))));
+
+        let branching = branch(Cut::Through("a2".into()));
+        assert_eq!(turned_down(&conn, "turnRunning").await.0, "thread/fork");
+        assert!(matches!(branching.await.unwrap(), Err(ClientError::Rpc(_))));
     }
 
     #[tokio::test]

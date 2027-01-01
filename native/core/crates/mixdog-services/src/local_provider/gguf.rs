@@ -29,6 +29,7 @@ pub struct GgufHeader {
     pub architecture: String,
     /// Retained numeric keys: `general.architecture` is `architecture`; the rest are numbers.
     pub metadata: HashMap<String, f64>,
+    layers: HashMap<String, Vec<f64>>,
 }
 
 fn width(kind: u32) -> Option<usize> {
@@ -92,6 +93,14 @@ impl Reader<'_> {
             if let Some(w) = width(element) {
                 let bytes = count * w;
                 self.need(bytes)?;
+                if retain {
+                    let mut values = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let Item::Number(n) = self.value(element, true, depth + 1)? else { return unsupported() };
+                        values.push(n);
+                    }
+                    return Ok(Item::Layers(values));
+                }
                 self.at += bytes;
             } else {
                 for _ in 0..count {
@@ -122,6 +131,7 @@ impl Reader<'_> {
 enum Item {
     None,
     Number(f64),
+    Layers(Vec<f64>),
     Text(String),
 }
 
@@ -150,6 +160,7 @@ pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
     }
     let mut numbers = HashMap::new();
     let mut architecture = None;
+    let mut layers = HashMap::new();
     for _ in 0..count {
         let key = r.str(true)?.unwrap_or_default();
         if mixdog_js::utf16_len(&key) > 1024 {
@@ -158,6 +169,9 @@ pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
         let keep = retained(&key);
         let kind = r.u32()?;
         match r.value(kind, keep, 0)? {
+            Item::Layers(values) if key.contains(".attention.") || key.ends_with(".embedding_length") => {
+                layers.insert(key, values);
+            }
             Item::Number(n) if keep => {
                 numbers.insert(key, n);
             }
@@ -171,10 +185,11 @@ pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
         }
     }
     let Some(architecture) = architecture else { return unsupported() };
-    let ok = ["context_length", "block_count", "embedding_length", "attention.head_count", "attention.head_count_kv"]
-        .iter()
-        .all(|name| numbers.get(&format!("{architecture}.{name}")).is_some_and(|n| n.is_finite()));
-    if ok { Ok(GgufHeader { version, architecture, metadata: numbers }) } else { unsupported() }
+    let ok = ["context_length", "block_count", "embedding_length", "attention.head_count", "attention.head_count_kv"].iter().all(|name| {
+        let key = format!("{architecture}.{name}");
+        numbers.get(&key).is_some_and(|n| n.is_finite()) || layers.contains_key(&key)
+    });
+    if ok { Ok(GgufHeader { version, architecture, metadata: numbers, layers }) } else { unsupported() }
 }
 
 fn unsupported<T>() -> Result<T, GgufError> {
@@ -201,13 +216,8 @@ pub fn gguf_memory_plan(header: &GgufHeader, file_size: i64, requested: i64) -> 
         return bad(format!("This model supports only {model_context} context tokens; agent work needs at least {LOCAL_CONTEXT_MIN_TOKENS}."));
     }
     let context_window = requested.min(model_context);
-    let dimension = positive("embedding_length")? as f64 / positive("attention.head_count")? as f64;
-    let dim = |name: &str| header.metadata.get(&format!("{arch}.attention.{name}")).copied().filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(dimension);
-    let (key, val) = (dim("key_length"), dim("value_length"));
-    if ![key, val].iter().all(|n| n.fract() == 0.0 && *n > 0.0) {
-        return bad("Unsupported GGUF attention dimensions");
-    }
-    let kv = (context_window as f64 * positive("block_count")? as f64 * positive("attention.head_count_kv")? as f64 * (key + val) * 34.0 / 32.0).ceil();
+    let values = super::attention::cache_width(arch, &header.metadata, &header.layers, positive("block_count")?)?;
+    let kv = (context_window as f64 * values * 34.0 / 32.0).ceil();
     let estimated = file_size as f64 + kv + GIB as f64;
     if estimated >= 9e15 {
         return bad("GGUF memory estimate exceeds safe range");

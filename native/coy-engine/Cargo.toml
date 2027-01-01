@@ -41,8 +41,9 @@ unwrap_used = "deny"
 
 # Changed by Coy; see vendor/README.md. `servo-fonts` finds a font of Windows by its name in any language, and one of Linux by the letter it has.
 # `servo-net` asks a rule of Coy's before it connects, and names where a redirect leads. `servo-script` does not take a cursor in an empty field
-# for a selection of everything.
+# for a selection of everything. `webdriver` asks for no old `cookie` any more, which it does not use.
 [patch.crates-io]
 servo-fonts = { path = "vendor/servo-fonts" }
 servo-net = { path = "vendor/servo-net" }
 servo-script = { path = "vendor/servo-script" }
+webdriver = { path = "vendor/webdriver" }

@@ -1,5 +1,6 @@
 //! The buttons under the person's message (`MessageActions`): copy it, change it, go on from it in a new task. They are seen while
-//! the pointer is over the message or the focus is on one of them.
+//! the pointer is over the message or the focus is on one of them. The last one also stands at the end of a turn, beside the copy of its
+//! reply.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::Disableable;
@@ -26,6 +27,33 @@ impl RowView {
         self.transcript.read_with(cx, |transcript, _| transcript.locked.clone()).ok().flatten()
     }
 
+    /// A button that takes the conversation back, or goes on from it. While it cannot be pressed, it says why.
+    fn going(
+        &self,
+        (id, icon, label): (&'static str, Lucide, &str),
+        app: &AppTheme,
+        cx: &mut Context<Self>,
+        event: impl Fn(&TranscriptView, &Row) -> Option<TranscriptEvent> + 'static,
+    ) -> Button {
+        let locked = self.locked(cx);
+        let label = locked.clone().unwrap_or_else(|| t(cx, label));
+        quiet(id, icon, label, app).disabled(locked.is_some()).when(locked.is_some(), |button| button.opacity(LOCKED)).on_click(cx.listener(
+            move |this, _, _, cx| {
+                let _ = this.transcript.update(cx, |transcript, cx| {
+                    if let Some(event) = event(transcript, &this.row) {
+                        cx.emit(event);
+                    }
+                });
+            },
+        ))
+    }
+
+    /// Goes on in a new task: from the message, or from the reply of the turn that the row ends.
+    pub(super) fn branch_button(&self, app: &AppTheme, cx: &mut Context<Self>) -> Button {
+        let what = ("branch-off", Lucide::GitFork, "Continue in a new task from here");
+        self.going(what, app, cx, |transcript, row| transcript.cut(row.id()).map(TranscriptEvent::BranchOff))
+    }
+
     /// The line under the message `text`. It is there without buttons as well: the rows keep their distances. `focused`: one of the
     /// buttons has the focus. They are always laid out, for Tab does not find what is hidden.
     pub(super) fn message_buttons(&self, text: &str, focused: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
@@ -36,20 +64,10 @@ impl RowView {
         }
         let words = text.to_owned();
         let copy = (!words.trim().is_empty()).then(|| CopyButton::new("copy-message", t(cx, "Copy message"), move |_| Some(words.clone())).says_before());
-        let locked = self.locked(cx);
-        let going = |id, icon: Lucide, label: &str, event: fn(Point) -> TranscriptEvent, point: &Point| {
-            let point = point.clone();
-            // While it cannot be pressed, the button says why.
-            let label = locked.clone().unwrap_or_else(|| t(cx, label));
-            quiet(id, icon, label, app).disabled(locked.is_some()).when(locked.is_some(), |button| button.opacity(LOCKED)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let _ = this.transcript.update(cx, |_, cx| cx.emit(event(point.clone())));
-                },
-            ))
-        };
-        let point = rewind::point(&self.row);
-        let edit = point.as_ref().map(|point| going("edit-message", Lucide::Pencil, "Edit message", TranscriptEvent::GoBack, point));
-        let branch = point.as_ref().map(|point| going("branch-off", Lucide::GitFork, "Continue in a new task from here", TranscriptEvent::BranchOff, point));
+        let goes_back = rewind::point(&self.row).is_some();
+        let edit = ("edit-message", Lucide::Pencil, "Edit message");
+        let edit = goes_back.then(|| self.going(edit, app, cx, |_, row| rewind::point(row).map(TranscriptEvent::GoBack)));
+        let branch = goes_back.then(|| self.branch_button(app, cx));
         line.child(
             h_flex()
                 .id("message-buttons")

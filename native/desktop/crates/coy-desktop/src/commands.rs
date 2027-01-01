@@ -49,7 +49,7 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 27] = [
+pub const ALL: [Entry; 28] = [
     Entry { command: Command::NewTask, name: "new", aliases: &[], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
@@ -66,6 +66,7 @@ pub const ALL: [Entry; 27] = [
     Entry { command: Command::Settings, name: "settings", aliases: &["setting", "config"], about: "Open settings" },
     page(Category::Usage, "usage", &[], "Show token usage and subscription quota"),
     page(Category::Providers, "providers", &[], "Manage auth, API keys, OAuth, and local endpoints"),
+    page(Category::LocalModels, "local-models", &["local"], "Local models"),
     page(Category::Instructions, "instructions", &[], "Instructions"),
     page(Category::Memory, "memory", &["memories"], "Memory"),
     page(Category::AutoMode, "automode", &["auto-mode"], "Auto mode"),

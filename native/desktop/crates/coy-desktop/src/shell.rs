@@ -60,6 +60,8 @@ use crate::wizard::{WizardEvent, WizardView};
 use crate::workbench::side::{BAND, band_button};
 use crate::workbench::{self, DraggedFile, ForPrompt, Side, Workbench};
 use crate::working_mark::WorkingMark;
+use coy_presentation::models::LOCAL;
+use coy_presentation::settings::words as settings_words;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
@@ -441,17 +443,19 @@ impl Shell {
         if let Some(wizard) = &self.wizard {
             wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
         }
-        if self.read_providers() {
+        if self.read_providers(cx) {
             self.read_models(cx);
         }
         self.sync_composers(cx);
     }
 
     /// Answers whether other providers are connected than before.
-    fn read_providers(&mut self) -> bool {
+    fn read_providers(&mut self, cx: &App) -> bool {
         let setup = self.core.as_ref().and_then(|core| core.section(SectionName::ProviderSetup, None));
         let Some(page) = setup.as_ref().and_then(ProviderPage::from_setup) else { return false };
-        self.provider_names = Names::new(page.names());
+        let mut names = page.names();
+        names.insert(LOCAL.into(), t(cx, settings_words::LOCAL_MODELS).into());
+        self.provider_names = Names::new(names);
         let connected = page.connected();
         std::mem::replace(&mut self.connected, connected.clone()) != connected
     }
@@ -611,7 +615,7 @@ impl Shell {
             self.relist(cx);
         }
         self.list_files();
-        self.read_providers();
+        self.read_providers(cx);
         self.read_default_route(cx);
         // The composer shows what the model in use offers.
         self.read_models(cx);
@@ -642,13 +646,26 @@ impl Shell {
         self.show_conversation(window, cx);
     }
 
-    /// A new task that works in `place`. The one that is on the screen is taken if it is new and nothing is written in it.
-    pub fn begin_a_task_in(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    /// A new task before the person. The one that is on the screen is taken if it is new and nothing is written in it.
+    fn bring_a_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_untouched = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.composer.read(cx).is_empty(cx));
         if !is_untouched {
             self.new_task(window, cx);
         }
         self.show_conversation(window, cx);
+    }
+
+    /// A new task that runs on `route`.
+    pub fn begin_a_task_on(&mut self, route: RoutePick, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_a_new_task(window, cx);
+        self.pick_route(self.active, route, cx);
+        // The model may be newer than the list that is known here.
+        self.read_models(cx);
+    }
+
+    /// A new task that works in `place`.
+    pub fn begin_a_task_in(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_a_new_task(window, cx);
         if let Some(composer) = self.tabs.get(self.active).map(|tab| tab.composer.clone()) {
             self.set_place(&composer, place, window, cx);
         }
@@ -1145,7 +1162,7 @@ impl Shell {
                 }
             }
             TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
-            TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
+            TranscriptEvent::BranchOff(cut) => this.branch_off(transcript.read(cx).thread_id().to_owned(), cut.clone(), window, cx),
             TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);

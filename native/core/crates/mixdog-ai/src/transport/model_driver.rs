@@ -38,7 +38,7 @@ use super::link::HttpSend;
 
 tokio::task_local! {
     /// The attempt whose transport send is being polled on this task: the transport tells it when it has its connection.
-    static CONNECTING: AttemptHandle;
+    static CONNECTING: (AttemptHandle, Option<Duration>);
 }
 
 /// `work` under the attempt the task that calls this is connecting ([`crate::task_context::carry`]).
@@ -49,7 +49,12 @@ pub(crate) fn carry<F: Future>(work: F) -> impl Future<Output = F::Output> {
 /// The transport has the connection the request in flight goes out on: the attempt being sent on this task stops connecting
 /// and the provider's silence is timed from now. Outside a driven send it does nothing.
 pub(crate) fn connected() {
-    let _ = CONNECTING.try_with(|attempt| attempt.observe(Boundary::Connected));
+    let _ = CONNECTING.try_with(|(attempt, _)| attempt.observe(Boundary::Connected));
+}
+
+/// A managed server can take longer to read a prompt than the HTTP client normally waits.
+pub(super) fn socket_timeout(default: Duration) -> Duration {
+    CONNECTING.try_with(|(_, timeout)| *timeout).ok().flatten().unwrap_or(default)
 }
 
 /// A phase's deadline passed.
@@ -72,12 +77,13 @@ pub struct ModelCall {
     identity: SendIdentity,
     windows: PhaseWindows,
     recovery: bool,
+    pub(crate) socket_timeout: Option<Duration>,
     classify: Classify,
 }
 
 impl ModelCall {
     pub fn new(identity: &SendIdentity, windows: PhaseWindows, classify: Classify) -> Self {
-        Self { identity: identity.clone(), windows, recovery: false, classify }
+        Self { identity: identity.clone(), windows, recovery: false, socket_timeout: None, classify }
     }
 
     /// The non-streaming recovery: one generation total over head and whole body, with no head phase to reset it.
@@ -192,7 +198,7 @@ impl ModelDriver {
     pub async fn send(&self, call: &ModelCall, request: WireRequest, exchange: Exchange) -> Result<(HttpResponse, AttemptHandle), ProviderError> {
         let attempt = call.begin_on(&*self.transport);
         let exchange = Exchange { liveness: Liveness::cancel_only(), ..exchange };
-        let response = match attempt.bound(CONNECTING.scope(attempt.handle.clone(), self.transport.send(request, exchange))).await {
+        let response = match attempt.bound(CONNECTING.scope((attempt.handle.clone(), call.socket_timeout), self.transport.send(request, exchange))).await {
             Ok(Ok(response)) => response,
             Ok(Err(error)) => {
                 attempt.fail();

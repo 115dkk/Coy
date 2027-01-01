@@ -664,7 +664,8 @@ mod tests {
         assert_eq!(found[0].places, [(Part::Summary, 0..5), (Part::Body, 8..13), (Part::Body, 17..22)]);
         let row = found[0].row.as_ref();
         assert!(is_folded(row, Part::Body) && !is_folded(row, Part::Summary));
-        let (reply, thought) = (Row::AgentMessage { meta: meta("a"), text: "x".into() }, Row::Reasoning { meta: meta("r"), summary: vec![], content: vec![] });
+        let (reply, thought) =
+            (Row::AgentMessage { meta: meta("a"), text: "x".into(), position: None }, Row::Reasoning { meta: meta("r"), summary: vec![], content: vec![] });
         assert!(!is_folded(&reply, Part::Markdown) && is_folded(&thought, Part::Markdown));
     }
 
@@ -736,7 +737,7 @@ mod tests {
 
     #[test]
     fn the_part_of_a_reply_is_found_that_has_the_words() {
-        let reply = |id: &str, text: &str| Arc::new(Row::AgentMessage { meta: meta(id), text: text.into() });
+        let reply = |id: &str, text: &str| Arc::new(Row::AgentMessage { meta: meta(id), text: text.into(), position: None });
         let rows =
             [own("u", "x"), reply("a", "I look"), tool("t", "ls", "staging"), reply("b", "staging"), reply("c", "the staging cluster"), own("v", "staging")];
         let part = |at, words: &str| part_with(&rows, at, &found::words(words));

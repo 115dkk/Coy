@@ -152,6 +152,16 @@ class ModelTest {
     }
 
     @Test
+    fun `a turn is gone on from where its last answer is saved`() {
+        fun branches(vararg rows: Row) = (Cells().of(talk(false, *rows)).last() as Cell.End).branches
+        val (saved, unsaved) = Row("a", null, Content.Reply("One", branches = true)) to Row("b", null, Content.Reply("Two"))
+        val end = Row("e", null, Content.TurnEnd(Ending.Done, 5, null, null, null))
+        assertTrue(branches(unsaved, saved, end))
+        assertEquals(false, branches(saved, unsaved, end))
+        assertEquals("the turn before it had one", false, branches(saved, end, unsaved, end.copy(id = "f")))
+    }
+
+    @Test
     fun `a turn that only answered does not say that it worked`() {
         val cells = Cells().of(talk(false, Row("a", null, Content.Reply("Hi")), Row("e", null, Content.TurnEnd(Ending.Done, 5_000, null, null, null))))
         assertEquals(false, (cells.last() as Cell.End).worked)

@@ -28,8 +28,13 @@ pub enum RowContent {
     /// A message of the person, or of who else writes into the session (`from`). `sent_as`: the names its senders gave it, those that
     /// `send` answers among them. `attached`: the files that came with it. `skills`: those that it called.
     Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment>, can_go_back: bool, skills: Vec<String>, from: Option<Sender> },
-    /// A part of the reply, as Markdown. It grows while the turn runs.
-    Reply { text: String },
+    /// A part of the reply, as Markdown. It grows while the turn runs. `can_branch`: it is saved, so a new conversation can go on from
+    /// it once its turn has ended.
+    Reply {
+        text: String,
+        #[uniffi(default = false)]
+        can_branch: bool,
+    },
     /// The reply of an automation's run that has nothing to tell.
     NothingNew,
     /// What the model thought: a line of it, and all of it as Markdown.
@@ -229,7 +234,7 @@ impl RowContent {
                     .collect(),
             },
             Row::AgentMessage { text, .. } if presentation::sender::says_nothing(text) => Self::NothingNew,
-            Row::AgentMessage { text, .. } => Self::Reply { text: text.clone() },
+            Row::AgentMessage { text, position, .. } => Self::Reply { text: text.clone(), can_branch: position.is_some() },
             Row::Reasoning { .. } => Self::Thought { line: reading::reasoning_summary(row), text: reading::reasoning_text(row), running },
             Row::ToolCall { name, card, verdict, .. } => Self::tool(name, card, verdict.as_deref()),
             Row::TurnEnd { status, elapsed_ms, tool_count, checkpoint_id, changes, failure, .. } => Self::TurnEnd {

@@ -3,7 +3,8 @@
 # ignored here and handled by hand. The root manifest is what the Node sidecar
 # installs; packages/protocol-client is the TypeScript client library; the Cargo
 # lockfiles are the core (coyd), the desktop, the browser engines, the setup,
-# the phone's library and the standalone native crates.
+# the phone's library and the standalone native crates. The Go module is the
+# archives and iconv of Coy's shell on Windows.
 #
 # native/core holds two back (2026-12-29). The rtc crates: four of them are
 # vendored with repairs, and a newer release would pass over those without a word
@@ -101,6 +102,19 @@ updates:
       - dependency-name: "*"
         update-types:
           - version-update:semver-major
+
+  - package-ecosystem: gomod
+    directory: /native/coy-shell/unixtools
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      go-minor-patch:
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: github-actions
     directory: /

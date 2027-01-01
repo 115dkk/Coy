@@ -323,9 +323,11 @@ impl CoreConnection {
         Ok(run(async move { connection.settle_undo(&session, &operation, go_on).await }).await?.into())
     }
 
-    pub async fn branch_off(&self, session: String, message: String) -> Result<Branch, PhoneFailure> {
+    /// A new conversation that goes on from this row: a message of the person (`can_go_back`), or the end of a turn whose last reply
+    /// `can_branch`.
+    pub async fn branch_off(&self, session: String, row: String) -> Result<Branch, PhoneFailure> {
         let connection = self.connection.clone();
-        Ok(run(async move { connection.branch_off(&session, &message).await }).await?.into())
+        Ok(run(async move { connection.branch_off(&session, &row).await }).await?.into())
     }
 
     pub fn watch_side_chat(&self, session: String) {

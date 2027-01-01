@@ -546,6 +546,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
                     ways.takeIf { cell.key == on?.row },
                     actions.changes,
                     acts = { MessageActs(it.key, it.text, it.returns, talk.rests && talk.undo == null, talk.returns, actions.returns) },
+                    branch = { BranchAct(it.key, talk.rests && talk.undo == null, talk.returns, actions.returns) },
                 )
             }
         }

@@ -213,6 +213,7 @@
     <string name="core_a_file_is_not_as_expected">tệp không ở trạng thái mong đợi</string>
     <string name="core_a_file_would_overwrite_other_content">có tệp sẽ ghi đè nội dung khác</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">Ngữ cảnh càng lớn, hạn mức của gói càng nhanh hết hoặc chi phí càng cao.</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">Mỗi mục ghi nhớ có thể chứa tối đa %1$s ký tự.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">Nếu tin nhắn có chứa “ultracode” hoặc “울트라코드”, Ultracode sẽ được bật cho đến khi tác vụ kết thúc.</string>
     <string name="core_a_model_that_i_pick">Tôi tự chọn</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">Mọi thay đổi đều có hiệu lực ngay trong cuộc trò chuyện mới. Với cuộc trò chuyện đang mở, thay đổi có hiệu lực khi cuộc trò chuyện được nén hoặc khi bạn đổi mô hình.</string>
@@ -227,6 +228,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">Các tác nhân ACP đang tắt trong Cài đặt.</string>
     <string name="core_add_directive">Thêm chỉ dẫn riêng</string>
     <string name="core_add_mcp_server">Thêm máy chủ MCP</string>
+    <string name="core_add_memory">Thêm ghi nhớ</string>
     <string name="core_add_to_favorites">Thêm vào yêu thích</string>
     <string name="core_address">Địa chỉ</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">Điều chỉnh thuật ngữ và mức độ chi tiết của phần giải thích.</string>
@@ -265,6 +267,7 @@
     <string name="core_agents_per_run">Số agent mỗi lần chạy</string>
     <string name="core_all_conversations">Tất cả cuộc trò chuyện</string>
     <string name="core_all_models">Tất cả mô hình</string>
+    <string name="core_all_projects">Tất cả dự án</string>
     <string name="core_allowed_commands">Lệnh được phép</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">Đã cho phép một lần. Không thể lưu cài đặt.</string>
     <string name="core_already_done">đã xong rồi</string>
@@ -508,6 +511,7 @@
     <string name="core_document_reading">Đọc tài liệu</string>
     <string name="core_document_work">Xử lý tài liệu</string>
     <string name="core_download_and_run_ai_models_on_this_device">Tải và chạy mô hình AI trên thiết bị này.</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">Đang tải cơ sở dữ liệu bộ nhớ lần đầu. Việc này có thể mất vài phút.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">Mỗi lần kiểm tra sẽ gửi thêm một yêu cầu đến nhà cung cấp mô hình bạn chọn, kèm theo các đối số của lần gọi và những tin nhắn gần nhất của bạn.</string>
     <string name="core_earlier_conversations">Các cuộc trò chuyện trước</string>
     <string name="core_earlier_name_taken">Tên cũ đã có</string>
@@ -525,6 +529,7 @@
     <string name="core_enter_instructions">Nhập nội dung.</string>
     <string name="core_enter_instructions_to_apply_to_this_model">Nhập chỉ dẫn bổ sung cho mô hình này.</string>
     <string name="core_enter_the_proxy_address">Nhập địa chỉ proxy.</string>
+    <string name="core_enter_the_text_of_the_memory">Nhập nội dung ghi nhớ.</string>
     <string name="core_enter_your_own">Tự nhập</string>
     <string name="core_every_day">Mỗi ngày</string>
     <string name="core_exceptions">Ngoại lệ</string>
@@ -670,10 +675,15 @@
     <string name="core_media_cancellation">Hủy phương tiện</string>
     <string name="core_media_catalog">Danh mục phương tiện</string>
     <string name="core_media_status">Trạng thái phương tiện</string>
+    <string name="core_memory_could_not_start">Không thể khởi động bộ nhớ.</string>
     <string name="core_memory_deletion">Xóa bộ nhớ</string>
+    <string name="core_memory_enabled">Đã bật bộ nhớ</string>
+    <string name="core_memory_is_temporarily_unavailable">Bộ nhớ tạm thời không khả dụng.</string>
     <string name="core_memory_listing">Liệt kê bộ nhớ</string>
     <string name="core_memory_lookup">Tìm trong bộ nhớ</string>
     <string name="core_memory_saving">Lưu ghi nhớ</string>
+    <string name="core_memory_scope">Phạm vi bộ nhớ</string>
+    <string name="core_memory_text">Nội dung ghi nhớ</string>
     <string name="core_merge_agent_changes">Hợp nhất thay đổi của agent</string>
     <string name="core_message_for_the_agent">Tin nhắn cho agent</string>
     <string name="core_minimal">Tối giản</string>
@@ -698,6 +708,7 @@
     <string name="core_no_proxy">Không dùng proxy</string>
     <string name="core_no_record">Không có bản ghi</string>
     <string name="core_no_results">Không có kết quả</string>
+    <string name="core_no_saved_memories">Không có mục ghi nhớ nào được lưu</string>
     <string name="core_nobody">Không có</string>
     <string name="core_none_of_your_business">Không phải việc của bạn</string>
     <string name="core_not_a_regular_file">không phải tệp thông thường</string>
@@ -874,6 +885,7 @@
     <string name="core_stage_count_changes">Đưa %1$d thay đổi vào vùng chờ</string>
     <string name="core_stale">Không phản hồi</string>
     <string name="core_start_and_end_are_the_same_so_this_is">Giờ bắt đầu và giờ kết thúc trùng nhau nên giờ yên tĩnh kéo dài cả ngày.</string>
+    <string name="core_starting_memory">Đang khởi động bộ nhớ…</string>
     <string name="core_status">Trạng thái</string>
     <string name="core_step_updates">Cập nhật các bước</string>
     <string name="core_still_notify_questions_and_approvals">Vẫn thông báo câu hỏi và phê duyệt</string>
@@ -883,6 +895,7 @@
     <string name="core_storage_and_n_more">và %1$s mục khác</string>
     <string name="core_storage_total">Tổng</string>
     <string name="core_sub_agents_get_them_too">Agent phụ cũng nhận được các chỉ dẫn này.</string>
+    <string name="core_summarize_recent_sessions">Tóm tắt các phiên gần đây</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Chuyển sang gói tiêu chuẩn hoặc thử lại sau.</string>
     <string name="core_system_locale">Hệ thống (ngôn ngữ vùng)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Xử lý các thay đổi và sửa các lỗi đòi hỏi phải phân tích kỹ.</string>
@@ -906,7 +919,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">Cuộc trò chuyện đã thay đổi trong lúc này. Hãy xem lại những nội dung sẽ bị xóa.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Cuộc trò chuyện quá dài đối với mô hình này.</string>
     <string name="core_the_conversation_was_already_cut">cuộc trò chuyện đã bị cắt</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">Cuộc trò chuyện đã được nén sau tin nhắn này nên bạn không thể tiếp tục từ đây trong tác vụ mới.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Ổ đĩa đã đầy hoặc bạn đã dùng hết hạn mức. Hãy giải phóng dung lượng rồi thử lại.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s cho sự kiện %1$s: hook không thể hỏi mô hình khi xảy ra sự kiện này.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s cho sự kiện %1$s: không thể hỏi mô hình vì không có mô hình nào khả dụng.</string>
@@ -978,6 +990,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">Áp dụng cho mọi cuộc trò chuyện và cho agent không có mô hình dự phòng.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">Có hiệu lực khi bạn nhập địa chỉ.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">Có hiệu lực khi bạn đã chọn mô hình.</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">Mục ghi nhớ này đã thay đổi trong thời gian đó.</string>
+    <string name="core_this_memory_is_saved_already">Mục ghi nhớ này đã được lưu trước đó.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Mô hình này không khả dụng cho tài khoản này.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Mô hình này không có trong gói của bạn.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Tài khoản nhà cung cấp này đã hết tín dụng hoặc đạt giới hạn chi tiêu.</string>
@@ -1359,6 +1373,7 @@
     <string name="limit_reached_any">Bạn đã đạt giới hạn sử dụng của nhà cung cấp.</string>
     <string name="limit_resets">Đặt lại lúc %1$s.</string>
     <string name="loading">Đang tải</string>
+    <string name="local_models">Mô hình cục bộ</string>
     <string name="local_network">Cho phép truy cập mạng cục bộ</string>
     <string name="local_network_off">Ứng dụng chưa được phép dùng mạng cục bộ</string>
     <string name="local_network_settings">Trong phần cài đặt của điện thoại, hãy cấp quyền “Thiết bị ở gần” cho Coy. Nếu không có quyền này, ứng dụng không thể kết nối với máy tính của bạn.</string>

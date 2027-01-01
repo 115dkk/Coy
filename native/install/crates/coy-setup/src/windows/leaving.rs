@@ -54,9 +54,18 @@ pub fn leave(copy: &Path, is_for_all: bool) -> io::Result<()> {
     // A new name is possible on the same disk only. The folder that the home lies in always is on it.
     let beside_the_home = copy.parent().and_then(Path::parent).map(|folder| aside(folder.to_owned()));
     let temporary = (!is_for_all).then(|| aside(std::env::temp_dir()));
-    let mut places = [temporary, beside_the_home].into_iter().flatten();
-    let moved = places.find(|place| fs::rename(copy, place).inspect_err(|error| log::info!("{}: {error}", place.display())).is_ok());
-    let moved = moved.ok_or_else(|| io::Error::other("it cannot be moved out of its folder"))?;
+    let places: Vec<PathBuf> = [temporary, beside_the_home].into_iter().flatten().collect();
+    // Windows gives a program that runs another name, but not while a scanner has it open.
+    let moved = coy_home::patiently(SCANNED, || {
+        let mut refused = io::Error::from(ErrorKind::NotFound);
+        for place in &places {
+            match fs::rename(copy, place) {
+                Ok(()) => return Ok(place.clone()),
+                Err(error) => refused = error,
+            }
+        }
+        Err(refused)
+    })?;
     MOVED.lock().unwrap_or_else(PoisonError::into_inner).replace(moved);
     Ok(())
 }

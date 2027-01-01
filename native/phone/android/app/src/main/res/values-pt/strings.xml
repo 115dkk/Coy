@@ -217,6 +217,7 @@
     <string name="core_a_file_is_not_as_expected">um arquivo não está como esperado</string>
     <string name="core_a_file_would_overwrite_other_content">um arquivo sobrescreveria outro conteúdo</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">Um contexto maior consome mais da cota do seu plano ou custa mais.</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">Uma memória pode ter até %1$s caracteres.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">Se a sua mensagem contiver “ultracode” ou “울트라코드”, o Ultracode será ativado até o fim da tarefa.</string>
     <string name="core_a_model_that_i_pick">Minha escolha</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">As alterações valem imediatamente para novas conversas. Em uma conversa aberta, elas passam a valer quando a conversa é compactada ou você troca de modelo.</string>
@@ -231,6 +232,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">Os agentes ACP estão desativados em Configurações.</string>
     <string name="core_add_directive">Adicionar diretriz</string>
     <string name="core_add_mcp_server">Adicionar servidor MCP</string>
+    <string name="core_add_memory">Adicionar memória</string>
     <string name="core_add_to_favorites">Adicionar aos favoritos</string>
     <string name="core_address">Endereço</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">Ajusta a terminologia e o nível de detalhe das explicações.</string>
@@ -271,6 +273,7 @@
     <string name="core_agents_per_run">Agentes por execução</string>
     <string name="core_all_conversations">Todas as conversas</string>
     <string name="core_all_models">Todos os modelos</string>
+    <string name="core_all_projects">Todos os projetos</string>
     <string name="core_allowed_commands">Comandos permitidos</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">Permitido apenas desta vez. Não foi possível salvar a configuração.</string>
     <string name="core_already_done">já feito</string>
@@ -564,6 +567,7 @@
     <string name="core_document_reading">Leitura de documento</string>
     <string name="core_document_work">Trabalho com documentos</string>
     <string name="core_download_and_run_ai_models_on_this_device">Baixe e execute modelos de IA neste dispositivo.</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">Baixando o banco de dados da memória pela primeira vez. Isso pode levar alguns minutos.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">A cada verificação, o provedor do modelo que você escolher recebe uma solicitação a mais com os argumentos da chamada e suas mensagens mais recentes.</string>
     <string name="core_earlier_conversations">Conversas anteriores</string>
     <string name="core_earlier_name_taken">Nome anterior em uso</string>
@@ -583,6 +587,7 @@
     <string name="core_enter_instructions">Digite o conteúdo.</string>
     <string name="core_enter_instructions_to_apply_to_this_model">Digite instruções adicionais para este modelo.</string>
     <string name="core_enter_the_proxy_address">Informe o endereço do proxy.</string>
+    <string name="core_enter_the_text_of_the_memory">Digite o texto da memória.</string>
     <string name="core_enter_your_own">Digitar o seu</string>
     <string name="core_every_day">Todos os dias</string>
     <string name="core_exceptions">Exceções</string>
@@ -728,10 +733,15 @@
     <string name="core_media_cancellation">Cancelamento de mídia</string>
     <string name="core_media_catalog">Catálogo de mídia</string>
     <string name="core_media_status">Status da mídia</string>
+    <string name="core_memory_could_not_start">Não foi possível iniciar a memória.</string>
     <string name="core_memory_deletion">Exclusão de memória</string>
+    <string name="core_memory_enabled">Memória ativada</string>
+    <string name="core_memory_is_temporarily_unavailable">A memória está temporariamente indisponível.</string>
     <string name="core_memory_listing">Lista de memória</string>
     <string name="core_memory_lookup">Busca na memória</string>
     <string name="core_memory_saving">Gravação na memória</string>
+    <string name="core_memory_scope">Escopo de memória</string>
+    <string name="core_memory_text">Texto da memória</string>
     <string name="core_merge_agent_changes">Mesclar alterações do agente</string>
     <string name="core_message_for_the_agent">Mensagem para o agente</string>
     <string name="core_minimal">Mínimo</string>
@@ -756,6 +766,7 @@
     <string name="core_no_proxy">Sem proxy</string>
     <string name="core_no_record">Sem registro</string>
     <string name="core_no_results">Sem resultados</string>
+    <string name="core_no_saved_memories">Nenhuma memória salva</string>
     <string name="core_nobody">Nenhum</string>
     <string name="core_none_of_your_business">Não é da sua conta</string>
     <string name="core_not_a_regular_file">não é um arquivo comum</string>
@@ -942,6 +953,7 @@
     <string name="core_stage_count_changes">Preparar %1$d alterações</string>
     <string name="core_stale">Sem resposta</string>
     <string name="core_start_and_end_are_the_same_so_this_is">Como os horários de início e término são iguais, o horário de silêncio vale o dia todo.</string>
+    <string name="core_starting_memory">Iniciando a memória…</string>
     <string name="core_status">Status</string>
     <string name="core_step_updates">Atualizações das etapas</string>
     <string name="core_still_notify_questions_and_approvals">Ainda notificar perguntas e aprovações</string>
@@ -951,6 +963,7 @@
     <string name="core_storage_and_n_more">e mais %1$s</string>
     <string name="core_storage_total">Total</string>
     <string name="core_sub_agents_get_them_too">Os subagentes também as recebem.</string>
+    <string name="core_summarize_recent_sessions">Resumir sessões recentes</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Mude para o nível padrão ou tente novamente mais tarde.</string>
     <string name="core_system_locale">Sistema (localidade)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Cuida de alterações e bugs que exigem uma análise mais aprofundada.</string>
@@ -974,7 +987,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">A conversa mudou nesse meio-tempo. Confira de novo o que seria removido.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">A conversa é longa demais para este modelo.</string>
     <string name="core_the_conversation_was_already_cut">a conversa já foi cortada</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">A conversa foi compactada depois desta mensagem. Por isso, não é possível continuar daqui em uma nova tarefa.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">O disco está cheio ou sua cota acabou. Libere espaço e tente novamente.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s para %1$s: neste evento, o hook não pode consultar um modelo.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s para %1$s: não foi possível consultar um modelo porque nenhum estava disponível.</string>
@@ -1046,6 +1058,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">Vale para todas as conversas e para agentes sem modelo substituto.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">A opção passa a valer quando você insere um endereço.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">Vale assim que você escolher um modelo.</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">Esta memória foi alterada nesse meio-tempo.</string>
+    <string name="core_this_memory_is_saved_already">Esta memória já está salva.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Este modelo não está disponível para esta conta.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Este modelo não está incluído no seu plano.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Esta conta do provedor ficou sem créditos ou atingiu o limite de gastos.</string>
@@ -1441,6 +1455,7 @@
     <string name="limit_reached_any">Você atingiu o limite de uso do provedor.</string>
     <string name="limit_resets">Renovação: %1$s.</string>
     <string name="loading">Carregando</string>
+    <string name="local_models">Modelos locais</string>
     <string name="local_network">Permitir acesso à rede local</string>
     <string name="local_network_off">O app não tem permissão para usar a rede local</string>
     <string name="local_network_settings">Nas configurações do celular, dê ao Coy a permissão “Dispositivos por perto”. Sem ela, o app não consegue se conectar aos seus computadores.</string>

@@ -366,6 +366,27 @@ mod windows {
         assert!(CURRENT_USER.open(&path).is_err());
     }
 
+    /// As a virus scanner has it: others may read the file, and nobody may move or delete it.
+    #[test]
+    fn it_removes_itself_also_while_a_scanner_reads_it() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const ONLY_READ: u32 = 1;
+        let _one = ONE_AT_A_TIME.lock();
+        let computer = Computer::new();
+        computer.install();
+        let program = computer.home().join("coy-setup.exe");
+        let open = || std::fs::File::options().read(true).share_mode(ONLY_READ).open(&program);
+        assert!(until(|| open().is_ok()));
+        let scanned = open().unwrap();
+        let scans = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(4));
+            drop(scanned);
+        });
+        assert_ended(&computer.copy(&["--uninstall", "--quiet"]), 0);
+        scans.join().unwrap();
+        assert!(until(|| computer.files().is_empty()), "{:?}", computer.files());
+    }
+
     /// Every page of the dialog, shown one after the other by a program that presses the buttons. The pictures are for whoever looks at a run:
     /// they lie in `target/tmp/pages`.
     #[test]

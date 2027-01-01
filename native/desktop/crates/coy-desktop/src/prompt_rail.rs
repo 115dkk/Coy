@@ -669,7 +669,7 @@ mod tests {
         Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default(), position: None, sent_as: Vec::new(), skills: Vec::new() })
     }
     fn agent(id: &str) -> Arc<Row> {
-        Arc::new(Row::AgentMessage { meta: meta(id), text: "Done.".into() })
+        Arc::new(Row::AgentMessage { meta: meta(id), text: "Done.".into(), position: None })
     }
     /// `count` messages, each with a reply.
     fn turns(count: usize) -> Vec<Prompt> {
