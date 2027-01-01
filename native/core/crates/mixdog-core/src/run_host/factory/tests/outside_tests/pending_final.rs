@@ -495,6 +495,10 @@ async fn a_stop_during_the_save_of_an_agents_summary_ends_the_turn_only_after_it
     let patch = internal("thread/header/patch", json!({ "threadId": id, "set": { "markedDuringTheSave": true } }));
     let mut marking = Box::pin(handle.request(patch));
     assert!(futures::poll!(&mut marking).is_pending(), "it waits for the save ahead of it");
+    // A change decided on another header is answered as it is taken in, so the mark ahead of it is accepted by then.
+    let elsewhere = internal("thread/header/patch", json!({ "threadId": id, "expect": { "model": "another" }, "set": {} }));
+    let Reply::Value(answer) = handle.request(elsewhere).await.expect("the conflict") else { panic!("a patch answers a value") };
+    assert!(answer.get("conflict").is_some(), "{answer}");
     go.send(()).expect("the store goes on");
     marking.await.expect("the mark");
     until(&world, &handle, "the stopped turn's end", || true).await;
