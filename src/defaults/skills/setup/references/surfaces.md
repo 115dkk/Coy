@@ -50,7 +50,8 @@ that is not on this list does not exist; do not send the user to one.
     window does, and starting in the tray at sign-in.
   - Network: how AI services are reached, and a check of the connection
     (`set_network_proxy`; the check is in the UI only).
-  - The shell that runs commands, on Windows (`set_system_shell`).
+  - The shell that runs commands, on Windows (`set_system_shell`). Automatic is
+    Coy's own bash. A change counts for new conversations.
   - Terminal: whether the command `coy` works in a terminal. In the UI only.
   - Dictation: whether the microphone stands in the message field, which model
     writes down what is said, and removing it (UI only); names and terms that are

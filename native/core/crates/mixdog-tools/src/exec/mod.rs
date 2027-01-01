@@ -103,7 +103,7 @@ pub use shell::ShellTool;
 pub use shell::call_background_message;
 pub use shell_control::ShellControl;
 pub use shell_control::StoppableJob;
-pub use shell_kind::ShellKind;
+pub use shell_kind::{ShellKind, take_bash_where_none_is_chosen};
 pub use task::AgentLeads;
 pub use task::AgentTaskCancellation;
 pub use task::AgentTaskRow;

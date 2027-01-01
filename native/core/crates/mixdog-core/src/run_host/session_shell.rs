@@ -15,7 +15,7 @@ pub(super) fn kind(header: &Header) -> ShellKind {
 pub(super) fn begin(header: &mut Header, windows: bool, source: Option<&dyn ShellSource>) -> ShellKind {
     if !header.contains_key(ShellKind::HEADER) {
         let command = source.map(ShellSource::configured).unwrap_or_default();
-        ShellKind::configured(windows, &command).stamp(header);
+        ShellKind::of_new(windows, &command).stamp(header);
     }
     ShellKind::stored(header, windows)
 }

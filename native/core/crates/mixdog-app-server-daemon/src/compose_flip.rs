@@ -1684,10 +1684,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let _ = b.configured_shell.looks.set(b.tokens.interactive_io);
     if let Some(layout) = hook_bus.shell_layout() {
         let _ = b.configured_shell.layout.set(layout.clone());
-        // Not `get`: that makes the person's copy of the shell, which the first command or hook waits for and not the start of the core.
-        if let Ok(probe) = b.tokens.maintenance_io.submit(&b.cancel, move |_| layout.shipped()) {
-            let _ = b.configured_shell.available.set(probe.await.unwrap_or(false));
-        }
+        crate::unchosen_shell::offer(&b.configured_shell, layout, b.tokens.maintenance_io, b.tidy_processes.clone(), b.cancel.clone()).await;
     }
     // The one `DesktopNotices` (the `notice` section): the sessions report turn ends and failed saves, the connector hub its sign-in problems (flip-gaps-ai-3).
     let desktop_notices = mixdog_core_domains::notify::desktop_notice::DesktopNotices::new(state.publisher.clone());

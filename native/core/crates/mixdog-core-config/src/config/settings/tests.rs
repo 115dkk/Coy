@@ -120,4 +120,11 @@ fn windows_offers_only_its_own_bash_beside_powershell() {
         assert_eq!(status["coyBashAvailable"], true);
     }
     assert_eq!(shell_config(String::new(), &env, true, false)["coyBashAvailable"], false);
+    let named: SettingsEnv = Arc::new(|_| Some(" pwsh ".into()));
+    let told = |command: &str, env: &SettingsEnv| {
+        let status = shell_config(command.into(), env, true, true);
+        ["command", "effective", "automatic"].map(|key| status[key].as_str().unwrap().to_owned())
+    };
+    assert_eq!(told("", &named), ["", "pwsh", "pwsh"]);
+    assert_eq!(told("coy-bash", &env), ["coy-bash", "coy-bash", ""]);
 }

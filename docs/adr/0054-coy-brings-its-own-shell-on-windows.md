@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives)
+status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives), 2027-01-01 (the default)
 ---
 
 # Coy brings its own shell on Windows
@@ -18,7 +18,7 @@ Hooks are written for bash. Those of nearly every plugin for Claude Code are: th
 
 The owner asked that the person can choose the agents' shell and that the prompt follows. Models write Bash more surely than PowerShell.
 
-1. **A choice in the settings, and PowerShell stays the default.** The setting takes the word `coy-bash` beside the path of a PowerShell. Another `bash.exe` is refused, as by decision 3. So the search for Git's bash is gone too, which upstream had for models that call their tool `bash`.
+1. **A choice in the settings, and PowerShell stays the default** (until 2027-01-01, see below)**.** The setting takes the word `coy-bash` beside the path of a PowerShell. Another `bash.exe` is refused, as by decision 3. So the search for Git's bash is gone too, which upstream had for models that call their tool `bash`.
 2. **A conversation keeps the shell that it has begun with,** and its agents have the same. The kind is written into the conversation when its first prompt is made. The prompt, the description of the tool, the guards, the rules for commands (ADR 0031) and the program all follow this one value. A click in the settings would otherwise change the front of a running conversation, and all of its cached prompt would be paid for again. A conversation from before has PowerShell. A rule that forbids a command is read as both shells would read it, because a person has one list for all conversations and a rule with PowerShell's backtick is none to Bash. A rule that allows one counts as the conversation's own shell reads it.
 3. **`npm` finds `npm.cmd`.** Bash asks `command_not_found_handle` for a name that it does not find, and Coy's looks for `.cmd` and `.bat`. Bash does not ask for a name with a slash. So each path that a script calls, `./gradlew` for one, gets a function with that name. All of it is in a variable beside the script: the script stays as the model wrote it, and an error names its line. A name that is put together from variables, or one with a blank in it, needs its ending.
 4. **What is no UTF-8 is read in the code page of the computer,** line by line, as with PowerShell. `ipconfig` writes so in a Korean Windows.
@@ -47,6 +47,14 @@ A list of what Git Bash has and this shell had not came down to four things that
 3. **Its source goes with each release.** Perl is under the GPL or the Artistic License, and Coy takes the latter. Whoever passes on a changed perl under it says so in each changed file, makes the changes public and passes on the source with them (its clauses 3a and 4b). So the changes are here and marked, `licenses/perl` in the shell says what this is, and `coy-perl-source.tar.gz` stands beside the archives on the release page. Perl stays a program and a folder of its own: nothing of Coy is linked with it.
 4. **The archives and iconv are one small program in Go** (`native/coy-shell/unixtools`), 3.4 MB under nine names. Go's own library reads and writes these formats, and golang.org/x/text knows the encodings, the Korean ones among them. The usual ones are under the GPL (gzip) or would each need a port. `unzip` writes nothing outside of the folder that it was given, whatever the names in an archive say.
 5. **`tar` is that of Windows,** which has one since 2018.
+
+## The default for agents' commands (2027-01-01)
+
+The owner has made this shell the default. The two limits that spoke against it are gone since the day before.
+
+1. **It is for those who have chosen nothing.** "Chosen automatically" means Coy's bash now. Whoever has chosen a PowerShell keeps it, and so does a computer whose `COY_SHELL` names one.
+2. **No conversation changes its shell.** Those that have begun with PowerShell go on with it, as decision 2 above has it. New ones begin with Bash, those of automations and bots among them.
+3. **Where it does not run, PowerShell is there.** The core starts the shell once beside its own start. If that fails, because a program without a signature is held back for one, new conversations get PowerShell until Coy starts again, and the log says why. Nobody has to find that out in a conversation that cannot run a command.
 
 ## Considered
 
