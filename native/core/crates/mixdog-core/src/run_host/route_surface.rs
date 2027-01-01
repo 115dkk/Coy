@@ -924,7 +924,7 @@ mod tests {
             assert_eq!(base.contains("The skill \"forms\" is loaded."), claude, "{base}");
             assert!(!base.contains("Old text."));
             assert_eq!(common_of_header(&header).absent_plugins.is_empty(), claude);
-            assert_eq!(skills.manifest("", &unlisted(&header)).await.unwrap().contains("Fill forms."), claude || opened);
+            assert_eq!(skills.manifest("", &unlisted(&header), None).await.unwrap().contains("Fill forms."), claude || opened);
             let docs = ["tools", "deferredToolCatalog", "deferredLateToolCatalog"].iter().filter_map(|key| header.get(*key)?.as_array()).flatten();
             assert_eq!(docs.into_iter().any(|tool| tool["name"] == "mcp__pdf__run"), claude || opened, "{model}");
             previous = Route::from_iter([("provider".into(), json!(provider)), ("model".into(), json!(model))]);

@@ -330,6 +330,21 @@ async fn the_upgrade_past_max_connections_answers_503() {
 }
 
 #[tokio::test]
+async fn voice_two_minutes_cross_the_local_socket_only() {
+    let data = "A".repeat((44_usize + 120 * 16_000 * 2).div_ceil(3) * 4);
+    let frame = serde_json::json!({"id": 1, "method": "voice/transcribeAudio", "params": {"input": {"mimeType": "audio/wav", "data": data}}});
+    let (_hub, mut listener) = listen(Limits::default()).await;
+    let (mut client, mut server) = connected(&mut listener, Dial::default()).await;
+    client.send(Message::text(frame.to_string())).await.unwrap();
+    let JsonRpcMessage::Request(req) = server.inbound.recv().await.unwrap() else { panic!("missing take") };
+    assert_eq!(req.params.unwrap()["input"]["data"], data);
+    let (_ssh_hub, mut ssh) = listen_as(Limits::default(), ListenerOrigin::SshTunnel).await;
+    let (mut remote, _server) = connected(&mut ssh, Dial::default()).await;
+    remote.send(Message::text(frame.to_string())).await.unwrap();
+    assert_eq!(close_code(&mut remote).await, 1009);
+}
+
+#[tokio::test]
 async fn oversized_text_and_bad_json_close_with_1009_and_1007() {
     let (hub, mut listener) = listen(small_limits()).await;
     let (mut client, _server) = connected(&mut listener, Dial::default()).await;

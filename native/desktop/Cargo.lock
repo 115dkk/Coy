@@ -1373,6 +1373,7 @@ dependencies = [
  "coy-frame-channel",
  "coy-home",
  "coy-i18n",
+ "coy-microphone",
  "coy-page-link",
  "coy-presentation",
  "coy-release",
@@ -1445,6 +1446,14 @@ name = "coy-i18n"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "coy-microphone"
+version = "0.0.0"
+dependencies = [
+ "libloading",
+ "windows 0.62.2",
 ]
 
 [[package]]

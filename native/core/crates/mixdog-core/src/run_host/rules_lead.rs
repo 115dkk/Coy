@@ -9,9 +9,9 @@ use serde_json::Value;
 use super::rules::{harness_meta_for, read_harness_meta_files, read_optional, read_switch_files, strip_frontmatter};
 use mixdog_core_config::config::PROFILE_EXPERIENCE_LEVELS;
 use mixdog_core_config::config::PROFILE_LANGUAGES;
+use mixdog_core_config::config::harness::decode_file;
 use mixdog_core_config::config::normalize_profile;
 use mixdog_core_config::config::output_style::Catalog;
-use mixdog_core_domains::domains::instructions::decode_file;
 
 const EXPERIENCE_PROMPTS: [(&str, &str); 4] = [
     ("beginner", "Assume no development background; briefly explain only the terms and prerequisites needed to understand the answer."),
@@ -96,6 +96,13 @@ pub fn read_lead_files(paths: &LeadPaths, include_output_style: bool) {
 
 fn shipped_common(paths: &LeadPaths) -> PathBuf {
     paths.plugin_root.join("output-styles").join("common.md")
+}
+
+/// The user's copy of the shared format, `(path, text)`; `None` for one that is absent, empty or unusable.
+pub(super) fn user_common(paths: &LeadPaths) -> Option<(PathBuf, String)> {
+    let path = paths.data_dir.join("output-styles").join("common.md");
+    let text = strip_frontmatter(mixdog_js::js_trim(&decode_file(&paths.files.read(&path)?).ok()?));
+    (!text.is_empty()).then_some((path, text))
 }
 
 struct Resolved {

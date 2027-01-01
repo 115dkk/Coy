@@ -678,7 +678,6 @@
     <string name="core_judges_and_rules">Prüfinstanzen und Regeln</string>
     <string name="core_junior">Junior</string>
     <string name="core_just_used">Gerade verwendet</string>
-    <string name="core_keep_the_cache_during_breaks">Cache in Pausen erhalten</string>
     <string name="core_kept_by_the_app">Von der App behalten</string>
     <string name="core_kind">Art</string>
     <string name="core_leave_everything">Alles behalten</string>
@@ -693,6 +692,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Sucht nach Sicherheitsproblemen. Ändert keine Dateien.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Ändert den Code: fügt Funktionen hinzu, behebt Fehler und schreibt Tests.</string>
     <string name="core_manage_saved_user_preferences_and_constraints">Gespeicherte Benutzereinstellungen und Vorgaben verwalten.</string>
+    <string name="core_manage_the_cache_before_it_ends">Cache vor Ablauf automatisch verwalten</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">MCP-Ressourcenübersicht</string>
     <string name="core_mcp_resource_reading">MCP-Ressourcen lesen</string>
@@ -953,6 +953,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">Die Unterhaltung hat sich inzwischen geändert. Prüfen Sie noch einmal, was entfernt würde.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Die Unterhaltung ist für dieses Modell zu lang.</string>
     <string name="core_the_conversation_was_already_cut">die Unterhaltung wurde bereits gekürzt</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">Aktuelle Version, die separat installiert wird. Sie speichert Dateien in UTF-8 und unterstützt &amp;&amp; und ||.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Der Datenträger ist voll oder Ihr Anteil daran ist aufgebraucht. Geben Sie Speicherplatz frei und versuchen Sie es erneut.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s für %1$s: Bei diesem Ereignis kann der Hook kein Modell befragen.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s für %1$s: Der Hook konnte kein Modell befragen, weil keines verfügbar war.</string>
@@ -978,6 +979,7 @@
     <string name="core_the_model_of_the_conversation">Das Modell der Unterhaltung</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Das Modell hat die Antwort verweigert (Sicherheitsrichtlinie) – versuchen Sie es erneut oder formulieren Sie Ihren Prompt um.</string>
     <string name="core_the_model_tidies_its_context">Das Modell entlastet seinen Kontext</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">Ältere, in Windows enthaltene Version. Sie speichert Dateien nicht in UTF-8, sodass Umlaute und Buchstaben mit Akzenten falsch dargestellt werden können. Sie unterstützt weder &amp;&amp; noch ||.</string>
     <string name="core_the_project_folder_changed">der Projektordner hat sich geändert</string>
     <string name="core_the_project_folder_is_unavailable">der Projektordner ist nicht verfügbar</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Der Anbieter konnte das angeforderte Modell oder den Endpunkt nicht finden.</string>

@@ -10,10 +10,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use mixdog_agent::env::Clock;
+use mixdog_core_prompt::prompt::blocks::{BLOCK_FIELD, STABLE_KEY, is_stable};
 use mixdog_js::{JsRegex, js_trim, locale_compare};
 use mixdog_mcp::permissions::parse_mcp_tool_name;
 use mixdog_mcp::skills::compact_manifest_text;
 use mixdog_services::connectors::triggers::connector_trigger;
+use mixdog_tools::policy::surface::loader_unnamed;
 use serde_json::{Map, Value, json};
 
 use super::tool_exposure::{TOOL_BRIDGE_GUIDANCE, is_tool_bridge_enabled};
@@ -81,6 +83,15 @@ fn after_rule(base: &str, manifest: &str) -> String {
     if base.is_empty() { manifest.to_owned() } else { format!("{base}\n\n---\n\n{manifest}") }
 }
 
+const LOADER_LINE: &str = "Deferred tools; load_tool loads their schemas.";
+const OPENAI_LOADER_LINE: &str = "Deferred tools; load their schemas before use.";
+
+/// `text` with its roster's loader line as `provider`'s route reads it. For a route change, which rewrites the prefix anyway.
+pub(super) fn name_loader(provider: &str, text: &str) -> String {
+    let (old, new) = if loader_unnamed(provider) { (LOADER_LINE, OPENAI_LOADER_LINE) } else { (OPENAI_LOADER_LINE, LOADER_LINE) };
+    text.replace(&format!("<available-deferred-tools>\n{old}"), &format!("<available-deferred-tools>\n{new}"))
+}
+
 /// `buildDeferredToolManifest`: `(name, description)` rows as skill-style lines, sorted by name.
 /// An empty pool gives "".
 pub fn build_deferred_tool_manifest(entries: &[(String, String)]) -> String {
@@ -97,7 +108,7 @@ pub fn build_deferred_tool_manifest(entries: &[(String, String)]) -> String {
         return String::new();
     }
     list.sort_by(|a, b| locale_compare(&a.0, &b.0));
-    let mut lines = vec!["<available-deferred-tools>".to_owned(), "Deferred tools; load_tool loads their schemas.".to_owned()];
+    let mut lines = vec!["<available-deferred-tools>".to_owned(), LOADER_LINE.to_owned()];
     lines.extend(list.iter().map(|(name, description)| if description.is_empty() { format!("- {name}") } else { format!("- {name}: {description}") }));
     lines.push("</available-deferred-tools>".to_owned());
     lines.join("\n")
@@ -320,7 +331,7 @@ fn compose_manifest(session: &Value, pool: &[String]) -> String {
     let mut parts = Vec::new();
     let manifest = build_deferred_tool_manifest(&deferred_manifest_entries(session, pool));
     if !manifest.is_empty() {
-        parts.push(manifest);
+        parts.push(name_loader(session.get("provider").and_then(Value::as_str).unwrap_or_default(), &manifest));
     }
     if bridge {
         parts.push(TOOL_BRIDGE_GUIDANCE.to_owned());
@@ -354,16 +365,19 @@ fn clear_manifest_blocks(session: &mut Value) {
     messages_mut(session).retain(|m| !is_system(m) || !js_trim(&text_of(m.get("content"))).is_empty());
 }
 
-/// The system message that carries the manifest and whether it was inserted just now: the second
-/// system message unless that is the cached third tier; else the third tier; else a new one after the first.
+/// The system message that carries the manifest, BP2, and whether it was inserted just now: behind BP1, before every tiered one.
 fn resolve_manifest_index(session: &mut Value) -> (usize, bool) {
-    let system_indexes: Vec<usize> = messages(session).iter().enumerate().filter(|(_, m)| is_system(m)).map(|(i, _)| i).collect();
-    let tier3 = system_indexes.iter().copied().find(|&i| messages(session)[i].get("cacheTier").and_then(Value::as_str) == Some("tier3"));
-    if system_indexes.len() >= 2 && Some(system_indexes[1]) != tier3 {
-        return (system_indexes[1], false);
+    let untiered = |m: &Value| is_system(m) && m.get("cacheTier").and_then(Value::as_str).unwrap_or_default().is_empty();
+    let untiered: Vec<usize> = messages(session).iter().enumerate().filter(|(_, m)| untiered(m)).map(|(i, _)| i).collect();
+    if let Some(stable) = untiered.iter().copied().find(|&i| is_stable(&messages(session)[i])).or(untiered.get(1).copied()) {
+        return (stable, false);
     }
-    let index = tier3.unwrap_or(system_indexes[0] + 1);
-    messages_mut(session).insert(index, json!({ "role": "system", "content": "" }));
+    let mut stable = json!({ "role": "system", "content": "" });
+    if untiered.is_empty() {
+        stable[BLOCK_FIELD] = json!(STABLE_KEY);
+    }
+    let index = untiered.first().map_or_else(|| messages(session).iter().position(is_system).unwrap_or(0), |base| base + 1);
+    messages_mut(session).insert(index, stable);
     (index, true)
 }
 
@@ -419,4 +433,39 @@ pub fn apply_initial_manifest(session: &mut Value, pool: &[String], rebuild: boo
     mark_applied(session);
     touch(session);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use mixdog_core_prompt::prompt::blocks::SystemBlocks;
+
+    use super::*;
+    use crate::run_host::prompt_session::refresh_environment;
+
+    /// Whichever blocks a prompt has, its roster lands in the stable one, once, and a refresh of the environment leaves it there.
+    #[test]
+    fn the_roster_lands_in_the_stable_block_whichever_blocks_there_are() {
+        let roster = "<available-deferred-tools>";
+        for present in 1..16 {
+            let block = |bit: usize, text: &str| (present & (1 << bit) != 0).then(|| text.to_owned());
+            let before =
+                SystemBlocks { base: block(0, "rules"), stable: block(1, "skills"), core: block(2, "core"), env: block(3, "- facts"), combined: false };
+            let mut session = json!({ "provider": "anthropic", "messages": before.node_messages(), "deferredToolCatalog": [{ "name": "office", "description": "Documents." }] });
+            let mut blocks = before.clone();
+            for rebuild in [false, true, true] {
+                assert!(apply_initial_manifest(&mut session, &["office".to_owned()], rebuild, &mixdog_core_session::session::SystemClock));
+                blocks = SystemBlocks::from_node_messages(session["messages"].as_array().expect("messages")).expect("blocks");
+                let stable = blocks.stable.clone().unwrap_or_default();
+                assert_eq!(stable.matches(roster).count(), 1, "{before:?}: {blocks:?}");
+                assert_eq!(stable.starts_with("skills"), before.stable.is_some(), "{before:?}: {blocks:?}");
+                assert_eq!(SystemBlocks { stable: before.stable.clone(), ..blocks.clone() }, before);
+                session["messages"] = json!(blocks.node_messages());
+            }
+            let mut header = Map::new();
+            header.insert("bp3EnvSplit".into(), json!(true));
+            header.insert("bp3EnvironmentContext".into(), json!("- facts"));
+            blocks.write(&mut header);
+            assert_eq!(refresh_environment(&header, &blocks).blocks.stable, blocks.stable);
+        }
+    }
 }

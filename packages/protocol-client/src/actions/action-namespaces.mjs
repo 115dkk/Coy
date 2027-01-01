@@ -322,7 +322,16 @@ export const ACTION_NAMESPACES = Object.freeze({
   ],
   usage: ['getUsageDashboard', 'getUsageStats', 'getUsageRequests'],
   update: ['getUpdateStatus', 'checkForUpdate', 'runUpdateNow'],
-  voice: ['getVoiceStatus', 'toggleVoice', 'setVoiceVocabulary', 'transcribeAudio', 'prepareTranscription'],
+  voice: [
+    'getVoiceStatus',
+    'toggleVoice',
+    'setVoiceModel',
+    'cancelVoiceInstallation',
+    'removeVoice',
+    'setVoiceVocabulary',
+    'transcribeAudio',
+    'prepareTranscription',
+  ],
   tidy: ['getTidyEngineStatus', 'getTidyInstallStatus'],
   skills: [
     'skillsStatus',

@@ -224,6 +224,22 @@ fn which(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
     let suffixes: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd"] } else { &[""] };
     std::env::split_paths(path?).flat_map(|dir| suffixes.iter().map(move |suffix| dir.join(format!("{name}{suffix}")))).find(|candidate| candidate.is_file())
 }
+/// The folders this install runs programs from, and those of the runtimes and tools it brings into `data_dir`; not `data_dir`
+/// itself, whose scratch folders and worktrees hold the user's own programs.
+pub(crate) fn own_folders(install: &Install, data_dir: &Path) -> Vec<PathBuf> {
+    const IN_DATA: [&str; 8] = ["acp-agents", "ffmpeg-runtime", "local-provider", "office", "plugins", "runtime", "tools", "voice-runtime"];
+    let mut folders: Vec<_> = install.core_program.parent().into_iter().map(Path::to_path_buf).collect();
+    if let Some(js) = &install.js {
+        folders.push(js.package_root.clone());
+        // A non-bundled interpreter may be the system's.
+        if js.electron {
+            let app = js.program.ancestors().find(|path| path.extension().is_some_and(|extension| extension == "app")).or_else(|| js.program.parent());
+            folders.extend(app.map(Path::to_path_buf));
+        }
+    }
+    folders.extend(IN_DATA.map(|folder| data_dir.join(folder)));
+    folders
+}
 /// A test install under `root`: a manifest, an interpreter file and a package root holding the
 /// skill entry and `package.json`, resolved through [`resolve`] as a product install is.
 #[cfg(test)]
@@ -274,5 +290,30 @@ mod tests {
         assert!(js.electron);
         assert!(js.program.ends_with("app/Coy") || js.program.ends_with("app\\Coy"));
         assert!(js.package_root.ends_with("node_modules/mixdog") || js.package_root.ends_with("node_modules\\mixdog"));
+    }
+
+    #[test]
+    fn own_folders_are_the_installs_and_not_the_systems_or_the_users() {
+        let js = |program: &str, electron: bool| {
+            Install::from(JsRuntime {
+                program: PathBuf::from(program),
+                package_root: PathBuf::from("/pkg"),
+                electron,
+                core_program: PathBuf::from("/install/core/coyd"),
+                node_version: None,
+                ext_worker: None,
+            })
+        };
+        let own = |install: &Install, path: &str| own_folders(install, Path::new("/data")).iter().any(|folder| Path::new(path).starts_with(folder));
+        let native = Install { core_program: PathBuf::from("/install/core/coyd"), shipped_root: PathBuf::new(), js: None };
+        assert!(own(&native, "/install/core/coyd") && own(&native, "/data/local-provider/bin/server"));
+        assert!(!own(&native, "/usr/bin/node") && !own(&native, "/data/scratch/s/app"));
+        let bundle = js("/Applications/Coy.app/Contents/MacOS/Coy", true);
+        assert!(own(&bundle, "/Applications/Coy.app/Contents/Frameworks/Helper") && !own(&bundle, "/Applications/Other.app/Contents/MacOS/Other"));
+        assert!(own(&js("/opt/Coy/mixdog", true), "/opt/Coy/chrome"));
+        let node = js("/usr/bin/node", false);
+        assert!(!own(&node, "/usr/bin/node") && own(&node, "/install/core/coyd") && own(&node, "/pkg/bin/tool"));
+        assert!(own(&node, "/data/runtime/pg/bin/postgres") && own(&node, "/data/tools/biome"));
+        assert!(!own(&node, "/data/scratch/s/app") && !own(&node, "/data/worktrees-v1/w/app"));
     }
 }

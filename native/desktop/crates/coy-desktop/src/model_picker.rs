@@ -679,7 +679,8 @@ impl ModelPicker {
         let words = h_flex()
             .min_w_0()
             .gap(px(6.))
-            .when_some(provider.filter(|_| model.is_some() && !self.narrow), |line, provider| {
+            // The name of a program beside it says whose model this is, and the row has no room for both.
+            .when_some(provider.filter(|_| model.is_some() && !self.narrow && !(self.in_composer && self.program().is_some())), |line, provider| {
                 line.child(div().flex_none().text_color(app.text_muted).child(provider))
             })
             .child(div().min_w_0().truncate().text_color(app.text).font_weight(fonts::TITLE).child(match model {

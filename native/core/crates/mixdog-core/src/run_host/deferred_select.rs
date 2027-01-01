@@ -452,10 +452,10 @@ fn names_required_error(args: &Value) -> String {
     let stray =
         ["query", "q", "text"].iter().find_map(|key| args.get(*key).filter(|value| truthy(Some(*value)))).map(|value| clean(Some(value))).unwrap_or_default();
     if stray.is_empty() {
-        "load_tool requires names:[\"exact_tool_name\", ...] (deferred tool names/aliases).".to_owned()
+        "This tool requires names:[\"exact_tool_name\", ...] (deferred tool names/aliases).".to_owned()
     } else {
         format!(
-            "load_tool is a loader, not a search: \"{stray}\" is not an exact tool name. Pass names:[\"exact_tool_name\", ...] (deferred tool names/aliases). No keyword search."
+            "This tool is a loader, not a search: \"{stray}\" is not an exact tool name. Pass names:[\"exact_tool_name\", ...] (deferred tool names/aliases). No keyword search."
         )
     }
 }

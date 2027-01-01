@@ -743,6 +743,8 @@ pub struct Real {
     pub system_idle: Arc<dyn mixdog_core_session::session::auto_retention::SystemIdle>,
     /// The writer of `<data>/gateway-usage.local.jsonl`, the sessions' too.
     pub gateway_usage: mixdog_core_session::session::gateway_usage::GatewayUsage,
+    /// The conversations' compactions written ahead, those of unloaded ones among them: stopped at the stop.
+    pub side_store: Arc<mixdog_core::run_host::side_question_store::SideQuestionStore>,
     /// The agent index's writer: `workers_step` drains it at the stop.
     pub workers: Arc<mixdog_core_session::session::agent_registry::StoreWorkers>,
     /// The phone's whole-PC screen control: its sessions release their input at the stop.
@@ -1232,10 +1234,13 @@ impl Real {
         // compaction runs. The process's `exit` hook (`flushGatewayUsageEventsSync`) is not a stop step: a stuck step skips the
         // steps, so `compose::flush_at_exit` writes what was recorded since on every release path.
         let usage = self.gateway_usage.clone();
+        let ahead = self.side_store.clone();
+        let preparations: StopStep = ("prepared compactions", Box::pin(async move { ahead.stop_preps().await }));
         let settle: StopStep = ("gateway usage", Box::pin(async move { usage.settle().await }));
         vec![
             self.connections.stop_step(),
             self.screens.stop_step(),
+            preparations,
             settle,
             agent_index,
             drain,
@@ -3478,7 +3483,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The one session-search writer of the memory service: `SessionDeps.search` and the import sessions ingest through it.
     // Under `COY_DAEMON_SKIP_MEMORY=1` the process has no memory runtime, and its session-search copy would start one.
     let skip_memory = (b.env)("COY_DAEMON_SKIP_MEMORY").as_deref() == Some("1");
-    let session_search = Arc::new(mixdog_core_session::session::SessionSearchTurns::new((!skip_memory).then(|| memory.search())));
+    let session_search = Arc::new(mixdog_core_session::session::SessionSearchTurns::new((!skip_memory).then(|| memory.search()), stored_sessions.clone()));
     // The search-copy debts the owed rewrites leave (and an earlier boot's) are discharged through the memory stack; without
     // a memory runtime they stay owed for a boot that has one, and no search answers those sessions meanwhile.
     if !skip_memory {
@@ -3686,6 +3691,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let transcript_files =
         mixdog_core_session::session::transcript_writer::TranscriptFiles::new(&mixdog_home, b.tokens.durability_io, clock.clone(), sensitive.clone());
     transcript_files.attach_ingest(memory.clone());
+    transcript_files.attach_attachments(mixdog_store::blobs::BlobStore::new(&b.data_dir));
     let purge = mixdog_core_session::session::delete::PurgeHooks::new(mixdog_core_session::session::purge::PurgeOwners {
         data_dir: b.data_dir.clone(),
         mixdog_home: mixdog_home.clone(),
@@ -3832,9 +3838,15 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         hub_surface_host.clone(),
         clock_agent.clone(),
     ));
+    let recaps: mixdog_core::run_host::compactors::RecapStores = {
+        let memory = (!skip_memory).then(|| memory.clone());
+        Arc::new(move |thread, cwd| memory.as_ref()?.recap_store(thread, cwd))
+    };
     let compactors = Arc::new(
         mixdog_core::run_host::compactors::SessionCompactors::new(compaction_world.clone(), clock_agent.clone())
             .with_skills(mcp.catalog.clone(), skill_arm.clone())
+            .with_recaps(recaps)
+            .with_items(late.clone())
             .with_file_restore(mixdog_core::run_host::compactors::FileRestore {
                 io: b.tokens.interactive_io,
                 access: late_attachments.clone(), // judged by the session's own `read`: its hooks, its switched-off tools, the folders it may reach
@@ -6782,6 +6794,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         core_state: b.core_state.clone(),
         skip_memory,
         gateway_usage,
+        side_store,
         workers: workers.clone(),
         #[cfg(feature = "replay-controls")]
         replay_writers: crate::replay_stores_settled::WriteBehind { workers, read_state: read_state.clone() },

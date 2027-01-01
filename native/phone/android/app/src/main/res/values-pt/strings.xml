@@ -707,7 +707,6 @@
     <string name="core_judges_and_rules">Juízes e regras</string>
     <string name="core_junior">Júnior</string>
     <string name="core_just_used">Usado agora há pouco</string>
-    <string name="core_keep_the_cache_during_breaks">Manter o cache durante as pausas</string>
     <string name="core_kept_by_the_app">Mantido pelo app</string>
     <string name="core_kind">Tipo</string>
     <string name="core_leave_everything">Deixar tudo</string>
@@ -722,6 +721,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Procura problemas de segurança. Não altera arquivos.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Altera o código: adiciona funcionalidades, corrige bugs e escreve testes.</string>
     <string name="core_manage_saved_user_preferences_and_constraints">Gerencie as preferências e restrições salvas do usuário.</string>
+    <string name="core_manage_the_cache_before_it_ends">Gerenciar o cache antes que expire</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">Listagem de recursos MCP</string>
     <string name="core_mcp_resource_reading">Leitura de recursos MCP</string>
@@ -987,6 +987,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">A conversa mudou nesse meio-tempo. Confira de novo o que seria removido.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">A conversa é longa demais para este modelo.</string>
     <string name="core_the_conversation_was_already_cut">a conversa já foi cortada</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">Versão atual, instalada separadamente. Salva os arquivos em UTF-8 e oferece suporte a &amp;&amp; e ||.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">O disco está cheio ou sua cota acabou. Libere espaço e tente novamente.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s para %1$s: neste evento, o hook não pode consultar um modelo.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s para %1$s: não foi possível consultar um modelo porque nenhum estava disponível.</string>
@@ -1012,6 +1013,7 @@
     <string name="core_the_model_of_the_conversation">O modelo da conversa</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">O modelo recusou responder (recusa de segurança) — tente novamente ou reformule o prompt.</string>
     <string name="core_the_model_tidies_its_context">O modelo alivia o contexto</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">Versão mais antiga que acompanha o Windows. Não salva os arquivos em UTF-8, por isso as letras acentuadas podem aparecer incorretamente. Não oferece suporte a &amp;&amp; nem a ||.</string>
     <string name="core_the_project_folder_changed">a pasta do projeto mudou</string>
     <string name="core_the_project_folder_is_unavailable">a pasta do projeto não está disponível</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">O provedor não encontrou o modelo ou endpoint solicitado.</string>

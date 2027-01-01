@@ -106,6 +106,7 @@ impl std::error::Error for VoiceError {}
 /// The `voice` section of the config.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VoiceSettings {
+    pub model_id: String,
     pub enabled: bool,
     pub language: Option<String>,
     pub max_file_size_mb: f64,
@@ -122,6 +123,7 @@ impl VoiceSettings {
         let transcription = section.get("transcription");
         let number = |key: &str| transcription.and_then(|t| t.get(key)).and_then(Value::as_f64);
         Self {
+            model_id: transcription.and_then(|t| t.get("modelId")).and_then(Value::as_str).unwrap_or("standard").to_owned(),
             enabled: section.get("enabled") == Some(&Value::Bool(true)),
             language: section.get("language").and_then(Value::as_str).map(str::to_owned),
             max_file_size_mb: number("maxFileSizeMB").unwrap_or(0.0),
@@ -137,13 +139,16 @@ impl VoiceSettings {
         }
     }
 
-    /// Configured whisper thread count, else a quarter of the cores (at least one).
+    /// Configured whisper thread count, else [`threads_for`] this computer.
     pub fn whisper_threads(&self) -> usize {
-        self.thread_count.unwrap_or_else(|| {
-            let cpus = std::thread::available_parallelism().map_or(2, |n| n.get());
-            cpus.div_ceil(4).max(1)
-        })
+        self.thread_count.unwrap_or_else(|| threads_for(std::thread::available_parallelism().map_or(2, |n| n.get())))
     }
+}
+
+/// Somebody waits for the words: all of up to four cores, then half of them, which are about the real ones, and no more than eight, from
+/// where whisper.cpp gains little. A quarter, as it was, took more than twice as long on four cores.
+fn threads_for(cores: usize) -> usize {
+    (cores / 2).clamp(4, 8).min(cores.max(1))
 }
 
 /// The exact whisper-server contract: a running server matches it or is replaced.
@@ -210,6 +215,8 @@ pub trait AudioTools: Send + Sync {
 
 #[async_trait]
 pub trait WhisperEngine: Send + Sync {
+    /// Release the idle child and its mapped files before removing or switching weights.
+    async fn stop(&self) {}
     /// Resolves when a server matching `contract` is bound and has loaded its model.
     async fn ensure_ready(&self, contract: &ServerContract) -> Result<(), VoiceError>;
     /// Like [`WhisperEngine::ensure_ready`], pulsing `liveness` on real startup output.
@@ -306,6 +313,9 @@ impl Drop for RunGuard {
 pub struct VoicePipeline {
     data_dir: PathBuf,
     manifest: RuntimeManifest,
+    light: Option<RuntimeManifest>,
+    // A take holds one permit, a change to the files needs all permits without waiting.
+    files: tokio::sync::Semaphore,
     settings: Arc<dyn VoiceSettingsSource>,
     engine: Arc<dyn WhisperEngine>,
     tools: Arc<dyn AudioTools>,
@@ -361,6 +371,8 @@ impl VoicePipeline {
         Self {
             data_dir,
             manifest,
+            light: None,
+            files: tokio::sync::Semaphore::new(u16::MAX.into()),
             settings,
             engine,
             tools,
@@ -458,14 +470,37 @@ impl VoicePipeline {
         &self.data_dir
     }
 
+    pub fn with_light(mut self, light: Option<RuntimeManifest>) -> Self {
+        self.light = light;
+        self
+    }
+
+    pub(super) fn models(&self) -> impl Iterator<Item = &RuntimeManifest> {
+        std::iter::once(&self.manifest).chain(&self.light)
+    }
+
+    fn model(&self, key: &str) -> &RuntimeManifest {
+        self.models().find(|m| m.model_key == key).unwrap_or(&self.manifest)
+    }
+
     pub fn manifest(&self) -> &RuntimeManifest {
-        &self.manifest
+        self.model(&self.settings().model_id)
+    }
+
+    pub(super) fn reading(&self) -> Result<tokio::sync::SemaphorePermit<'_>, VoiceError> {
+        self.files.try_acquire().map_err(|_| VoiceError::transcription_failed("Voice files are being changed"))
+    }
+
+    pub(super) async fn changing(&self) -> Result<tokio::sync::SemaphorePermit<'_>, String> {
+        let permit = self.files.try_acquire_many(u16::MAX.into()).map_err(|_| "Voice is in use")?;
+        self.engine.stop().await;
+        Ok(permit)
     }
 
     /// What is installed now, resolved on the lane; a lane that cannot answer reads as nothing
     /// installed.
     pub async fn runtime(&self) -> Result<VoiceRuntime, VoiceError> {
-        let (dir, manifest) = (self.data_dir.clone(), self.manifest.clone());
+        let (dir, manifest) = (self.data_dir.clone(), self.manifest().clone());
         on_lane(self.lane, move || resolve_voice_runtime(&dir, &manifest))
             .await
             .map_err(|e| VoiceError::transcription_failed(format!("the voice runtime state could not be read: {e}")))
@@ -473,7 +508,7 @@ impl VoicePipeline {
 
     /// [`voice_runtime_info`] for `runtime`, read on the lane.
     pub async fn runtime_info(&self, runtime: &VoiceRuntime) -> VoiceRuntimeInfo {
-        let (runtime, manifest) = (runtime.clone(), self.manifest.clone());
+        let (runtime, manifest) = (runtime.clone(), self.model(&runtime.model_id).clone());
         on_lane(self.lane, move || voice_runtime_info(&runtime, &manifest)).await.unwrap_or_default()
     }
 
@@ -496,7 +531,7 @@ impl VoicePipeline {
                 .map(|(_, name)| name)
                 .collect();
             return Err(VoiceError::runtime_not_installed(format!(
-                "voice runtime not installed (missing: {}) — open the setup wizard and click \"Install voice\"",
+                "voice runtime not installed (missing: {}) — turn on dictation in Settings",
                 missing.join(" + ")
             )));
         }
@@ -635,6 +670,7 @@ impl VoicePipeline {
         prompt: Option<String>,
         liveness: Liveness,
     ) -> Result<Option<String>, VoiceError> {
+        let _files = self.reading()?;
         let session_id = session_id.as_deref();
         let settings = self.settings();
         let (runtime, contract) = self.contract(&settings).await?;
@@ -709,6 +745,7 @@ impl VoicePipeline {
     pub async fn prepare_transcription(&self) -> Value {
         let settings = self.settings();
         let ready = async {
+            let _files = self.reading()?;
             let (_, contract) = self.contract(&settings).await?;
             self.engine.ensure_ready(&contract).await
         };
@@ -731,6 +768,13 @@ pub(crate) mod tests {
         fn voice_section(&self) -> Value {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn a_person_who_waits_gets_the_real_cores_up_to_eight() {
+        assert_eq!([0, 1, 2, 4, 6, 8, 12, 16, 32].map(threads_for), [1, 1, 2, 4, 4, 4, 6, 8, 8]);
+        let set = VoiceSettings::from_section(&json!({ "transcription": { "threadCount": 3 } }));
+        assert_eq!(set.whisper_threads(), 3);
     }
 
     #[derive(Default)]

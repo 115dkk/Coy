@@ -181,6 +181,8 @@ fn prompt_cache_warming_is_on_only_when_the_setting_is_exactly_true() {
         (json!({ "promptCacheWarming": false }), false),
         (json!({ "promptCacheWarming": "true" }), false),
         (json!({ "promptCacheWarming": 1 }), false),
+        (json!({ "promptCacheWarming": true, "promptCache": { "keep": true } }), true),
+        (json!({ "promptCacheWarming": true, "promptCache": { "keep": false } }), false),
         (json!({}), false),
         (Value::Null, false),
     ] {

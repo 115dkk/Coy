@@ -649,6 +649,11 @@ impl SessionDirectory {
             let name = format!("open:{}:{}", audience.as_str(), params.op_id.as_str());
             (name, serde_json::json!({ "open": params }))
         };
+        let mut params = params;
+        // Sent now: the thread and its worktree are made before the prompt is delivered.
+        if let Some(prompt) = &mut params.initial_input {
+            prompt.options.get_or_insert_with(Default::default).submitted_at.get_or_insert(self.deps().clock.now_ms());
+        }
         let ctx = req.ctx.clone();
         // The attempt runs without its caller (Node's promise does): a connection that ends while it runs, which loses the reply,
         // must not cancel it, or a retry that joins it would get the cancellation instead of the task.

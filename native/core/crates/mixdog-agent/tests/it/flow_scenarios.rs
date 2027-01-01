@@ -181,9 +181,6 @@ impl TurnSessions for Sess {
     fn take_stopped_shell_jobs(&self, _: &str) -> StoppedShellJobs {
         lock(&self.0.stopped).take().unwrap_or_default()
     }
-    fn not_done_report(&self, _: &str) -> String {
-        String::new()
-    }
     async fn run_turn(&self, request: TurnRequest) -> Result<TurnResult, TurnError> {
         use std::sync::atomic::Ordering::SeqCst;
         log(&self.0.log, json!(["ask", handoff_content(&request.prompt, &request.attachments), request.cwd]));
@@ -1064,8 +1061,7 @@ async fn cancelling_an_agent_job_closes_the_turn_it_submitted_with_the_cancel_re
     backend();
     let rig = rig(&json!({}), None);
     let closes = Arc::new(RecordedCloses::default());
-    let starter =
-        JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Sess(rig.shared.clone())), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
+    let starter = JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
     let meta = JobMeta { session_id: Some("sess_w1".into()), ..JobMeta::default() };
     let running = Arc::new(tokio::sync::Notify::new());
     let began = running.clone();
@@ -1095,8 +1091,7 @@ async fn a_cancelled_job_closes_nothing_before_its_turn_started_or_after_it_ende
     backend();
     let rig = rig(&json!({}), None);
     let closes = Arc::new(RecordedCloses::default());
-    let starter =
-        JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Sess(rig.shared.clone())), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
+    let starter = JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
     let meta = || JobMeta { session_id: Some("sess_w1".into()), ..JobMeta::default() };
 
     // Before: the job is still reading the session when it is cancelled, and submits afterwards.
@@ -1140,8 +1135,7 @@ async fn a_cancelled_jobs_close_ends_though_its_work_ends_first() {
     let closes = Arc::new(RecordedCloses::default());
     let hold = Arc::new(tokio::sync::Notify::new());
     *lock(&closes.hold) = Some(hold.clone());
-    let starter =
-        JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Sess(rig.shared.clone())), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
+    let starter = JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
     let finish = Arc::new(tokio::sync::Notify::new());
     let end = finish.clone();
     let job = starter
@@ -1191,8 +1185,7 @@ async fn cancelling_a_job_that_has_not_started_closes_no_session() {
     let rig = rig(&json!({}), None);
     let closes = Arc::new(RecordedCloses::default());
     let admission = Arc::new(FirstOnly::default());
-    let starter =
-        JobStarter::new(rig.shared.board.clone(), closes.clone(), Arc::new(Sess(rig.shared.clone())), admission.clone(), Arc::new(NoStarts), Arc::new(|| {}));
+    let starter = JobStarter::new(rig.shared.board.clone(), closes.clone(), admission.clone(), Arc::new(NoStarts), Arc::new(|| {}));
     let meta = || JobMeta { session_id: Some("sess_w1".into()), ..JobMeta::default() };
     let running = Arc::new(tokio::sync::Notify::new());
     let began = running.clone();
@@ -1215,14 +1208,7 @@ async fn cancelling_a_job_that_has_not_started_closes_no_session() {
 async fn closing_an_agent_closes_the_agents_below_it_and_cancels_their_jobs() {
     backend();
     let rig = rig(&json!({ "tree": { "children": [{ "id": "sess_c1", "parent": "sess_w1" }] } }), None);
-    let starter = JobStarter::new(
-        rig.shared.board.clone(),
-        Arc::new(Closer(rig.shared.clone())),
-        Arc::new(Sess(rig.shared.clone())),
-        Arc::new(Open),
-        Arc::new(NoStarts),
-        Arc::new(|| {}),
-    );
+    let starter = JobStarter::new(rig.shared.board.clone(), Arc::new(Closer(rig.shared.clone())), Arc::new(Open), Arc::new(NoStarts), Arc::new(|| {}));
     let meta = JobMeta { tag: Some("kid".into()), session_id: Some("sess_c1".into()), ..JobMeta::default() };
     let start = StartContext { caller_session_id: Some("sess_w1".into()), ..StartContext::default() };
     let handle = starter.start_job("spawn", meta, start, |_, _| std::future::pending::<NoResult>()).expect("started");
@@ -1636,9 +1622,6 @@ async fn isolated_worker_multiturn_tag_reuse_and_kept_copy_continuation_through_
         }
         async fn assistant_texts(&self, _: &str, _: usize) -> Vec<AssistantText> {
             Vec::new()
-        }
-        fn not_done_report(&self, _: &str) -> String {
-            String::new()
         }
         async fn run_turn(&self, request: TurnRequest) -> Result<TurnResult, TurnError> {
             let text = request.prompt.clone();
@@ -2163,9 +2146,6 @@ async fn same_tag_respawn_and_integrate_serialize_admission_and_reservation() {
         }
         async fn assistant_texts(&self, _: &str, _: usize) -> Vec<AssistantText> {
             Vec::new()
-        }
-        fn not_done_report(&self, _: &str) -> String {
-            String::new()
         }
         async fn run_turn(&self, request: TurnRequest) -> Result<TurnResult, TurnError> {
             Ok(TurnResult { content: format!("done:{}:{}", request.session_id, request.prompt), ..TurnResult::default() })

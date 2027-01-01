@@ -181,6 +181,8 @@
           "storage",
           "update",
           "automations",
+          "dictation",
+          "import",
           "model",
           "context"
         ],

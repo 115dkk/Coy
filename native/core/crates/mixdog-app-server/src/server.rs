@@ -36,7 +36,7 @@ use mixdog_app_protocol::RequestClass;
 use mixdog_app_protocol::RequestId;
 use mixdog_app_protocol::boundary::validate;
 use mixdog_app_protocol::boundary::window_scope;
-use mixdog_app_protocol::decode_inbound_text;
+use mixdog_app_protocol::decode_with_voice;
 use mixdog_app_protocol::free_text;
 use mixdog_app_protocol::limits::CloseCode;
 use mixdog_app_protocol::limits::LimitsViolation;
@@ -377,7 +377,10 @@ impl ConnectionHandle {
 
     /// One inbound text frame. Oversized and unparseable frames end the connection (P §3).
     pub fn on_text(&self, frame: &str) -> Inbound {
-        match decode_inbound_text(frame, self.shared.config.limits.max_inbound_frame_bytes as usize) {
+        let limits = &self.shared.config.limits;
+        let local = (self.shared.origin_of)(self.conn.id) == Some(Origin::Local);
+        let voice = if local { limits.request_limit("voice/transcribeAudio") as usize } else { 0 };
+        match decode_with_voice(frame, limits.max_inbound_frame_bytes as usize, voice) {
             InboundText::Message(message) => self.on_message(message),
             InboundText::TooLarge => Inbound::Close(CloseCode::FrameTooBig),
             InboundText::Invalid => Inbound::Close(CloseCode::InvalidFrame),
@@ -933,7 +936,13 @@ impl Shared {
             server_build: config.server_build.clone(),
             server_instance_id: config.server_instance_id.clone(),
             core_state,
-            limits: config.limits.clone(),
+            limits: {
+                let mut limits = config.limits.clone();
+                if origin != Origin::Local {
+                    limits.max_voice_frame_bytes = None;
+                }
+                limits
+            },
             capabilities: {
                 let mut capabilities = config.capabilities.clone();
                 capabilities.remote = mixdog_app_protocol::remote_flags::remote_capabilities((config.native_push)());

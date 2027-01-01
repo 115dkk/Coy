@@ -36,6 +36,10 @@ fn blob_put_chunk_for(max_inbound_frame_bytes: u64) -> u64 {
 pub struct Limits {
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
     pub max_inbound_frame_bytes: u64,
+    /// Local voice/transcribeAudio only. Two minutes of PCM as base64 without persisting a blob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "number"))]
+    pub max_voice_frame_bytes: Option<u64>,
     /// Host role only (X17): raw BGRA bound of the pinned live-view size.
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
     pub max_media_frame_bytes: u64,
@@ -96,6 +100,7 @@ impl Default for Limits {
         let max_inbound_frame_bytes = 256 * KIB;
         Self {
             max_inbound_frame_bytes,
+            max_voice_frame_bytes: Some(6 * MIB),
             max_media_frame_bytes: LIVE_VIEW_MAX_WIDTH * LIVE_VIEW_MAX_HEIGHT * 4,
             max_item_field_bytes: inline_max,
             max_frame_bytes: inline_max + 64 * KIB,
@@ -124,6 +129,13 @@ impl Default for Limits {
 pub struct LimitsViolation(pub &'static str);
 
 impl Limits {
+    pub fn request_limit(&self, method: &str) -> u64 {
+        if method == "voice/transcribeAudio" {
+            return self.max_voice_frame_bytes.unwrap_or_default().max(self.max_inbound_frame_bytes);
+        }
+        self.max_inbound_frame_bytes
+    }
+
     /// P §6.5 invariants: the largest frame, including a snapshot, always fits an empty event budget.
     pub fn check(&self) -> Result<(), LimitsViolation> {
         if self.event_budget_bytes + self.control_reserve_bytes != self.queue_bytes {

@@ -189,6 +189,18 @@ impl InboundText {
 /// frame is [`InboundText::Invalid`]). Text that stands in for a part of a frame is held to it too.
 pub const MAX_JSON_DEPTH: usize = 128;
 
+/// The additional allowance is only for a local dictation request. Check the decoded
+/// method, not a substring of the wire text, and reject larger frames before parsing.
+pub fn decode_with_voice(frame: &str, ordinary: usize, voice: usize) -> InboundText {
+    if frame.len() <= ordinary {
+        return decode_inbound_text(frame, ordinary);
+    }
+    match decode_inbound_text(frame, voice) {
+        InboundText::Message(JsonRpcMessage::Request(req)) if req.method == "voice/transcribeAudio" => InboundText::Message(JsonRpcMessage::Request(req)),
+        _ => InboundText::TooLarge,
+    }
+}
+
 /// Decodes one inbound WebSocket text frame under the frame bound. A string escape of an unpaired
 /// UTF-16 surrogate (`"\ud800"`, what JSON.stringify writes for text cut inside an emoji) is read as
 /// U+FFFD: Node's `JSON.parse` accepts it, and a Rust string cannot hold the lone unit

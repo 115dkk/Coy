@@ -6,7 +6,7 @@ use mixdog_app_protocol::limits::CloseCode;
 use mixdog_app_protocol::media::MediaFrameError;
 use mixdog_app_protocol::media::MediaFrameHeader;
 use mixdog_app_protocol::rpc::InboundText;
-use mixdog_app_protocol::rpc::decode_inbound_text;
+use mixdog_app_protocol::rpc::decode_with_voice;
 use tokio::sync::mpsc;
 
 use crate::connection::Arrived;
@@ -68,7 +68,11 @@ async fn handle(shared: &Shared, inbound: &mpsc::Sender<Arrived>, incoming: Inco
         Incoming::Fault(code) => Step::Fault(code),
         // Frames after a close began are discarded; the peer is only finishing the handshake.
         Incoming::Text(_) | Incoming::Binary(_) if shared.is_closing() => Step::Continue,
-        Incoming::Text(text) => match decode_inbound_text(&text, shared.limits.max_inbound) {
+        Incoming::Text(text) => match decode_with_voice(
+            &text,
+            shared.limits.max_inbound,
+            if shared.origin().origin() == mixdog_protocol::Origin::Local { shared.limits.max_voice } else { 0 },
+        ) {
             InboundText::Message(message) => queue(shared, inbound, Arrived::Message(message)).await,
             other => match other.close_code() {
                 Some(code) => Step::Fault(code),

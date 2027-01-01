@@ -505,11 +505,17 @@ impl SettingsView {
         if let Some(panel) = &self.general {
             return panel.clone();
         }
-        let core = self.core.clone();
-        let panel = cx.new(|cx| GeneralPanel::new(core, cx));
+        let (core, scroll) = (self.core.clone(), self.scroll.clone());
+        let panel = cx.new(|cx| GeneralPanel::new(core, scroll, cx));
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         self.general.insert(panel).clone()
+    }
+
+    /// The part about dictation, for whoever wants to speak and has switched it off, and for an agent that leads there.
+    pub fn show_dictation(&mut self, cx: &mut Context<Self>) {
+        self.show(Category::General, cx);
+        self.general(cx).update(cx, |panel, cx| panel.show_dictation(cx));
     }
 
     fn usage(&mut self, cx: &mut Context<Self>) -> Entity<UsagePage> {

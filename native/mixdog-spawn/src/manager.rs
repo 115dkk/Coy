@@ -52,6 +52,10 @@ use crate::contain::ShutdownOutcome;
 use crate::feed::Feed;
 use crate::launch::Launch;
 use crate::launch::environment;
+use crate::left::OwnFolders;
+use crate::left::SetAside;
+use crate::left::Tap;
+use crate::left::Tied;
 use crate::pty;
 use crate::pty::Pty;
 use crate::pty::Root;
@@ -391,6 +395,8 @@ pub(crate) struct Proc {
     exit: OnceLock<ProcessExit>,
     done: watch::Sender<Option<bool>>,
     automatic_stop: Arc<Mutex<bool>>,
+    /// [`LocalProcessManager::keep_leftovers`].
+    leftovers: Arc<OnceLock<Arc<OwnFolders>>>,
     exit_order: AtomicU64,
     /// When [`LocalProcessManager::hang_up`] closed the terminal, on the runtime clock of the caller.
     hung_up: Mutex<Option<tokio::time::Instant>>,
@@ -402,6 +408,18 @@ impl Proc {
     /// Whether the root process has ended (its descendants may not have).
     fn root_ended(&self) -> bool {
         !self.life().running
+    }
+
+    /// [`Self::root_ended`], or it has exited and that is not recorded yet.
+    fn root_exited(&self) -> bool {
+        let life = self.life();
+        if !life.running {
+            return true;
+        }
+        #[cfg(windows)]
+        return life.win_root.as_ref().is_some_and(|root| matches!(root.try_wait(), Ok(Some(_))));
+        #[cfg(unix)]
+        return life.group_pinned && Root::exited_unreaped(self.pid).is_some();
     }
 
     fn life(&self) -> MutexGuard<'_, Life> {
@@ -483,18 +501,37 @@ impl Proc {
         Ok(())
     }
 
+    /// The root ended with `status` and was not killed: what a command of the user's work leaves goes on after this process,
+    /// whatever its exit code. A failed exit says nothing of what the command started before it, some programs that only open
+    /// another one always fail (`explorer`), and what is kept wrongly can still be closed, where unsaved work ended with it is
+    /// lost. A root a signal ended did not end by itself.
+    fn leave(&self, life: &Life, status: mixdog_core_api::domain::process::ExitStatus) {
+        use mixdog_core_api::domain::process::ExitStatus;
+        let Some(own) = self.leftovers.get() else { return };
+        if life.killed.is_none() && matches!(status, ExitStatus::Code(_)) && matches!(*self.owner(), ProcessOwner::Tool { .. }) {
+            self.containment.leave(own);
+        }
+    }
+
     fn request_shutdown(&self) {
         let life = self.life();
         if life.running {
+            // A root that has ended may not be recorded yet: what it left is not taken for a running command's.
             #[cfg(windows)]
-            {
-                if life.win_root.as_ref().is_some_and(|root| matches!(root.try_wait(), Ok(None))) {
-                    self.containment.kill();
-                }
+            match life.win_root.as_ref().map(|root| root.try_wait()) {
+                Some(Ok(None)) => self.containment.kill(),
+                Some(Ok(Some(status))) => self.leave(&life, crate::contain::exit_status(status)),
+                Some(Err(_)) | None => {}
             }
             #[cfg(unix)]
             if life.group_pinned {
-                self.containment.shutdown_signal();
+                if let Some(status) = Root::exited_unreaped(self.pid) {
+                    self.containment.root_exited();
+                    self.leave(&life, status);
+                }
+                if !self.containment.is_left() {
+                    self.containment.shutdown_signal();
+                }
             }
         }
         drop(life);
@@ -523,6 +560,10 @@ impl Proc {
                 if life.group_killed {
                     self.containment.kill();
                 }
+                // Before the reap: the warden is told to let go of the session by a pid that is still this root's.
+                if let Some(status) = Root::exited_unreaped(self.pid) {
+                    self.leave(&life, status);
+                }
                 let status = root.wait();
                 self.containment.root_reaped();
                 life.running = false;
@@ -540,6 +581,9 @@ impl Proc {
         #[cfg(windows)]
         {
             life.win_root = None;
+            if let Ok(status) = &status {
+                self.leave(&life, *status);
+            }
         }
         status
     }
@@ -580,6 +624,8 @@ struct OwnedProc {
     proc: Weak<Proc>,
     containment: Arc<Containment>,
     done: watch::Receiver<Option<bool>>,
+    root: u32,
+    taps: Vec<Arc<Tap>>,
 }
 
 #[derive(Default)]
@@ -600,6 +646,7 @@ struct Inner {
     table: Mutex<Table>,
     admissions_settled: Notify,
     automatic_stop: Arc<Mutex<bool>>,
+    leftovers: Arc<OnceLock<Arc<OwnFolders>>>,
     shutdown: tokio::sync::Mutex<()>,
     live: AtomicU32,
     exit_counter: AtomicU64,
@@ -899,6 +946,7 @@ struct Started {
     root: Root,
     pty: Option<Pty>,
     readers: Vec<(OutputStream, Box<dyn Read + Send>)>,
+    taps: Vec<Arc<Tap>>,
     writer: Option<Box<dyn Write + Send>>,
 }
 
@@ -917,13 +965,15 @@ fn start_piped(
     }
     let stdin = if request.stdin_piped { Some(std::io::pipe()?) } else { None };
     let (out_read, out_write) = std::io::pipe()?;
-    let mut readers: Vec<(OutputStream, Box<dyn Read + Send>)> = Vec::new();
-    readers.push((OutputStream::Stdout, Box::new(out_read)));
+    let (reader, tap) = Tap::on(out_read);
+    let (mut readers, mut taps) = (vec![(OutputStream::Stdout, reader)], vec![tap]);
     let err_write = match request.output {
         OutputMode::Merged => None,
         OutputMode::Separate => {
             let (err_read, err_write) = std::io::pipe()?;
-            readers.push((OutputStream::Stderr, Box::new(err_read)));
+            let (reader, tap) = Tap::on(err_read);
+            readers.push((OutputStream::Stderr, reader));
+            taps.push(tap);
             Some(err_write)
         }
     };
@@ -953,7 +1003,7 @@ fn start_piped(
     drop(out_write);
     drop(err_write);
     let writer = stdin.map(|(_, write)| Box::new(write) as Box<dyn Write + Send>);
-    Ok(Started { root: Root::Win(Arc::new(process)), pty: None, readers, writer })
+    Ok(Started { root: Root::Win(Arc::new(process)), pty: None, readers, taps, writer })
 }
 
 #[cfg(unix)]
@@ -970,19 +1020,20 @@ fn start_piped(
     let mut cmd = launch.command(request.cwd.as_path(), env);
     cmd.stdin(if request.stdin_piped { Stdio::piped() } else { Stdio::null() });
     let (out_read, out_write) = std::io::pipe()?;
-    let mut readers: Vec<(OutputStream, Box<dyn Read + Send>)> = Vec::new();
+    let (reader, tap) = Tap::on(out_read);
+    let (mut readers, mut taps) = (vec![(OutputStream::Stdout, reader)], vec![tap]);
     match request.output {
         OutputMode::Merged => {
             cmd.stdout(out_write.try_clone()?);
             cmd.stderr(out_write);
-            readers.push((OutputStream::Stdout, Box::new(out_read)));
         }
         OutputMode::Separate => {
             let (err_read, err_write) = std::io::pipe()?;
             cmd.stdout(out_write);
             cmd.stderr(err_write);
-            readers.push((OutputStream::Stdout, Box::new(out_read)));
-            readers.push((OutputStream::Stderr, Box::new(err_read)));
+            let (reader, tap) = Tap::on(err_read);
+            readers.push((OutputStream::Stderr, reader));
+            taps.push(tap);
         }
     }
     {
@@ -1000,7 +1051,7 @@ fn start_piped(
     drop(cmd);
     containment.adopt(child.id());
     let writer = child.stdin.take().map(|stdin| Box::new(stdin) as Box<dyn Write + Send>);
-    Ok(Started { root: Root::Child(child), pty: None, readers, writer })
+    Ok(Started { root: Root::Child(child), pty: None, readers, taps, writer })
 }
 
 /// The output pipes that have not reached their end yet, and the signal for the last one.
@@ -1253,7 +1304,7 @@ fn launch_process(
     };
     let (started, mut commit) = start_under_scope(inner, &launch, &request, &env, &containment, scope.as_deref(), gone, abandoned)?;
 
-    let Started { root, pty, readers, writer } = started;
+    let Started { root, pty, readers, taps, writer } = started;
     let pid = root.pid();
     let feed = Feed::new(options.ring_bytes.unwrap_or(inner.config.ring_bytes));
     if options.replays_after_exit {
@@ -1287,6 +1338,7 @@ fn launch_process(
         exit: OnceLock::new(),
         done: watch::Sender::new(None),
         automatic_stop: Arc::clone(&inner.automatic_stop),
+        leftovers: Arc::clone(&inner.leftovers),
         exit_order: AtomicU64::new(0),
         hung_up: Mutex::new(None),
         #[cfg(feature = "core-test")]
@@ -1296,7 +1348,14 @@ fn launch_process(
     let stopping = {
         let mut table = inner.table();
         table.incomplete_coverage |= !proc.containment.covers_all_descendants();
-        table.owned.push(OwnedProc { handle: None, proc: Arc::downgrade(&proc), containment: Arc::clone(&proc.containment), done: proc.done.subscribe() });
+        table.owned.push(OwnedProc {
+            handle: None,
+            proc: Arc::downgrade(&proc),
+            containment: Arc::clone(&proc.containment),
+            done: proc.done.subscribe(),
+            root: pid,
+            taps,
+        });
         table.stopping
     };
     if stopping {
@@ -1384,6 +1443,7 @@ fn start_under_scope<'a>(
                 root: parts.root,
                 pty: Some(parts.pty),
                 readers: vec![(OutputStream::Pty, parts.reader)],
+                taps: vec![parts.tap],
                 writer: Some(parts.writer),
             }),
             None => start_piped(launch, request, env, containment, abandoned),
@@ -1456,6 +1516,11 @@ impl LocalProcessManager {
         self.inner.survivor_containment(handle)
     }
 
+    /// Whether the root of `handle`'s command has exited, recorded or not.
+    pub(crate) fn root_exited(&self, handle: &ProcessHandle) -> bool {
+        self.inner.lookup(handle).is_ok_and(|proc| proc.root_exited())
+    }
+
     /// `spawn_io` is the io-spawn lane token the composition root hands to this module.
     pub fn new(spawn_io: SpawnIo, config: ProcessConfig) -> Self {
         Self {
@@ -1465,6 +1530,7 @@ impl LocalProcessManager {
                 table: Mutex::new(Table::default()),
                 admissions_settled: Notify::new(),
                 automatic_stop: Arc::new(Mutex::new(false)),
+                leftovers: Arc::default(),
                 shutdown: tokio::sync::Mutex::new(()),
                 live: AtomicU32::new(0),
                 exit_counter: AtomicU64::new(0),
@@ -1475,8 +1541,21 @@ impl LocalProcessManager {
         }
     }
 
+    /// From here what a tool's command that ended by itself left running goes on after this process, however this process ends;
+    /// until then it stays this manager's, to be watched and killed. What runs from one of `own`, the folders of this program's
+    /// installation and runtimes, still ends in [`Self::shutdown`], and so does everything of a command that runs or was killed.
+    /// Without this call all of it ends with this process.
+    pub fn keep_leftovers(&self, own: Vec<std::path::PathBuf>) {
+        let _ = self.inner.leftovers.set(Arc::new(OwnFolders(own)));
+    }
+
+    /// Whether [`Self::keep_leftovers`] was called.
+    pub fn keeps_leftovers(&self) -> bool {
+        self.inner.leftovers.get().is_some()
+    }
+
     /// Closes admission for all clones, stops the children of this manager and
-    /// awaits their waiters. A confirmed survivor takes precedence over a
+    /// awaits their waiters, but for what [`Self::keep_leftovers`] keeps. A confirmed survivor takes precedence over a
     /// gap in the available evidence. Each waiter gets 5 s, while a subscriber
     /// that holds a reader may itself wait longer to take its output (a shell
     /// job's log admission waits up to 30 s, `LOG_STALL`): a reaped process
@@ -1513,7 +1592,13 @@ impl LocalProcessManager {
         }
         let mut waits = tokio::task::JoinSet::new();
         for (_proc, containment, mut done) in owned {
+            let own = inner.leftovers.get().filter(|_| containment.is_left()).cloned();
             waits.spawn(async move {
+                if let Some(own) = own {
+                    // Its root has ended. What it left may hold its output open, which nothing waits for now.
+                    let outcome = Arc::clone(&containment).end_own(own).await;
+                    return (outcome, containment, false);
+                }
                 containment.shutdown_descendants().await;
                 let reaped = match tokio::time::timeout(Duration::from_secs(5), done.wait_for(Option::is_some)).await {
                     Ok(Ok(reaped)) => *reaped == Some(true),
@@ -1540,6 +1625,26 @@ impl LocalProcessManager {
             }
         }
         outcome
+    }
+
+    /// Takes the command of `handle`, or what it left running, out of this manager: from here no kill, run limit or shutdown of
+    /// the manager reaches it, and its handle names nothing. An error changes nothing.
+    pub fn set_aside(&self, handle: &ProcessHandle) -> Result<SetAside, Tied> {
+        let mut table = self.inner.table();
+        let at = table.owned.iter().position(|owned| owned.handle.as_ref() == Some(handle)).ok_or(Tied::Ending)?;
+        if let Some(proc) = &table.owned[at].proc.upgrade() {
+            let mut life = proc.life();
+            if life.killed.is_some() {
+                return Err(Tied::Ending);
+            }
+            if cfg!(windows) && proc.pty.is_some() {
+                return Err(Tied::Console);
+            }
+            life.finalized = true;
+        }
+        let owned = table.owned.remove(at);
+        table.slots.remove(handle);
+        Ok(SetAside { root: owned.root, containment: owned.containment, taps: owned.taps })
     }
 
     /// [`ProcessManager::spawn`] with the options only in-process callers (the terminal tabs) use.

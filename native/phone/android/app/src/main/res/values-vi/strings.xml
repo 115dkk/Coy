@@ -649,7 +649,6 @@
     <string name="core_judges_and_rules">Bộ phán xét và quy tắc</string>
     <string name="core_junior">Sơ cấp</string>
     <string name="core_just_used">Vừa được dùng</string>
-    <string name="core_keep_the_cache_during_breaks">Giữ bộ nhớ đệm khi tạm nghỉ</string>
     <string name="core_kept_by_the_app">Ứng dụng giữ lại</string>
     <string name="core_kind">Loại</string>
     <string name="core_leave_everything">Giữ nguyên tất cả</string>
@@ -664,6 +663,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Tìm các vấn đề bảo mật. Không chỉnh sửa tệp.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Chỉnh sửa mã nguồn: thêm tính năng, sửa lỗi và viết bài kiểm thử.</string>
     <string name="core_manage_saved_user_preferences_and_constraints">Quản lý các tùy chọn và ràng buộc đã lưu của người dùng.</string>
+    <string name="core_manage_the_cache_before_it_ends">Tự động quản lý bộ nhớ đệm trước khi hết hạn</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">Danh sách tài nguyên MCP</string>
     <string name="core_mcp_resource_reading">Đọc tài nguyên MCP</string>
@@ -919,6 +919,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">Cuộc trò chuyện đã thay đổi trong lúc này. Hãy xem lại những nội dung sẽ bị xóa.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Cuộc trò chuyện quá dài đối với mô hình này.</string>
     <string name="core_the_conversation_was_already_cut">cuộc trò chuyện đã bị cắt</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">Phiên bản hiện tại, cần cài đặt riêng. Lưu tệp bằng mã hóa UTF-8 và hỗ trợ &amp;&amp; và ||.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Ổ đĩa đã đầy hoặc bạn đã dùng hết hạn mức. Hãy giải phóng dung lượng rồi thử lại.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s cho sự kiện %1$s: hook không thể hỏi mô hình khi xảy ra sự kiện này.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s cho sự kiện %1$s: không thể hỏi mô hình vì không có mô hình nào khả dụng.</string>
@@ -944,6 +945,7 @@
     <string name="core_the_model_of_the_conversation">Mô hình của cuộc trò chuyện</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Mô hình từ chối phản hồi (chính sách an toàn) — thử lại hoặc diễn đạt lại prompt.</string>
     <string name="core_the_model_tidies_its_context">Mô hình thu gọn ngữ cảnh</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">Phiên bản cũ có sẵn trong Windows. Không lưu tệp bằng mã hóa UTF-8 nên các chữ cái có dấu có thể hiển thị sai. Không hỗ trợ &amp;&amp; hoặc ||.</string>
     <string name="core_the_project_folder_changed">thư mục dự án đã thay đổi</string>
     <string name="core_the_project_folder_is_unavailable">không dùng được thư mục dự án</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Nhà cung cấp không tìm thấy mô hình hoặc điểm cuối được yêu cầu.</string>

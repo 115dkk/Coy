@@ -236,6 +236,8 @@ const SAMPLE_ARGS = {
   setMediaAssetBoard: { boardId: 'board-1' },
   saveProviderApiKey: { providerId: 'vertex-ai', options: { authMode: 'api-key' } },
   saveCustomProviderKey: { providerId: 'custom-0190f3c2-7a31-7c00-8000-000000000001' },
+  setVoiceModel: { modelId: 'light' },
+  removeVoice: { target: 'light' },
   startLocalProviderInstallation: { phase: 'model' },
   discardLocalProviderInstallation: { phase: 'model' },
   setLocalProviderContext: { tokens: 16384 },

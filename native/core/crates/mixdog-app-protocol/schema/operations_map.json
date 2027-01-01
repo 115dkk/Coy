@@ -6240,6 +6240,30 @@
     },
     {
       "list": "actions",
+      "name": "setVoiceModel",
+      "target": {
+        "kind": "method",
+        "target": "voice/setVoiceModel"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "cancelVoiceInstallation",
+      "target": {
+        "kind": "method",
+        "target": "voice/cancelVoiceInstallation"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "removeVoice",
+      "target": {
+        "kind": "method",
+        "target": "voice/removeVoice"
+      }
+    },
+    {
+      "list": "actions",
       "name": "setVoiceVocabulary",
       "target": {
         "kind": "method",

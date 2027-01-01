@@ -69,7 +69,6 @@ pub(super) struct Launch {
     pub(super) session: Arc<AgentSession>,
     pub(super) coordinate_space: mixdog_core_api::domain::computer::CoordinateSpace,
     pub(super) attachments: Option<Arc<dyn crate::runs::Attachments>>,
-    pub(super) cwd: String,
     /// The turn's stop: it ends the call where it is.
     pub(super) stop: CancellationToken,
     /// A message the user sends now takes the turn over: a generation goes on as a background task.
@@ -112,7 +111,7 @@ impl Launch {
     /// (an approval it waits on included), that. A generation whose tool runs is handed on by its own loop, so that it is
     /// one task whoever asks first.
     pub(super) async fn run(self, due: Due) {
-        let Self { ask, id, handover, calls, session, coordinate_space, attachments, cwd, stop, taken_over, release, ended, fit, compaction_guard } = self;
+        let Self { ask, id, handover, calls, session, coordinate_space, attachments, stop, taken_over, release, ended, fit, compaction_guard } = self;
         let call = ToolCall { id: id.clone(), name: ask.name.clone(), arguments: ask.arguments.clone(), native_type: None };
         let held = calls.clone();
         let ignore_user_input_wake = !session.steering_supported();
@@ -190,14 +189,16 @@ impl Launch {
                     (None, None)
                 };
                 let budget_name = budget_tool_name(&ask.name, &ask.arguments);
-                let generation = generation.map(|going_on| (going_on, mixdog_agent::tools::generation_label(&ask.name, &ask.arguments)));
-                let admission = match &generation {
-                    Some((_, label)) => calls.kept_generation(&id, budget_name, label.as_deref()).await,
+                let generation = match generation {
+                    Some(going_on) => {
+                        let label = mixdog_agent::tools::generation_label(&ask.name, &ask.arguments);
+                        let admission = calls.kept_generation(&id, budget_name, label.as_deref()).await;
+                        Some((going_on, label, admission))
+                    }
                     None => None,
                 };
                 let call = (calls, id.clone(), pending);
-                let generation = generation.map(|(going_on, label)| (going_on, label, admission));
-                let task = keep(&handover, &cwd, &ask.name, budget_name, call, generation, (image_output, fit.clone()), attachments, artifacts, running);
+                let task = keep(&handover, &ask.name, budget_name, call, generation, (image_output, fit.clone()), attachments, artifacts, running);
                 session.keep_call(ask.name.clone(), ask.arguments.clone(), task.clone());
                 let text = if user_input { crate::mcp::kept_user_input(budget_name, &task) } else { crate::mcp::kept(&ask.name, &task) };
                 let row = if user_input {
@@ -226,7 +227,6 @@ pub(super) type PendingRow = (ItemId, tokio::sync::oneshot::Receiver<()>);
 #[allow(clippy::too_many_arguments)]
 pub(super) fn keep(
     handed: &Handover,
-    cwd: &str,
     tool: &str,
     budget_tool: &str,
     (calls, id, pending): (Arc<HandedCalls>, String, Option<PendingRow>),
@@ -259,7 +259,6 @@ pub(super) fn keep(
             stop.abort();
         })),
         block_task_cancel: pending.is_some(),
-        cwd: Some(cwd.to_owned()),
         render: Some(render),
         ..NewJob::default()
     };

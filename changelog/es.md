@@ -5,6 +5,26 @@ la sección Unreleased esté vacía, y la marca con la versión publicada.
 
 ## Unreleased
 
+<!-- release banner
+title: ¿Qué modelo debe usar cada rol?
+text: Consulta la orquestación que usa el mantenedor de Mixdog y una opción para una sola suscripción.
+picture: drawn:roles
+alt: Lead asignando trabajo a Worker, Reviewer y Web Search, cada rol con un modelo distinto
+open: blog:orchestration-models
+
+title: ¿Mixdog hace más tonta a tu IA?
+text: Cómo evita Mixdog releer las mismas instrucciones y registros sin reducir el esfuerzo de razonamiento.
+picture: drawn:reading
+alt: Dos barras para la misma tarea: un chat y archivos leídos una y otra vez frente a leídos una sola vez
+open: blog:does-mixdog-make-ai-dumber
+
+title: Estadísticas de Mixdog, ahora abiertas
+text: Gracias a quienes comparten datos anónimos, publicamos estadísticas reales de programación con IA por el bien común.
+picture: drawn:stats
+alt: Pequeñas piezas de varias personas uniéndose para formar un solo gráfico
+open: site:stats
+-->
+
 Esta actualización te permite responder con tus propias palabras a cualquier tarjeta de solicitud, mantiene estable tu punto de lectura mientras los chats se abren o actualizan y abre archivos grandes y páginas `localhost` en el teléfono.
 
 ### Nuevas funciones
@@ -13,6 +33,7 @@ Esta actualización te permite responder con tus propias palabras a cualquier ta
 - **Ancho de la conversación** — Se añadió la opción de elegir Predeterminado, Amplio o Ancho completo para las conversaciones en Configuración → Tema (#711).
 - **`localhost` en el teléfono** — Se añadió la apertura de enlaces `localhost` de tu PC en el panel del navegador del teléfono. Las páginas que el teléfono no puede mostrar se abren como una vista del navegador del PC.
 - **Fórmulas en frases y tablas** — Se añadió la visualización de `$...$` como fórmulas matemáticas dentro de frases y tablas. Los precios como `$10` y las variables como `$PATH` siguen siendo texto (#712).
+- **Reparar conversaciones dañadas** — Se añadió un aviso sobre el editor de mensajes con «Reparar» para conservar todo hasta el punto del daño, o «Continuar en una sesión nueva» cuando no se puede reparar (#702).
 
 ### Cambios
 
@@ -29,11 +50,19 @@ Esta actualización te permite responder con tus propias palabras a cualquier ta
 - Las páginas, los vídeos y Visualizar ocultos ahora reposan y consumen menos memoria, mientras las llamadas, las grabaciones, el audio en reproducción y la imagen en imagen continúan.
 - Se ajustó el icono de la aplicación para quitar el borde plateado y que se vea más nítido en tamaños pequeños.
 - Se ajustaron los botones para que los inferiores en el teléfono compartan el ancho, los de añadir en listas usen un icono de más y Eliminar/Quitar confirmen en rojo sólido.
+- Los desplegables en el PC ahora se ajustan al ancho de su texto en lugar de estirarse por toda la columna, de modo que la flecha queda junto al texto.
 - En tabletas y PC con pantalla táctil, los botones visibles solo al pasar el ratón ahora se muestran al tocar, como quitar un adjunto o abrir y descartar archivos modificados; las ramas tienen un menú `⋯`.
-- Los mensajes de otra sesión o de un bot ahora muestran el remitente y la hora en una burbuja con contorno; pulsa el nombre para abrir esa sesión.
+- El botón de modelo en PC y teléfono ahora muestra «Conectar un proveedor» para iniciar sesión cuando no hay ninguno conectado y asigna de inmediato a Lead el primer modelo que elijas.
+- Al enviar con un modelo no disponible en PC y teléfono, ahora se abre el selector de modelos en lugar de fallar, conservando lo que habías escrito.
+- Los mensajes de otra sesión o de un bot ahora muestran el nombre del remitente como una etiqueta encima del mensaje; púlsala para abrir esa conversación.
+- Las imágenes y los vídeos que un agente inicia a la vez ahora informan una sola vez cuando terminan todos, ahorrando tokens; cada uno sigue apareciendo en cuanto está listo.
+- Se mejoró la eficiencia de la compactación de conversaciones.
+- Se acortaron las instrucciones predeterminadas y las descripciones de las herramientas para ahorrar tokens en cada conversación.
+- En Visualizar en el teléfono, tocar una opción ahora la selecciona y volver a tocarla la deselecciona.
 
 ### Correcciones de errores
 
+- Se corrigió un fallo de seguridad que podía cerrar inesperadamente la aplicación o ejecutar otro código al leer datos manipulados (CVE-2026-143945).
 - Se corrigió que los proyectos en una unidad de red asignada como `P:` se guardaran con su ruta `\\server`, lo que impedía volver a encontrarlos y hacía fallar las compilaciones (#713).
 - Se corrigió que los reinicios o cierres inesperados a mitad de un trabajo perdieran respuestas parciales, informes de agentes o tareas en segundo plano, o comandos en espera; ahora las conversaciones marcan el corte y entregan los informes tras reiniciar.
 - Se corrigió que el punto de lectura saltara al abrir un chat, contraer llamadas de herramientas, cargar imágenes o recibir una respuesta en streaming.
@@ -46,6 +75,17 @@ Esta actualización te permite responder con tus propias palabras a cualquier ta
 - Se corrigió que faltaran algunos planes en Estadísticas y que algunos trabajos se contaran dos veces.
 - Se corrigió que el selector de modelos no mostrara ni permitiera elegir modelos en Bifurcar sesión, y que se estirara por toda la ventana al elegir el modelo de un agente.
 - Se corrigió que las imágenes rechazadas por Dreamina quedaran en curso y bloquearan las siguientes; ahora fallan con el motivo de Dreamina y pausan brevemente las nuevas solicitudes.
+- Se corrigió que las actualizaciones fallaran porque la versión anterior seguía cerrándose, incluso en Linux tras un cambio de hora del sistema y en servidores remotos ocupados.
+- Se corrigió que los avisos sobre el editor de mensajes en el teléfono, como el límite de uso, flotaran separados en lugar de quedar pegados a él.
+- Se corrigió que los mensajes enviados a mitad de un trabajo no se guardaran en la memoria o no aparecieran en la búsqueda de conversaciones.
+- Se corrigió que las instrucciones editadas a mitad de una conversación no surtieran efecto en esa conversación.
+- Se corrigió que las páginas del panel lateral quitaran el foco al editor de mensajes.
+- Se corrigió que reemplazar texto en documentos u hojas de cálculo grandes tardara varios minutos.
+- Se corrigió que las tarjetas de confirmación de correo no mostraran CCO y que hacer Shift+clic para deseleccionar un rango en la limpieza de Almacenamiento seleccionara todo en su lugar (#722).
+- Se corrigió que eliminar páginas de un PDF, reemplazar texto en Word o Excel y exportar PDF con LibreOffice pudieran alterar otro contenido u otros archivos (#722).
+- Se corrigió que `mixdog exec` permaneciera abierto hasta una hora después de su respuesta cuando un servidor que había iniciado seguía en ejecución; ahora termina de inmediato y deja el servidor funcionando.
+- Se corrigió que los programas abiertos por Mixdog se cerraran solos a los pocos minutos en Windows, o al cerrar o actualizar Mixdog en Windows y Linux (#726).
+- Se corrigió que los programas abiertos por un comando ya finalizado se cerraran al cerrar o actualizar Mixdog; los comandos que siguen en ejecución se detienen como antes.
 
 ## v1.5.10 - 2026-12-28
 

@@ -61,6 +61,7 @@
     "maxProcesses": 0,
     "maxSnapshotBytes": 3145728,
     "maxUploadInFlightBytes": 3145728,
+    "maxVoiceFrameBytes": 6291456,
     "orderedQueueBytes": 8388608,
     "queueBytes": 8388608,
     "ringBytes": 4194304,

@@ -20,7 +20,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::attachments::Thumbnails;
 use crate::awake::{Awake, Work};
 use crate::connection::{self, Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::dictation::Dictation;
 use crate::import_gate::{self, Gate};
+use crate::import_talks::{self, Imports};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::limits::{self, Quotas};
 use crate::notifications::{self, Shown};
@@ -238,7 +240,9 @@ impl Program {
         Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(core.clone(), cx));
         Gecko::shared(cx).update(cx, |gecko, cx| gecko.set_core(core.clone(), cx));
         Agents::shared(cx).update(cx, |agents, cx| agents.set_core(core.clone(), cx));
-        OwnBrowsers::shared(cx).update(cx, |browsers, cx| browsers.set_core(core, cx));
+        OwnBrowsers::shared(cx).update(cx, |browsers, cx| browsers.set_core(core.clone(), cx));
+        Imports::shared(cx).update(cx, |imports, cx| imports.set_core(core.clone(), cx));
+        Dictation::shared(cx).update(cx, |dictation, cx| dictation.set_core(core, cx));
     }
 
     fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, cx: &mut Context<Self>) -> Task<()> {
@@ -312,6 +316,9 @@ impl Program {
             LinkEvent::App(notification) if notification.method == gecko::UPDATED => {
                 Gecko::shared(cx).update(cx, |gecko, cx| gecko.is_told(&notification, cx));
             }
+            LinkEvent::App(notification) if notification.method == import_talks::PROGRESS => {
+                Imports::shared(cx).update(cx, |imports, cx| imports.is_told(&notification, cx));
+            }
             LinkEvent::App(notification) if notification.method == agents::CHANGED => {
                 Agents::shared(cx).update(cx, |agents, cx| agents.is_told(&notification, cx));
             }
@@ -329,6 +336,8 @@ impl Program {
                 Gecko::shared(cx).update(cx, Gecko::read_again);
                 Agents::shared(cx).update(cx, Agents::read_again);
                 OwnBrowsers::shared(cx).update(cx, OwnBrowsers::read_again);
+                Imports::shared(cx).update(cx, Imports::read_again);
+                Dictation::shared(cx).update(cx, Dictation::read);
                 cx.emit(Told::Relist);
             }
         }

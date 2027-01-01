@@ -14,6 +14,21 @@ pub struct Config {
     pub input_marker: i64,
 }
 
+/// The variables the desktop host sets for this process (`computer_env.rs` and `helper.rs` in the core), which a program it
+/// opens for the person must not see.
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "Launch Services starts programs with its own environment"))]
+pub const HOST_VARIABLES: [&str; 9] = [
+    "COY_COMPUTER_READ_ACTIONS",
+    "COY_COMPUTER_RETAIN_REF_ACTIONS",
+    "COY_COMPUTER_SEQUENCE_SETTLE_MS",
+    "COY_COMPUTER_MAX_FOREGROUND_TEXT",
+    "COY_COMPUTER_INPUT_MARKER",
+    "COY_COMPUTER_INACTIVE_LEDGER",
+    "COY_COMPUTER_RECEIPT_FILE",
+    "COY_COMPUTER_HOST_FOREGROUND_LOCK",
+    "COY_COMPUTER_DESKTOP_BOUNDS",
+];
+
 fn list(name: &str) -> HashSet<String> {
     std::env::var(name).unwrap_or_default().split(',').map(|item| item.trim().to_string()).filter(|item| !item.is_empty()).collect()
 }

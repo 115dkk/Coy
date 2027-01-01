@@ -715,6 +715,9 @@ struct RunSlot {
     /// reminders, effort): a turn that fails while `last_model` is still the input row is recorded on this one, so
     /// a retry reads the prompt as it was typed.
     typed_input: Option<ItemRecord>,
+    /// The header before the run's first compaction, once one is stored: what a prompt handed back takes its count, time
+    /// and context reading from.
+    before_compaction: Option<Arc<Header>>,
     /// When the run began (`askStartedAt`) and the input row's `meta.transcript` (`transcriptMeta`): what a
     /// failure record that no end item states is built from.
     started_at: i64,
@@ -1466,8 +1469,9 @@ impl Drop for DecisionEnd {
     }
 }
 
-/// A crashed run's id, what it left, and the end it is closed with when it stores its end as a record.
-pub(crate) type RecoveredRun = (String, super::seams::CrashedRows, Option<serde_json::Map<String, Value>>);
+/// A crashed run's id, what it left, the end it is closed with when it stores its end as a record, and the reminders its stored
+/// message told.
+pub(crate) type RecoveredRun = (String, super::seams::CrashedRows, Option<serde_json::Map<String, Value>>, super::prompt_notice::Revisions);
 
 /// State-change update to apply durably to stored `turndone` rows.
 pub(crate) enum TurnChangesPatch {
@@ -2908,6 +2912,12 @@ impl SessionActor {
                 // First: a write announces before it answers, so a read sent after the answer sees the change counted.
                 Some(announced) = settings_changed(&mut settings) => { self.stepping(); self.on_settings_changed(announced) }
                 Some(ctl) = self.ch.ctl_rx.recv() => { self.stepping(); self.on_ctl(ctl) }
+                // Ahead of what may end the damage (a stored compaction, a check that reads whole), so it is not told after its
+                // end. A thread that closes leaves it be: a close that is undone takes it then.
+                () = self.cell.context_unreadable.notified(), if !self.deleting && !self.tombstoned && !self.cell.closed.load(SeqCst) => {
+                    self.stepping();
+                    self.context_unreadable();
+                }
                 go = mark_go(&mut self.delete_mark), if marking => { self.stepping(); self.mark_deleted(go.ok()) }
                 Some(msg) = self.ch.dur_rx.recv() => { self.stepping(); self.on_durability(msg) }
                 Some(done) = self.jobs_rx.recv() => { self.stepping(); self.on_job(done) }
@@ -4315,7 +4325,6 @@ impl SessionActor {
             }
             Ctl::Decide(decision, arbitrated) => self.decided(decision, arbitrated),
             Ctl::RunEnded { turn, outcome, changes } => self.run_ended(turn, outcome, changes),
-            Ctl::ContextUnreadable => self.context_unreadable(),
             Ctl::Repair(tx) => self.repair_requested(tx),
             Ctl::RetryStorage => {
                 let _ = self.ch.dur_tx.try_send(ToDurability::Retry);
@@ -4514,7 +4523,9 @@ impl SessionActor {
                 {
                     run.last_model = Some(row.clone());
                 }
-                let entry = self.accept_record_with_final(record, Class::Normal, display, Vec::new(), vec![Effect::ItemAck(ack)], turn_final);
+                let mut effects = producer::transcribed(&record);
+                effects.push(Effect::ItemAck(ack));
+                let entry = self.accept_record_with_final(record, Class::Normal, display, Vec::new(), effects, turn_final);
                 if let Some(call) = drafted {
                     self.draft_results.insert(entry, (turn.as_str().to_owned(), call));
                 }

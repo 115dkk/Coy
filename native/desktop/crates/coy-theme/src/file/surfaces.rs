@@ -40,7 +40,7 @@ const fn token_ink(id: &'static str, paint: &'static str, token: &'static str) -
 
 /// The inks, in the reference's fitting order: the accent first (the bot chat's sent bubble is mixed from it), the
 /// text next (the user bubble is mixed from it), then the inks read on those.
-pub(crate) static INKS: [Ink; 24] = [
+pub(crate) static INKS: [Ink; 25] = [
     ink("accent", "var(--mx-text-accent)", Role::Accent),
     ink("text", "var(--mx-text)", Role::Text),
     ink("text-muted", "var(--mx-text-muted)", Role::TextMuted),
@@ -52,6 +52,7 @@ pub(crate) static INKS: [Ink; 24] = [
     ink("warning", "var(--mx-warning)", Role::Warning),
     ink("success", "var(--mx-success)", Role::Success),
     ink("terminal-text", "var(--mx-terminal-fg)", Role::TerminalText),
+    token_ink("text-time", "var(--mx-text-time)", "--mx-text-time"),
     token_ink("persistent", "var(--mx-persistent)", "--mx-persistent"),
     token_ink("skill-mention", "var(--mx-skill-token-ink)", "--mx-skill-token-ink"),
     // Mixed from danger and warning (23-route-editor.css): fitted as its own token so those two keep their values.
@@ -90,6 +91,7 @@ const TOKEN_SHEET_ROOT: &[(&str, &str)] = &[
     ("--mx-terminal-fg", "#e9e9e9"),
     ("--mx-text", "#e9e9e9"),
     ("--mx-text-muted", "#a8a8a8"),
+    ("--mx-text-time", "color-mix(in srgb, var(--mx-text-muted) 78%, var(--mx-workspace-sheet))"),
     ("--mx-reply-bold", "currentColor"),
     ("--mx-text-accent", "var(--mx-tone-dark-text-accent)"),
     ("--mx-accent", "var(--mx-text-accent)"),
@@ -149,6 +151,7 @@ const TOKEN_SHEET_LIGHT: &[(&str, &str)] = &[
     ("--mx-composer-surface", "var(--mx-bg-base)"),
     ("--mx-text", "#222222"),
     ("--mx-text-muted", "#606060"),
+    ("--mx-text-time", "var(--mx-text-muted)"),
     ("--mx-text-accent", "var(--mx-tone-light-text-accent)"),
     ("--mx-accent", "var(--mx-text-accent)"),
     ("--mx-md-code", "var(--mx-text-accent)"),
@@ -244,7 +247,8 @@ const fn surface(id: &'static str, paint: &'static str, over: Option<&'static st
     Surface { id, paint, over, veil: None, inks }
 }
 
-const STATUS_AND_MORE: &[&str] = &["text", "text-muted", "reply-bold", "accent", "link", "danger", "warning", "success", "persistent", "route-ultra"];
+const STATUS_AND_MORE: &[&str] =
+    &["text", "text-muted", "text-time", "reply-bold", "accent", "link", "danger", "warning", "success", "persistent", "route-ultra"];
 const REPLY_INKS: &[&str] = &["text", "text-muted", "reply-bold", "link", "persistent"];
 const CODE_INKS: &[&str] = &[
     "code-text",

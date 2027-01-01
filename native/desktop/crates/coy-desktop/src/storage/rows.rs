@@ -7,7 +7,7 @@ use coy_i18n::Arg;
 use gpui_kit::accesskit::Toggled;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -42,18 +42,6 @@ fn head_height(app: &AppTheme) -> Pixels {
 
 /// Above the first row and below the last.
 const AROUND: Pixels = px(4.);
-
-/// The box of a choice, in the look of the Kit's own.
-fn tick(share: Share, app: &AppTheme) -> Div {
-    let side = app.font_ui;
-    let tick = div().size(side).flex_none().flex().items_center().justify_center().rounded(px(4.)).border_1();
-    let sign = |icon: IconName| Icon::new(icon).size(side * 0.75).text_color(app.accent_fg);
-    match share {
-        Share::None => tick.border_color(app.text_muted),
-        Share::Some => tick.border_color(app.accent_bg).bg(app.accent_bg).child(sign(IconName::Minus)),
-        Share::All => tick.border_color(app.accent_bg).bg(app.accent_bg).child(sign(IconName::Check)),
-    }
-}
 
 impl StoragePanel {
     pub(super) fn list(&self, open: &Open, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -120,7 +108,7 @@ impl StoragePanel {
             .gap(px(12.))
             .rounded(app.radius_md)
             .cursor_pointer()
-            .child(tick(share, app))
+            .child(widgets::tick(toggled, app))
             .child(title(label, app))
             .on_click(cx.listener(move |this, _, _, cx| this.choose_all(share != Share::All, cx)));
         let ((count, bytes), reading) = (open.listing.total, !open.listing.is_settled());
@@ -188,7 +176,7 @@ impl StoragePanel {
             .border_1()
             .border_color(if marked { app.border_strong } else { transparent_black() })
             .when(marked, |line| line.bg(app.hover).aria_active_descendant())
-            .child(tick(if chosen { Share::All } else { Share::None }, app).when(!free, |tick| tick.opacity(0.4)))
+            .child(widgets::tick(if chosen { Toggled::True } else { Toggled::False }, app).when(!free, |tick| tick.opacity(0.4)))
             .child(words.flex_1().min_w_0())
             .child(bytes.text_color(if free { app.text } else { app.text_muted }))
             .tooltip(move |window, cx| Tooltip::new(says.clone()).build(window, cx));

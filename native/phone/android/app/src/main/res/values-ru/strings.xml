@@ -736,7 +736,6 @@
     <string name="core_judges_and_rules">Судьи и правила</string>
     <string name="core_junior">Младший специалист</string>
     <string name="core_just_used">Только что использовано</string>
-    <string name="core_keep_the_cache_during_breaks">Сохранять кэш во время перерывов</string>
     <string name="core_kept_by_the_app">Хранится приложением</string>
     <string name="core_kind">Вид</string>
     <string name="core_leave_everything">Оставить всё</string>
@@ -751,6 +750,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Ищет проблемы с безопасностью. Не изменяет файлы.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Вносит изменения в код: добавляет функции, исправляет ошибки и пишет тесты.</string>
     <string name="core_manage_saved_user_preferences_and_constraints">Управляйте сохранёнными предпочтениями и ограничениями пользователя.</string>
+    <string name="core_manage_the_cache_before_it_ends">Управлять кэшем перед истечением срока действия</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">Список ресурсов MCP</string>
     <string name="core_mcp_resource_reading">Чтение ресурсов MCP</string>
@@ -1021,6 +1021,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">За это время беседа изменилась. Ещё раз проверьте, что будет удалено.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Беседа слишком длинная для этой модели.</string>
     <string name="core_the_conversation_was_already_cut">разговор уже обрезан</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">Текущая версия. Устанавливается отдельно, сохраняет файлы в UTF-8 и поддерживает &amp;&amp; и ||.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Диск заполнен, или ваша квота исчерпана. Освободите место и повторите попытку.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Хук %2$s для %1$s: при этом событии хук не может обращаться к модели.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Хук %2$s для %1$s: не удалось обратиться к модели, так как не было доступных моделей.</string>
@@ -1046,6 +1047,7 @@
     <string name="core_the_model_of_the_conversation">Модель беседы</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Модель отказалась отвечать (политика безопасности) — повторите попытку или перефразируйте запрос.</string>
     <string name="core_the_model_tidies_its_context">Модель разгрузит контекст</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">Старая версия, входящая в состав Windows. Сохраняет файлы не в UTF-8, поэтому кириллица может отображаться некорректно. Не поддерживает ни &amp;&amp;, ни ||.</string>
     <string name="core_the_project_folder_changed">папка проекта изменилась</string>
     <string name="core_the_project_folder_is_unavailable">папка проекта недоступна</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Провайдер не нашёл запрошенную модель или эндпоинт.</string>

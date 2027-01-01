@@ -678,7 +678,6 @@
     <string name="core_judges_and_rules">Judges and rules</string>
     <string name="core_junior">Junior</string>
     <string name="core_just_used">Just used</string>
-    <string name="core_keep_the_cache_during_breaks">Keep the cache during breaks</string>
     <string name="core_kept_by_the_app">Kept by the app</string>
     <string name="core_kind">Kind</string>
     <string name="core_leave_everything">Leave everything</string>
@@ -693,6 +692,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Looks for security problems. It does not edit files.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Makes changes: features, fixes and tests.</string>
     <string name="core_manage_saved_user_preferences_and_constraints">Manage saved user preferences and constraints.</string>
+    <string name="core_manage_the_cache_before_it_ends">Manage the cache before it ends</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">MCP resource listing</string>
     <string name="core_mcp_resource_reading">MCP resource reading</string>
@@ -953,6 +953,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">The conversation has changed in the meantime. Look again at what would go.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">The conversation is too long for this model.</string>
     <string name="core_the_conversation_was_already_cut">the conversation was already cut</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">The current version, installed separately. It saves files as UTF-8, and has &amp;&amp; and ||.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">The disk is full, or your share of it is used up. Free some space, then try again.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">The %1$s hook %2$s cannot ask a model on this event.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">The %1$s hook %2$s could not ask a model because none was ready.</string>
@@ -978,6 +979,7 @@
     <string name="core_the_model_of_the_conversation">The model of the conversation</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">The model refused to respond (safety refusal) — retry or rephrase your prompt.</string>
     <string name="core_the_model_tidies_its_context">The model tidies its context</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">The older version that comes with Windows. It does not save files as UTF-8, so text in Korean and other languages can break, and it has no &amp;&amp; or ||.</string>
     <string name="core_the_project_folder_changed">the project folder changed</string>
     <string name="core_the_project_folder_is_unavailable">the project folder is unavailable</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">The provider couldn\'t find the requested model or endpoint.</string>

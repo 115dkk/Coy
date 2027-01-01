@@ -133,7 +133,7 @@ fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
         format!("{}:{:02}", seconds / 60, seconds % 60)
     };
     let when = say(words::HOUR_BEFORE_THE_END_OF_AN_HOUR).with("hour", time(HOUR_MS)).with("five", time(FIVE_MINUTES_MS));
-    let keep = switch("keep", words::KEEP_THE_CACHE_DURING_BREAKS, on).help(words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
+    let keep = switch("keep", words::MANAGE_THE_CACHE_BEFORE_IT_ENDS, on);
     let share = item("share", words::WHEN_TO_ACT, SettingKind::Number { value: held.share.into(), least: SHARES.0.into(), most: SHARES.1.into() })
         .enabled(on)
         .help(when);
@@ -240,13 +240,15 @@ mod tests {
 
     #[test]
     fn the_question_about_a_stopped_refresh_stands_under_the_refresh_alone() {
-        let rows = |before: &str| {
+        let rows = |on: bool, before: &str| {
             let held = json!({
-                "keep":true,"rule":"share","share":10,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
+                "keep":on,"rule":if on { "share" } else { "off" },"share":10,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
             });
-            cache_group(&serde_json::from_value(held).unwrap()).items.into_iter().map(|row| row.id).collect::<Vec<_>>()
+            let rows = cache_group(&serde_json::from_value(held).unwrap()).items;
+            rows.into_iter().map(|row| format!("{}{}", row.id, if row.enabled { "" } else { " off" })).collect::<Vec<_>>()
         };
-        assert_eq!(rows("refresh"), ["keep", "share", "before", "whenStopped", "whenGone"]);
-        assert_eq!(rows("compact"), ["keep", "share", "before", "whenGone"]);
+        assert_eq!(rows(true, "refresh"), ["keep", "share", "before", "whenStopped", "whenGone"]);
+        assert_eq!(rows(true, "compact"), ["keep", "share", "before", "whenGone"]);
+        assert_eq!(rows(false, "refresh"), ["keep", "share off", "before off", "whenGone"], "what is done before the end follows the switch");
     }
 }

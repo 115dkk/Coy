@@ -178,25 +178,8 @@ impl SessionActor {
                 self.accept_view(Change::Barrier, vec![note]);
             }
             RunShown::Pass(pass) => {
-                if matches!(pass.stage, mixdog_agent::env::PassStage::Done { changed: true, .. }) {
-                    self.context_compacted();
-                    let now = self.deps.clock.now_ms();
-                    let output = self.run.as_mut().and_then(|run| run.live_output.reset(now));
-                    self.publish_live(output);
-                }
-                let mut change = self
-                    .deps
-                    .compaction
-                    .books(&self.id, &self.projected.header)
-                    .and_then(|books| super::super::usage_books::pass_change(&self.projected.header, &pass, &books, self.deps.clock.now_ms() as f64));
-                if let mixdog_agent::env::PassStage::Done { changed: true, after_tokens, .. } = &pass.stage {
-                    let change = change.get_or_insert_with(HeaderChange::default);
-                    let estimate = super::status::snapshot_estimate(&change.set).unwrap_or(*after_tokens);
-                    // A reading started at adoption predates this pass's calibrated snapshot.
-                    self.status_applied = self.next_status_pass();
-                    change.set.insert("contextEstimate".into(), json!(estimate));
-                }
-                if change.is_some() {
+                if let Some(books) = self.deps.compaction.books(&self.id, &self.projected.header) {
+                    let change = super::super::usage_books::pass_change(&self.projected.header, &pass, &books, self.deps.clock.now_ms() as f64);
                     self.accept_header(change);
                 }
             }

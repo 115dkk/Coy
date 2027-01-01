@@ -46,9 +46,14 @@ const ONLY_POWERSHELL: &str = "Enter the path of pwsh.exe or powershell.exe. For
 /// How long a shell may take to run nothing. An old computer needs seconds for its first PowerShell.
 const LONGEST: Duration = Duration::from_secs(20);
 
-/// Whether the core goes by the choice on this computer. A trial by hand on another system can see the group all the same.
+/// For a trial by hand on another system: the paths to list, parted by `;`.
+fn trial() -> Option<String> {
+    cfg!(debug_assertions).then(|| std::env::var("COY_TRIAL_SHELL").ok()).flatten()
+}
+
+/// Whether the core goes by the choice on this computer.
 pub fn is_offered() -> bool {
-    cfg!(windows) || cfg!(debug_assertions) && std::env::var_os("COY_TRIAL_SHELL").is_some()
+    cfg!(windows) || trial().is_some()
 }
 
 /// The file name of a program without its ending, for either separator.
@@ -115,12 +120,14 @@ enum Choice {
     Own,
 }
 
-/// One of the list: its name, and the path below it.
+/// One of the list: its name, and what there is to know about it.
 #[derive(Clone, PartialEq)]
 struct Item {
     choice: Choice,
     name: SharedString,
-    path: Option<SharedString>,
+    about: Option<SharedString>,
+    /// Where it lies, if another one has the same name.
+    place: Option<SharedString>,
 }
 
 impl SelectItem for Item {
@@ -132,8 +139,9 @@ impl SelectItem for Item {
 
     fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let app = AppTheme::global(cx);
-        let path = self.path.clone().map(|path| widgets::muted(path, app).truncate());
-        v_flex().w_full().min_w_0().py(px(2.)).child(self.name.clone()).children(path)
+        let about = self.about.clone().map(|about| widgets::muted(about, app).w_full().whitespace_normal());
+        let place = self.place.clone().map(|place| widgets::muted(place, app).truncate());
+        v_flex().w_full().min_w_0().py(px(4.)).gap(px(2.)).child(self.name.clone()).children(about).children(place)
     }
 
     fn value(&self) -> &Self::Value {
@@ -262,6 +270,9 @@ impl ShellGroup {
         let Some(core) = self.core.as_ref().filter(|_| !self.busy) else { return };
         let asked = core.spawn(Core::shell(core.client.clone()));
         let looked = cx.background_spawn(async {
+            if let Some(paths) = trial().filter(|paths| paths.contains('\\')) {
+                return paths.split(';').map(str::to_owned).collect();
+            }
             finder::installed(cfg!(windows), std::env::var_os("PATH").as_deref(), &|name| std::env::var(name).ok(), &|path| path.exists())
         });
         self.asking = Some(cx.spawn_in(window, async move |this, cx| {
@@ -287,13 +298,20 @@ impl ShellGroup {
 
     /// Lists what there is, and marks what holds, or that the person is naming one.
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let named = |path: &String| Item { choice: Choice::Found(path.clone()), name: name_of(path).into(), path: Some(path.clone().into()) };
+        let all: Vec<_> = self.found.iter().map(String::as_str).collect();
+        let named = |path: &String| Item {
+            choice: Choice::Found(path.clone()),
+            name: name_of(path).into(),
+            about: about(path).map(|about| t(cx, about)),
+            place: place(path, &all).map(|place| place.to_owned().into()),
+        };
         // Where there is one alone, the choice of it is the automatic one.
         let found = Some(&self.found).filter(|found| found.len() > 1).into_iter().flatten().map(named);
-        let automatic = Item { choice: Choice::Automatic, name: t(cx, AUTOMATIC), path: self.found.first().map(|path| path.clone().into()) };
-        let own = Item { choice: Choice::Own, name: t(cx, OWN), path: None };
+        let item = |choice, name: &str, about: Option<SharedString>| Item { choice, name: t(cx, name), about, place: None };
+        let automatic = item(Choice::Automatic, AUTOMATIC, self.found.first().map(|path| name_of(path).into()));
+        let own = item(Choice::Own, OWN, None);
         let held = self.held.clone().unwrap_or_default();
-        let coys = (held.has_bash || held.command == COY_BASH).then(|| Item { choice: Choice::Coys, name: t(cx, COYS_BASH), path: Some(t(cx, ITS_TOOLS)) });
+        let coys = (held.has_bash || held.command == COY_BASH).then(|| item(Choice::Coys, COYS_BASH, Some(t(cx, ITS_TOOLS))));
         let items: Vec<_> = [automatic].into_iter().chain(coys).chain(found).chain([own]).collect();
         let choice = if self.entering { Choice::Own } else { held.choice(&self.found) };
         if choice == Choice::Own && !self.entering && self.path.read(cx).value() != held.command {
@@ -387,15 +405,20 @@ impl ShellGroup {
     fn rows(&self, held: &Held, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let own = self.entering || held.choice(&self.found) == Choice::Own;
         let ready = self.core.is_some() && !self.busy;
-        let select = Select::new(&self.list).id("command-shell").accessibility_label(t(cx, SHELL)).menu_width(px(440.)).disabled(!ready);
+        let select =
+            Select::new(&self.list).id("command-shell").accessibility_label(t(cx, SHELL)).menu_width(px(440.)).variable_item_height(true).disabled(!ready);
         let select = div().w(px(240.)).max_w_full().child(select);
         let used = held.in_use(&self.found);
-        let used = if used == COY_BASH { t(cx, COYS_BASH) } else { SharedString::from(used.to_owned()) };
-        let in_use = t_with(cx, IN_USE, &[("path", Arg::Str(&used))]);
+        // The list names it, unless Coy has chosen.
+        let in_use = held.command.is_empty().then(|| {
+            let name = if used == COY_BASH { t(cx, COYS_BASH) } else { SharedString::from(name_of(used)) };
+            widgets::muted(t_with(cx, IN_USE, &[("path", Arg::Str(&name))]), app)
+        });
+        let about = about(used).map(|about| widgets::muted(t(cx, about), app));
         // Why one that was found is not taken stands below it, for there is no field then.
         let refused = |here: bool, cx: &App| self.refused.filter(|_| here).map(|why| widgets::muted(t(cx, why), app).text_color(app.danger));
         let when = held.has_bash.then(|| widgets::muted(t(cx, NEW_SESSIONS), app));
-        let words = v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title(t(cx, SHELL), app)).child(widgets::muted(in_use, app));
+        let words = v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title(t(cx, SHELL), app)).children(in_use).children(about);
         let words = words.children(when).children(refused(!own, cx));
         let row = h_flex().w_full().flex_wrap().py(px(14.)).gap_x(px(24.)).gap_y(px(8.)).when(own, |row| row.border_b_1().border_color(app.border_muted));
         let mut rows = vec![row.child(words).child(select).into_any_element()];
@@ -432,7 +455,7 @@ impl Render for ShellGroup {
 mod tests {
     use super::{
         AUTOMATIC, CANNOT_RUN, COY_BASH, COYS_BASH, Choice, FOLDER, GROUP, Held, IN_USE, ITS_TOOLS, NEW_SESSIONS, NO_PATH, NO_SHELL, NOT_THERE,
-        ONLY_POWERSHELL, OWN, PATH, SHELL, UNREAD, is_powershell, refusal, unquoted,
+        ONLY_POWERSHELL, OWN, PATH, SHELL, UNREAD, about, is_powershell, refusal, unquoted,
     };
     use crate::strings::tests::untranslated;
 
@@ -502,6 +525,7 @@ mod tests {
         let words = [GROUP, SHELL, IN_USE, AUTOMATIC, OWN, PATH, NO_PATH, NOT_THERE, FOLDER, CANNOT_RUN, NO_SHELL, ONLY_POWERSHELL];
         let others =
             [COYS_BASH, ITS_TOOLS, NEW_SESSIONS, "Browse…", "Apply", "Checking…", UNREAD, "The setting could not be saved.", "Folder browsing is unavailable."];
-        assert_eq!(untranslated(words.into_iter().chain(others)), [] as [String; 0]);
+        let known = ["pwsh.exe", "powershell.exe"].map(|program| about(program).unwrap());
+        assert_eq!(untranslated(words.into_iter().chain(others).chain(known)), [] as [String; 0]);
     }
 }
