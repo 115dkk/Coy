@@ -1,11 +1,15 @@
 //! The model listing against `fixtures/providers/anthropic-models/cases.json`:
 //! Node's real `listModels` requests and Node's own normalizers on one roster.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use mixdog_core_api::domain::provider::ErrorKind;
 use mixdog_core_api::domain::provider::ModelListing;
 use mixdog_core_api::domain::provider::ProviderAdapter;
+use mixdog_core_api::domain::provider::ProviderError;
+use mixdog_core_api::domain::provider::WireRequest;
 use serde_json::Value;
 use serde_json::json;
 
@@ -15,10 +19,16 @@ use super::CapsLookup;
 use super::Flavor;
 use super::models::parse_listing;
 use super::tests::FixedKey;
+use super::tests::MemoryStore;
 use super::tests::Scripted;
 use super::tests::ScriptedHttp;
 use super::tests::config;
 use super::tests::cpu_bulk;
+use super::tests::oauth_adapter;
+use crate::providers::listing_row::testing::Replay;
+use crate::transport::Exchange;
+use crate::transport::http::HttpResponse;
+use crate::transport::http::HttpSend;
 
 /// No catalog metadata: the state Node's recorder ran in.
 fn empty_catalog() -> CapsLookup {
@@ -33,6 +43,65 @@ async fn a_listing_is_one_request_and_its_failure_is_the_typed_error() {
     assert_eq!(err.kind, ErrorKind::Auth);
     assert_eq!(http.sent().len(), 1, "no retry, no replay");
     assert!(adapter.models().is_some());
+}
+
+/// Anthropic's answer names a program beside each model that it covers, and a list without them is as good as before.
+#[tokio::test]
+async fn a_subscriptions_models_say_which_of_the_accounts_programs_covers_them() {
+    let programs = json!({ "program_badge_models": [
+        { "id": "claude-opus-5-6", "section": "main", "program_badge": { "message": "CVP: Defense Access", "variant": "neutral" } },
+        { "id": "claude-fable-5-2", "section": "main" },
+        { "id": "claude-not-listed", "program_badge": { "message": "CVP: Defense Access" } },
+    ] });
+    let listed = |status: u16, answer: Value| async move {
+        let http = Arc::new(Replay::new(move |request| match request.url.as_str() {
+            "https://api.anthropic.com/v1/models" => {
+                (200, json!({ "data": [{ "id": "claude-opus-5-6" }, { "id": "claude-fable-5-2" }, { "id": "claude-haiku-5-5" }] }).to_string().into_bytes())
+            }
+            "https://api.anthropic.com/api/claude_cli/bootstrap?entrypoint=cli&program_badges=1" => (status, answer.to_string().into_bytes()),
+            other => panic!("{other}"),
+        }));
+        let store = MemoryStore::signed_in();
+        oauth_adapter(http, store.clone())
+            .list_models()
+            .await
+            .expect("the models")
+            .into_iter()
+            .map(|model| (model.id, model.picker.access_programs))
+            .collect::<HashMap<_, _>>()
+    };
+    let of = |id: &str, programs: Option<&[&str]>| (id.to_owned(), programs.map(|names| names.iter().map(|&name| name.to_owned()).collect::<Vec<_>>()));
+    assert_eq!(
+        listed(200, programs).await,
+        HashMap::from([of("claude-opus-5-6", Some(&["CVP: Defense Access"])), of("claude-fable-5-2", Some(&[])), of("claude-haiku-5-5", None)])
+    );
+    let unsaid = HashMap::from(["claude-opus-5-6", "claude-fable-5-2", "claude-haiku-5-5"].map(|id| of(id, None)));
+    for (status, answer) in [(403, json!({ "error": { "type": "permission_error" } })), (200, json!({})), (200, json!("?"))] {
+        assert_eq!(listed(status, answer.clone()).await, unsaid, "{status} {answer}");
+    }
+}
+
+/// A network that never answers for the programs.
+struct NoWordOfPrograms(Replay);
+
+#[async_trait]
+impl HttpSend for NoWordOfPrograms {
+    async fn send(&self, request: WireRequest, exchange: Exchange) -> Result<HttpResponse, ProviderError> {
+        if request.url.contains("/bootstrap") {
+            std::future::pending::<()>().await;
+        }
+        self.0.send(request, exchange).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn programs_that_never_come_do_not_cost_the_catalog_its_list() {
+    let http = NoWordOfPrograms(Replay::new(|_| (200, json!({ "data": [{ "id": "claude-opus-5-6" }] }).to_string().into_bytes())));
+    let store = MemoryStore::signed_in();
+    let adapter = oauth_adapter(Arc::new(http), store.clone());
+    let listed =
+        mixdog_rt::time::timeout(crate::catalog::LIST_DEADLINE, adapter.list_models()).await.expect("before the catalog gives up").expect("the models");
+    assert_eq!(listed.iter().map(|model| (model.id.as_str(), &model.picker.access_programs)).collect::<Vec<_>>(), [("claude-opus-5-6", &None)]);
 }
 
 // Row normalization
