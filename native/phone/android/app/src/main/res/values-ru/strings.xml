@@ -1213,6 +1213,7 @@
     <string name="core_you_can_paste_a_whole_command_line">Можно вставить команду целиком со всеми аргументами.</string>
     <string name="core_you_can_use_an_http_https_or_socks5_address">Можно использовать адрес http, https или socks5.</string>
     <string name="core_you_don_t_have_access_to_this_resource">У вас нет доступа к этому ресурсу.</string>
+    <string name="core_your_account_s_access_access_does_not_seem_to">Похоже, доступа вашего аккаунта (%1$s) недостаточно: система защиты Claude сочла запрос связанным с кибербезопасностью и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью.</string>
     <string name="core_your_guide_is_deleted_and_coy_s_own_takes">Ваше руководство будет удалено. Вместо него будет использоваться стандартное руководство Coy.</string>
     <string name="core_your_name_or_role">Ваше имя или роль</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Следующее сообщение снова отправит всю беседу по полной цене.</string>

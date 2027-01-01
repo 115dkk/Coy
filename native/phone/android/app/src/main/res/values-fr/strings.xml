@@ -1179,6 +1179,7 @@
     <string name="core_you_can_paste_a_whole_command_line">Vous pouvez coller la ligne de commande complète.</string>
     <string name="core_you_can_use_an_http_https_or_socks5_address">Vous pouvez utiliser une adresse http, https ou socks5.</string>
     <string name="core_you_don_t_have_access_to_this_resource">Vous n\'avez pas accès à cette ressource.</string>
+    <string name="core_your_account_s_access_access_does_not_seem_to">L’accès de votre compte (%1$s) ne semble pas suffire : les protections de Claude ont interprété votre message comme un travail de cybersécurité et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle.</string>
     <string name="core_your_guide_is_deleted_and_coy_s_own_takes">Votre guide sera supprimé et remplacé par celui de Coy.</string>
     <string name="core_your_name_or_role">Votre nom ou rôle</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Votre prochain message renvoie toute la conversation, au prix fort.</string>

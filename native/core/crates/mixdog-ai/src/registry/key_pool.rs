@@ -887,6 +887,12 @@ impl ModelListing for KeyPoolAdapter {
         of_row(identity, &self.pool.engines.home().await)
     }
 
+    async fn roster_identity_of(&self, account: &str) -> RosterIdentity {
+        let Ok(engine) = self.pool.engines.pinned(account).await else { return RosterIdentity::default() };
+        let listing = engine.models().expect("a row's engine lists as the provider's own does");
+        of_row(listing.roster_identity().await, account)
+    }
+
     /// The listing of the engine pinned to the provider's current row: its credential is that row's for the whole fetch,
     /// so a list whose credential names no account is that row's.
     async fn list_roster(&self) -> Result<ListedRoster, ProviderError> {

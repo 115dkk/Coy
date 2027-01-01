@@ -179,9 +179,17 @@ internal fun Choice(icon: ImageVector, name: String, path: String?, chosen: Bool
     }
 }
 
-/** One of several of which one holds, in words alone. [beside]: how far they stand from its edges. */
+/** One of several of which one holds, in words alone. [more]: another fact beside [why]. [beside]: how far they stand from its edges. */
 @Composable
-internal fun Option(title: String, why: String?, chosen: Boolean, modifier: Modifier = Modifier, beside: Dp = 14.dp, onChoose: () -> Unit) {
+internal fun Option(
+    title: String,
+    why: String?,
+    chosen: Boolean,
+    modifier: Modifier = Modifier,
+    beside: Dp = 14.dp,
+    more: String? = null,
+    onChoose: () -> Unit,
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -193,7 +201,7 @@ internal fun Option(title: String, why: String?, chosen: Boolean, modifier: Modi
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, style = Type.entry.breaking)
-            if (why != null) Text(why, color = Coy.colors.muted, style = Type.body.breaking)
+            Facts(facts(why, more), color = Coy.colors.muted, style = Type.body.breaking)
         }
         Glyph(Icons.Check, Modifier.alpha(if (chosen) 1f else 0f), tint = Coy.colors.accent)
     }

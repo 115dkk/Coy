@@ -3074,6 +3074,12 @@ pub trait ModelListing: Send + Sync {
         RosterIdentity::default()
     }
 
+    /// [`Self::roster_identity`] of `account`, a roster account of the provider as [`AccountRouting::account_id`] names it: a session can
+    /// run on another account than the one whose models are listed.
+    async fn roster_identity_of(&self, _account: &str) -> RosterIdentity {
+        self.roster_identity().await
+    }
+
     /// The roster the catalog decided to show for this listing (its own fetch, a roster kept from an earlier one, or the
     /// seed), so a reader that answers from the listing's own rows describes exactly what the picker shows.
     fn show_roster(&self, _rows: &[ModelRecord]) {}

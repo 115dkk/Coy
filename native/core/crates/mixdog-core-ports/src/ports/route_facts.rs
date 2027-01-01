@@ -49,6 +49,12 @@ pub trait RouteFacts: Send + Sync {
     fn window_meta(&self, provider: &str, model: &str, meta: &Value) -> Option<Value>;
     /// `getModelMetadataSync(model, provider)` is non-null.
     fn catalog_knows(&self, model: &str, provider: &str) -> bool;
+    /// The access that the account has in Anthropic's Cyber Verification Program, by Anthropic's name (`CVP: Defense Access`): that for
+    /// `model`, or, where it does not cover this one, that for the other models. `account`: the roster account that is meant, where the
+    /// provider has several. `None` for an account that is not known to be in the program.
+    async fn cyber_access(&self, _provider: &str, _model: &str, _account: Option<&str>) -> Option<String> {
+        None
+    }
     /// `fastCapableFor(provider, meta, effort, params)`.
     fn fast_capable(&self, provider: &str, meta: &Value, effort: Option<&str>, params: &Value) -> bool;
     /// `ultrafastCapableFor(provider, meta)`.
@@ -227,6 +233,16 @@ impl RouteFacts for CatalogFacts {
         self.catalog.catalog_knows(model, provider)
     }
 
+    async fn cyber_access(&self, provider: &str, model: &str, account: Option<&str>) -> Option<String> {
+        let adapter = self.registered(provider)?;
+        let listing = adapter.models()?;
+        let identity = match account {
+            Some(account) => listing.roster_identity_of(account).await,
+            None => listing.roster_identity().await,
+        };
+        cyber_access_in(&self.catalog.models_listed_for(provider, &identity), model)
+    }
+
     fn fast_capable(&self, provider: &str, meta: &Value, effort: Option<&str>, params: &Value) -> bool {
         self.catalog.fast_capable(provider, meta, effort, params)
     }
@@ -279,6 +295,12 @@ impl RouteFacts for CatalogFacts {
         let model = pick_hosted_search_model(&self.catalog, config, &provider, Some(main_model.trim()));
         DefaultSearchFallback { route: model.map(|model| DefaultSearchRoute { provider, model }), reason: None }
     }
+}
+
+/// [`RouteFacts::cyber_access`] over the models that are kept for an account.
+fn cyber_access_in(rows: &[Value], model: &str) -> Option<String> {
+    let access = |row: &Value| row["accessPrograms"].as_array()?.iter().filter_map(Value::as_str).find(|name| name.starts_with("CVP")).map(str::to_owned);
+    rows.iter().find(|row| row["id"] == model).and_then(access).or_else(|| rows.iter().find_map(access))
 }
 
 fn is_hosted_search_provider(provider: &str) -> bool {
@@ -354,4 +376,23 @@ fn pick_hosted_search_model(catalog: &CatalogService, config: &Obj, provider: &s
         push(&mut capable, configured, None);
     }
     pick_quick_web_search_model(provider, &capable)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_model_that_the_program_does_not_cover_is_told_the_access_that_the_account_has_for_others() {
+        let row = |id: &str, programs: Value| json!({ "id": id, "accessPrograms": programs });
+        let rows =
+            [row("fable", json!([])), row("mythos", json!(["CVP: Red Team Access"])), row("opus", json!(["CVP: Defense Access"])), json!({ "id": "old" })];
+        let access = ["opus", "fable", "old", "unlisted"].map(|model| cyber_access_in(&rows, model));
+        let red = Some("CVP: Red Team Access");
+        assert_eq!(access.each_ref().map(Option::as_deref), [Some("CVP: Defense Access"), red, red, red]);
+        assert_eq!(cyber_access_in(&[row("sol", json!(["standard", "daybreak_blue"]))], "sol"), None, "another program is none of it");
+        assert_eq!(cyber_access_in(&[], "opus"), None);
+    }
 }

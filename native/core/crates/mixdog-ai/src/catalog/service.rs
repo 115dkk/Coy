@@ -418,6 +418,12 @@ impl CatalogService {
         self.rosters.load().cached_models(provider)
     }
 
+    /// The models that `provider` listed for `identity`, whichever account is signed in now: what they say of an account is true of this
+    /// one. Empty where no such list is kept.
+    pub fn models_listed_for(&self, provider: &str, identity: &mixdog_core_api::domain::provider::RosterIdentity) -> Arc<[serde_json::Value]> {
+        super::oauth_cache::roster_key(identity).map_or_else(|| Arc::from([]), |key| self.rosters.load().rows_of(provider, &key))
+    }
+
     /// The file of the roster the signed-in identity's listing keeps for `provider`, for a reader that parses the file itself:
     /// none when the provider keeps none or no identity is known (nothing is then served).
     pub fn roster_file(&self, provider: &str) -> Option<String> {

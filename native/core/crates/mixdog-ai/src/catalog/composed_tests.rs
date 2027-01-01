@@ -252,3 +252,34 @@ async fn a_declared_ladder_is_shared_by_picker_and_request_check() {
     assert_eq!(shown("gemini-9-argon-20260601"), all, "an undated row's ladder is only offered to a dated id");
     assert_eq!(traits.thinking("gemini-9-argon-20260601"), Thinking::Unspecified);
 }
+
+/// What a kept list says of an account is told of that account alone, whoever is signed in by now.
+#[tokio::test]
+async fn the_kept_models_are_those_of_the_identity_that_they_were_listed_for() {
+    use mixdog_core_api::domain::provider::{ModelListing, ModelRecord, RosterIdentity};
+
+    use super::{ModelSource, OauthModelCache};
+    const PROVIDER: &str = "anthropic-oauth";
+    struct Listed(RosterIdentity);
+    #[async_trait]
+    impl ModelListing for Listed {
+        async fn roster_identity(&self) -> RosterIdentity {
+            self.0.clone()
+        }
+        async fn list_models(&self) -> Result<Vec<ModelRecord>, ProviderError> {
+            Ok(vec![ModelRecord::new("claude-opus-5-6")])
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b] = ["user-a", "user-b"].map(|user| RosterIdentity { account: Some(super::account_fingerprint(&[user])), ..Default::default() });
+    let cache = OauthModelCache::new(dir.path().to_path_buf(), io());
+    ModelSource::new(PROVIDER.into(), Arc::new(Listed(a.clone()))).with_oauth_cache(cache).list().await.unwrap();
+    let http = Arc::new(Tables { asked: Mutex::new(Vec::new()), failing: true });
+    let service =
+        CatalogService::composed(CatalogSnapshot::default(), Vec::new(), http, dir.path().to_path_buf(), io(), mixdog_rt::testing::tokens().cpu_bulk).await;
+    for signed_in in [&a, &b] {
+        service.sign_in_roster(PROVIDER, &super::roster_key(signed_in).unwrap());
+        let kept = [&a, &b, &RosterIdentity::default()].map(|identity| service.models_listed_for(PROVIDER, identity).len());
+        assert_eq!(kept, [1, 0, 0]);
+    }
+}

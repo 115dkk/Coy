@@ -35,8 +35,11 @@ enum class NoWay {
 /** The models of a provider that a stopped conversation can go on in, or that a setting can have. */
 data class ModelGroup(val provider: String, val name: String, val models: List<ModelName>)
 
-/** [efforts]: how much it can be told to think, by the ids of the core. None where it cannot be told, or where nobody chooses it. */
-data class ModelName(val id: String, val name: String, val efforts: List<String> = emptyList())
+/**
+ * [efforts]: how much it can be told to think, by the ids of the core. None where it cannot be told, or where nobody chooses it.
+ * [mark]: the access program that the account has for it, by its provider's name (`CVP: Defense Access`).
+ */
+data class ModelName(val id: String, val name: String, val efforts: List<String> = emptyList(), val mark: String? = null)
 
 /** The models of a computer, as far as they have been read. */
 sealed interface ModelsRead {

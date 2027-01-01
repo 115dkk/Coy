@@ -275,6 +275,18 @@ async fn without_a_bound_rotation_the_current_account_sends_on_its_pinned_engine
     assert_eq!(*a.states.lock().unwrap(), [true], "A is sent the state it produced");
 }
 
+/// What the listed models say of the account is true of the current one alone, also while a session runs on another.
+#[tokio::test]
+async fn an_account_is_told_from_the_one_whose_models_are_listed() {
+    let lists = |text| Arc::new(Engine { listing: Some(Arc::default()), ..Arc::into_inner(engine(text, None)).unwrap() });
+    let (primary, a, b) = (lists("primary"), lists("a"), lists("b"));
+    let pool = KeyPoolAdapter::with_engines(PROVIDER, primary, engines(None, &[(ID_A, &a), (ID_B, &b)]));
+    let listing = pool.models().expect("the provider lists");
+    let current = listing.list_roster().await.unwrap().identity;
+    assert_eq!(listing.roster_identity_of(ID_A).await, current);
+    assert_ne!(listing.roster_identity_of(ID_B).await, current);
+}
+
 /// Counts go out where the session's own next send goes out: on the account its history binds it to or the route is pinned
 /// to, not on the one selected now. A session that is bound to none, or whose account cannot serve, is counted nowhere.
 #[tokio::test]

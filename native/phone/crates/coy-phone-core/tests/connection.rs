@@ -2322,11 +2322,26 @@ fn ways(app: &App) -> Vec<WayOn> {
 /// What the core has to pick from: Anthropic's by the plan and by a key, and ChatGPT's.
 fn models() -> Value {
     json!([
-        { "provider": "anthropic-oauth", "id": "claude-opus-5-6", "display": "Claude Opus 5.6" },
+        { "provider": "anthropic-oauth", "id": "claude-opus-5-6", "display": "Claude Opus 5.6", "accessPrograms": ["CVP: Defense Access"] },
         { "provider": "anthropic", "id": "claude-opus-5-6", "display": "Claude Opus 5.6" },
         { "provider": "openai-oauth", "id": "gpt-6.3-astra", "display": "GPT-6.3 Astra", "effortOptions": [{ "value": "low" }, { "value": "high" }],
+          "modelParameterOptions": [{ "id": "daybreak", "options": [{ "value": "off" }, { "value": "on" }] }],
           "savedEffort": "low", "savedModelParameters": { "daybreak": "on" } },
     ])
+}
+
+#[tokio::test]
+async fn a_model_says_which_access_program_the_account_has_for_it() {
+    let (_net, phone, _app, mut core) = reading().await;
+    let listing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.models().await }
+    });
+    let call = core.asked("model/list").await;
+    core.answer(&call, models());
+    let listed = soon("the models", listing).await.unwrap().unwrap();
+    let marks: Vec<_> = listed.iter().flat_map(|provider| &provider.models).map(|model| model.mark.as_deref()).collect();
+    assert_eq!(marks, [Some("CVP: Defense Access"), None, Some("Daybreak")]);
 }
 
 #[tokio::test]

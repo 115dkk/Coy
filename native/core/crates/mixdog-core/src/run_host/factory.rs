@@ -285,6 +285,11 @@ pub trait RunParts: Send + Sync + 'static {
         None
     }
 
+    /// `RouteFacts::cyber_access`; a host without route facts knows of none.
+    async fn cyber_access(&self, _provider: &str, _model: &str, _account: Option<&str>) -> Option<String> {
+        None
+    }
+
     /// Reads the thread's current live session header, if available.
     fn live_header(&self, _thread: &ThreadId) -> Option<mixdog_store::schema::record::Header> {
         None
