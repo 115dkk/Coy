@@ -1,7 +1,5 @@
-//! Settings, General: dictation. Whether the message field has the button, which model writes down what is said, the names that are often misheard,
+//! Settings, Dictation: whether the message field has the button, which model writes down what is said, the names that are often misheard,
 //! and what all of it takes on the disk.
-
-use std::time::Duration;
 
 use coy_i18n::Arg;
 use gpui_kit::component::button::ButtonVariant;
@@ -11,9 +9,9 @@ use gpui_kit::component::{Disableable, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::Dictation;
 use super::models::At;
 use super::status::{Status, Vocabulary};
-use super::{Dictation, NAME};
 use crate::confirm::{self, Question};
 use crate::extensions::title;
 use crate::prefs::Prefs;
@@ -30,9 +28,6 @@ const DISK: &str = "Disk usage";
 const REMOVE_ALL: &str = "Remove all…";
 const REMOVE_QUESTION: (&str, &str) = ("Remove all models for dictation", "This frees {{size}}. To dictate again, a model has to be downloaded again.");
 
-/// The parts of the page that ask the core first are there after this. The person scrolls as they like then.
-const SETTLED: Duration = Duration::from_millis(1_200);
-
 /// A list stays as high as this, and is scrolled.
 const LIST: Pixels = px(232.);
 /// A line of the list is no wider than this, or its button stands far from its name.
@@ -41,10 +36,6 @@ const LINE: Pixels = px(600.);
 pub struct Section {
     term: Entity<InputState>,
     list: ScrollHandle,
-    /// The page that this is a part of.
-    scroll: ScrollHandle,
-    /// Somebody was led here, and it stays in view until what stands above it on the page has come.
-    led: Option<Task<()>>,
     _follows: [Subscription; 3],
 }
 
@@ -62,7 +53,7 @@ impl Vocabulary {
 }
 
 impl Section {
-    pub fn new(scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hint = t(cx, "Name or term");
         let term = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let dictation = Dictation::shared(cx);
@@ -76,16 +67,7 @@ impl Section {
             cx.observe_global::<Prefs>(|_, cx| cx.notify()),
         ];
         dictation.update(cx, Dictation::read);
-        Section { term, list: ScrollHandle::new(), scroll, led: None, _follows: follows }
-    }
-
-    /// Moves the page so that this is seen.
-    pub fn is_led_to(&mut self, cx: &mut Context<Self>) {
-        self.led = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SETTLED).await;
-            let _ = this.update(cx, |section, _| section.led = None);
-        }));
-        cx.notify();
+        Section { term, list: ScrollHandle::new(), _follows: follows }
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,8 +151,8 @@ impl Render for Section {
             rows.push(self.vocabulary(status, !takes_room, &app, cx));
         }
         rows.extend(status.as_ref().filter(|_| takes_room).map(|status| self.disk(status, free, &app, cx)));
-        let led = self.led.is_some().then(|| widgets::shows_itself(self.scroll.clone()));
-        div().relative().w_full().child(widgets::group(t(cx, NAME), None, rows, &app)).children(led)
+        // The title of the page already says what it is about.
+        widgets::card(rows, &app)
     }
 }
 

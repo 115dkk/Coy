@@ -28,7 +28,7 @@ use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::transcript::{KEY_CONTEXT, TEXT_INSET};
 
-/// The setting's title and what it does (Settings, General).
+/// The setting's title and what it does (Settings, Appearance).
 pub const SETTING: (&str, &str) = ("Message list", "Shows where your messages are as dots beside the chat.");
 
 /// The most dots there are.

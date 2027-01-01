@@ -384,6 +384,7 @@
     <string name="core_connects_through_proxy_which_the_environment_variable_variable_names">Connects through %1$s, which the environment variable %2$s names.</string>
     <string name="core_content_search">Content search</string>
     <string name="core_contents_differ">Contents differ</string>
+    <string name="core_context">Context</string>
     <string name="core_context_too_long">context too long</string>
     <string name="core_conversation">Conversation</string>
     <string name="core_conversation_history">Conversation history</string>

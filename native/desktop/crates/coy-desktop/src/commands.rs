@@ -38,8 +38,6 @@ pub enum Command {
     Page(Category),
     /// The list of the hooks, which stands on the page of the skills and plugins.
     Hooks,
-    /// The part of the settings about speaking into the message field. Agents lead there.
-    Dictation,
 }
 
 pub struct Entry {
@@ -76,7 +74,7 @@ pub const ALL: [Entry; 29] = [
     page(Category::Instructions, "instructions", &[], "Instructions"),
     page(Category::Memory, "memory", &["memories"], "Memory"),
     page(Category::AutoMode, "automode", &["auto-mode"], "Auto mode"),
-    page(Category::CommandRules, "permissions", &["allow", "deny"], "Command permissions"),
+    page(Category::Commands, "permissions", &["allow", "deny"], "Command permissions"),
     page(Category::Phone, "phone", &[], "Connect a phone, or remove one"),
     page(Category::Mcp, "mcp", &[], "Manage MCP servers and tools"),
     page(Category::Agents, "agents", &[], "Sub-agents"),

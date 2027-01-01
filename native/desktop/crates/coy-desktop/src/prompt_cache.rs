@@ -1,7 +1,7 @@
-//! Settings, General, Prompt cache (ADR 0026). While the provider holds what it has read of a conversation, a message is cheap; once it
+//! Settings, Context, Prompt cache (ADR 0026). While the provider holds what it has read of a conversation, a message is cheap; once it
 //! is gone, the whole conversation is paid for again. Here the person chooses whether Coy holds it over a break, how long before its
 //! end, and what becomes of a conversation whose cache is gone. The core does all of it, and says with its answer which of the
-//! choices do anything: a summary needs Auto-compact (`general.rs`).
+//! choices do anything: a summary needs Auto-compact (`context_page.rs`).
 
 use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;

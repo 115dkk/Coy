@@ -566,6 +566,7 @@
   "Delete their copies of changed files too": "そのセッションで変更したファイルのコピーも削除",
   "Describe how to use this skill.": "このスキルの使い方を説明してください。",
   "Development experience": "開発経験",
+  "Dictation": "音声入力",
   "Dictate into the message field": "メッセージ入力欄で音声入力",
   "Dictating into “{{title}}”": "「{{title}}」に音声入力中",
   "Dictation could not be started. Try again.": "音声入力を開始できませんでした。もう一度お試しください。",

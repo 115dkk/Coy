@@ -116,7 +116,7 @@ The conversation has a card for the files. On the phone they are for, it shows h
 
 ## Change the PC's settings
 
-Open the app's settings, choose the PC and tap **Settings of this computer**. You can change most of what the PC's own window offers: auto mode, allowed and forbidden commands, ultracode, instructions, agents and their models, MCP servers, skills, plugins, [hooks](#switch-hooks-off), notifications and the general page. A change is saved on the PC at once and counts there as if you had made it in the window.
+Open the app's settings, choose the PC and tap **Settings of this computer**. You can change most of what the PC's own window offers: the context and the prompt cache, instructions, agents and their models, ultracode, auto mode, allowed and forbidden commands, MCP servers, skills, plugins, [hooks](#switch-hooks-off), notifications, storage and the general page. A change is saved on the PC at once and counts there as if you had made it in the window.
 
 If something was edited on the PC while you had it open on the phone, Coy keeps the PC's version and says so. Lists such as the allowed commands keep entries that were added on the PC meanwhile.
 

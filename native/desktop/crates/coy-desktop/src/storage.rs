@@ -1,5 +1,6 @@
 //! Settings, Storage: what Coy's data takes on the disk, by kind, and deleting parts of it by choice. The core measures, judges what can go, and
-//! deletes (`storage/*`). One deletion runs at a time, whichever window or phone has started it, and all of them show it.
+//! deletes (`storage/*`). One deletion runs at a time, whichever window or phone has started it, and all of them show it. Below that stand what goes
+//! by itself: how long sessions are kept (`retention.rs`), and the folders that tasks have for themselves (`task_folder/list.rs`).
 //!
 //! [`known`] has what the core has told, [`listing`] a list and the choice in it, [`question`] what is asked before something goes. This is the way to
 //! the core and from one view to the other; [`draw`] and [`rows`] are how the two views look.
@@ -30,8 +31,10 @@ use crate::confirm;
 use crate::connection::Core;
 use crate::extensions::{call, is_escape};
 use crate::prefs::Prefs;
+use crate::retention::SessionsGroup;
 use crate::settings::Place;
 use crate::strings::{I18n, t};
+use crate::task_folder::list::TaskFolders;
 use crate::theme::AppTheme;
 use crate::widgets;
 
@@ -121,6 +124,9 @@ pub struct StoragePanel {
     /// Counts the connections: an answer of an earlier one says nothing about this one.
     link: usize,
     known: Known,
+    /// Made when the page is first drawn.
+    sessions: Option<Entity<SessionsGroup>>,
+    folders: Entity<TaskFolders>,
     view: View,
     place: Place,
     /// The page is on the screen.
@@ -146,6 +152,8 @@ impl StoragePanel {
             core: None,
             link: 0,
             known: Known::default(),
+            sessions: None,
+            folders: cx.new(|cx| TaskFolders::new(None, cx)),
             view: View::Overview,
             place,
             here: true,
@@ -164,6 +172,10 @@ impl StoragePanel {
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.link += 1;
+        if let Some(sessions) = &self.sessions {
+            sessions.update(cx, |sessions, cx| sessions.set_core(core.clone(), cx));
+        }
+        self.folders.update(cx, |folders, cx| folders.set_core(core.clone(), cx));
         self.core = core;
         self.known.relink();
         (self.looking, self.starting, self.unread) = (None, false, None);
@@ -178,7 +190,15 @@ impl StoragePanel {
         // The first view leaves the keys to the page.
         self.refocus = self.fills();
         self.error = None;
+        self.folders.update(cx, |folders, cx| folders.read(cx));
         self.reread(cx);
+    }
+
+    /// How long sessions are kept may be something else now.
+    pub fn section_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(sessions) = &self.sessions {
+            sessions.update(cx, |sessions, cx| sessions.read(cx));
+        }
     }
 
     /// Another page is shown.
@@ -466,8 +486,10 @@ impl Render for StoragePanel {
                 }
             }))
         });
+        let core = self.core.clone();
+        let sessions = self.sessions.get_or_insert_with(|| cx.new(|cx| SessionsGroup::new(core, window, cx))).clone();
         match &self.view {
-            View::Overview => page.child(self.overview(&app, cx)),
+            View::Overview => page.gap(px(24.)).child(self.overview(&app, cx)).child(sessions).child(self.folders.clone()),
             View::List(open) => page.child(self.list(open, &app, window, cx)),
         }
     }

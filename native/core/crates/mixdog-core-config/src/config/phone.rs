@@ -12,7 +12,7 @@ use super::ConfigEdit;
 /// computer leaves alone what it does not know.
 const SECTIONS: [&str; 4] = [super::auto_mode::SECTION, super::command_rules::SECTION, super::ultracode::SECTION, mixdog_ai::service::common_context::SECTION];
 
-/// How long conversations are kept (Settings, General).
+/// How long conversations are kept (Settings, Storage).
 const KEPT: [&str; 3] = [keys::DESKTOP_SESSION_AUTO_ARCHIVE_DAYS, keys::DESKTOP_SESSION_AUTO_DELETE_DAYS, keys::DESKTOP_SESSION_AUTO_DELETE_CHECKPOINTS];
 
 pub(super) fn is_section(path: &str) -> bool {

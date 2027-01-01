@@ -565,6 +565,7 @@
   "Delete their copies of changed files too": "同时删除这些会话在修改文件前保存的副本",
   "Describe how to use this skill.": "请说明如何使用此技能。",
   "Development experience": "开发经验",
+  "Dictation": "语音输入",
   "Dictate into the message field": "在消息输入框中使用语音输入",
   "Dictating into “{{title}}”": "正在“{{title}}”中使用语音输入",
   "Dictation could not be started. Try again.": "无法启动语音输入。请重试。",

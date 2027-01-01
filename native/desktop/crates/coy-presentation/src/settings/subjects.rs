@@ -1,6 +1,7 @@
 use super::*;
 use SettingChange::*;
 use agents::{Agent, EXPLORE, MAINTAINER, Told};
+use mixdog_app_protocol::v2::stopped::{StoppedBy, WhenStoppedSettings};
 use plugins::Plugin;
 use servers::Server;
 use skills::{Skill, Source};
@@ -39,6 +40,31 @@ fn agent_list(agents: &[Agent]) -> Vec<SettingsGroup> {
         }
     }
     groups
+}
+/// What holds for the head and for every agent when an answer or a limit has stopped one.
+async fn when_stopped(c: Client<'_>) -> Result<Vec<SettingsGroup>> {
+    let mut groups = vec![];
+    if let Some(answer) = optional(get(c, "config/getWhenStopped").await)?
+        && let Ok(held) = serde_json::from_value::<WhenStoppedSettings>(answer)
+    {
+        let choices = stopped::CHOICES.map(|(by, title, help)| option(wire(by), title).help(help));
+        let who = one("by", stopped::WHO, wire(held.by), choices).under(held.unread.then(|| say(words::THE_SAVED_CHOICE_COULD_NOT_BE_READ)));
+        let route = held.route.and_then(|r| routes::RouteLabel::from_value(&json!(r)));
+        let pick = model("route", words::MODEL, route.as_ref(), None).help(if route.is_none() { stopped::PICK_FIRST } else { stopped::PICKED[0] });
+        groups.push(group(stopped::TITLE, vec![who, pick]).help(stopped::ABOUT));
+    }
+    if let Some(stored) = optional(config(c, &[resume::KEY]).await)? {
+        groups.push(group("", vec![switch(resume::KEY, resume::TITLE, resume::is_on(&json!({"config":stored})))]));
+    }
+    Ok(groups)
+}
+fn stopped_call(key: &str, change: SettingChange) -> Result<Call> {
+    Ok(match (key, change) {
+        ("by", Chosen(v)) => ("config/setWhenStopped", json!({"input":{key:v}})),
+        ("route", Model(Some(v))) => ("config/setWhenStopped", json!({"input":{"by":StoppedBy::Model,key:v}})),
+        (resume::KEY, On(v)) => ("config/value/write", json!({"path":key,"value":v})),
+        _ => return Err(invalid()),
+    })
 }
 async fn agent_page(c: Client<'_>, id: &str, a: Agent) -> Result<SettingsPage> {
     if let Some(plugin) = a.plugin {
@@ -199,7 +225,7 @@ fn plugin_page(id: &str, p: Plugin) -> SettingsPage {
 }
 pub(super) async fn read(c: Client<'_>, id: &str, category: &str, key: &str, title: &'static str) -> Result<SettingsPage> {
     let groups = match (category, key) {
-        ("agents", "") => agent_list(&agents(c)?),
+        ("agents", "") => agent_list(&agents(c)?).into_iter().chain(when_stopped(c).await?).collect(),
         ("agents", _) => return agent_page(c, id, agent(c, key)?).await,
         ("mcp", "new") => return Ok(new_server()),
         ("mcp", "") => {
@@ -305,10 +331,11 @@ async fn skill_call(c: Client<'_>, id: &str, key: &str, change: SettingChange, s
     })
 }
 pub(super) async fn write(c: Client<'_>, category: &str, id: &str, key: &str, change: SettingChange, seen: Option<&SettingsPage>) -> Result<bool> {
-    if id.is_empty() {
+    if id.is_empty() && category != "agents" {
         return Err(Refused::Gone);
     }
     let (method, params) = match category {
+        "agents" if id.is_empty() => stopped_call(key, change)?,
         "agents" => agent_call(c, id, key, change, seen).await?,
         "mcp" => server_call(c, id, key, change).await?,
         "skills" => skill_call(c, id, key, change, seen).await?,

@@ -566,6 +566,7 @@
   "Delete their copies of changed files too": "一併刪除這些工作階段在修改檔案前儲存的副本",
   "Describe how to use this skill.": "請說明如何使用此技能。",
   "Development experience": "開發經驗",
+  "Dictation": "語音輸入",
   "Dictate into the message field": "在訊息輸入框使用語音輸入",
   "Dictating into “{{title}}”": "正在「{{title}}」中使用語音輸入",
   "Dictation could not be started. Try again.": "無法啟動語音輸入。請再試一次。",

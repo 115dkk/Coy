@@ -465,7 +465,7 @@ impl Composer {
             Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
             Command::Goal => self.goal.update(cx, |goal, cx| goal.write(None, window, cx)),
             Command::Automations => cx.emit(ComposerEvent::Automations),
-            Command::SideChat | Command::Dictation => {}
+            Command::SideChat => {}
         }
         cx.notify();
     }

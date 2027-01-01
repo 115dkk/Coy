@@ -993,7 +993,7 @@ impl Real {
                 .persisted(self.core_state.clone()),
             );
             let now: Arc<dyn Fn() -> f64 + Send + Sync> = Arc::new(mixdog_core_session::session::sub_agent_retention::now_ms);
-            // Settings → General → Sessions (`startSessionRetentionSchedule`, desktop-service.ts:1128): its own record over the same config; a pass every interval while this PC is idle.
+            // Settings → Storage → Sessions (`startSessionRetentionSchedule`, desktop-service.ts:1128): its own record over the same config; a pass every interval while this PC is idle.
             let record = Arc::new(mixdog_core_session::session::thread_settings::ConfigArchiveRetention::new(
                 self.config.clone(),
                 Arc::new(|| mixdog_rt::utc_now!().timestamp_millis()),

@@ -1,13 +1,6 @@
+//! What the computer knows of the person, and the proxy: what has no subject of its own (docs/adr/0065).
 use super::*;
-use crate::reading::short_tokens;
 use SettingChange::*;
-use mixdog_app_protocol::v2::{
-    cache::{CacheRule, PromptCacheSettings},
-    stopped::{StoppedBy, WhenStoppedSettings},
-};
-use mixdog_protocol::config::keys::{
-    DESKTOP_SESSION_AUTO_ARCHIVE_DAYS as ARCHIVE, DESKTOP_SESSION_AUTO_DELETE_CHECKPOINTS as COPIES, DESKTOP_SESSION_AUTO_DELETE_DAYS as DELETE,
-};
 
 pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<SettingsPage> {
     let mut groups = vec![];
@@ -51,107 +44,10 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
     {
         groups.push(proxy_group(held, checked));
     }
-    if let Some(shell) = optional(get(c, "config/getSystemShell").await)?.as_ref().and_then(shell::choice) {
-        groups.push(group(shell::GROUP, vec![shell]));
-    }
-    let stored = optional(config(c, &[resume::KEY, context::SECTION, ARCHIVE, DELETE, COPIES]).await)?;
-    if let Some(s) = &stored {
-        groups.push(group(words::CONVERSATION, vec![switch(resume::KEY, resume::TITLE, resume::is_on(&json!({"config":s})))]));
-    }
-    let prompt_cache = optional(get(c, "config/getPromptCacheSettings").await)?.and_then(|answer| serde_json::from_value(answer).ok());
-    if let Some(held) = &prompt_cache {
-        groups.push(cache_group(held));
-    }
-    if let Some(s) = &stored {
-        groups.push(context_group(context::Common::read(&s[context::SECTION])));
-    }
-    if let Some(answer) = optional(get(c, "config/getCompactionSettings").await)? {
-        groups.push(group(
-            words::COMPACTION,
-            profile::COMPACTION
-                .iter()
-                .enumerate()
-                .map(|(i, (key, title, help))| {
-                    switch(key, *title, answer[*key] != false).help(*help).enabled(i == 0 || answer[profile::COMPACTION[0].0] != false)
-                })
-                .collect(),
-        ));
-    }
-    if let Some(answer) = optional(get(c, "config/getWhenStopped").await)?
-        && let Ok(held) = serde_json::from_value::<WhenStoppedSettings>(answer)
-    {
-        let choices = stopped::CHOICES.map(|(by, title, help)| option(wire(by), title).help(help));
-        let who = one("by", stopped::WHO, wire(held.by), choices).under(held.unread.then(|| say(words::THE_SAVED_CHOICE_COULD_NOT_BE_READ)));
-        let route = held.route.and_then(|r| routes::RouteLabel::from_value(&json!(r)));
-        let pick = model("route", words::MODEL, route.as_ref(), None).help(if route.is_none() { stopped::PICK_FIRST } else { stopped::PICKED[0] });
-        groups.push(group(stopped::TITLE, vec![who, pick]).help(stopped::ABOUT));
-    }
-    if let Some(s) = stored {
-        groups.push(sessions(retention::Kept::read(&s)));
-    }
     if groups.is_empty() {
         return Err(Refused::OldComputer);
     }
-    Ok(SettingsPage { prompt_cache, ..sheet("general", words::GENERAL, groups) })
-}
-fn sessions(held: retention::Kept) -> SettingsGroup {
-    let days = |id, title, chosen: Option<i64>, values: &[i64]| {
-        one(id, title, chosen.map(|n| n.to_string()).unwrap_or_default(), values.iter().map(|n| option(*n, retention::label(*n))))
-    };
-    let archive = days(ARCHIVE, retention::ARCHIVE, held.archive, &retention::ARCHIVE_AFTER);
-    let mut delete = days(DELETE, retention::DELETE, held.delete, &retention::DELETE_AFTER).help(words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED);
-    if !held.deletes() {
-        delete = delete.asks(words::DELETE_ARCHIVED_SESSIONS_AUTOMATICALLY, words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED, words::TURN_ON);
-    }
-    let copies = switch(COPIES, words::DELETE_THEIR_COPIES_OF_CHANGED_FILES_TOO, held.copies).enabled(held.deletes()).help(if held.deletes() {
-        words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM_SO
-    } else {
-        words::SET_A_DELETION_PERIOD_FOR_ARCHIVED_SESSIONS
-    });
-    group(words::SESSIONS, vec![archive, delete, copies]).help(words::SESSIONS_THAT_ARE_OPEN_OR_STILL_WORKING)
-}
-fn context_group(held: context::Common) -> SettingsGroup {
-    use context::*;
-    let id = |c: Common| match c {
-        Common::Largest => "max".to_owned(),
-        Common::UpTo(n) => n.to_string(),
-    };
-    let options = choices(held).into_iter().map(|c| {
-        let label = match c {
-            Common::Largest => say(words::AS_LARGE_AS_THE_MODEL_HAS),
-            Common::UpTo(n) => say(if c == DEFAULT { words::UP_TO_SIZE_DEFAULT } else { words::UP_TO_SIZE }).with("size", short_tokens(n)),
-        };
-        option(id(c), label).help(c.does())
-    });
-    group(words::CONTEXT_SIZE, vec![one(SECTION, TITLE, id(held), options).help(held.does())]).help(COST)
-}
-fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
-    use cache::*;
-    let on = held.rule != CacheRule::Off;
-    let time = |ttl| {
-        let seconds = lead(held, held.share, ttl) / 1000;
-        format!("{}:{:02}", seconds / 60, seconds % 60)
-    };
-    let when = say(words::HOUR_BEFORE_THE_END_OF_AN_HOUR).with("hour", time(HOUR_MS)).with("five", time(FIVE_MINUTES_MS));
-    let keep = switch("keep", words::MANAGE_THE_CACHE_BEFORE_IT_ENDS, on);
-    let share = item("share", words::WHEN_TO_ACT, SettingKind::Number { value: held.share.into(), least: SHARES.0.into(), most: SHARES.1.into() })
-        .enabled(on)
-        .help(when);
-    let before = one("before", words::BEFORE_THE_CACHE_ENDS, wire(held.before), BEFORE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
-        .enabled(on)
-        .help(if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE });
-    let stopped = asks_when_stopped(held).then(|| {
-        one(
-            "whenStopped",
-            words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS,
-            wire(held.when_stopped),
-            WHEN_STOPPED.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)),
-        )
-        .help(if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE })
-    });
-    let gone = one("whenGone", words::WHEN_THE_CACHE_IS_GONE, wire(held.when_gone), WHEN_GONE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
-        .help(if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE });
-    group(words::PROMPT_CACHE, [Some(keep), Some(share), Some(before), stopped, Some(gone)].into_iter().flatten().collect())
+    Ok(sheet("general", words::GENERAL, groups))
 }
 async fn proxy(c: Client<'_>, method: &str, patch: Option<Value>) -> Result<Value> {
     let mut params = json!({});
@@ -180,7 +76,6 @@ pub(super) async fn write(c: Client<'_>, key: &str, change: SettingChange) -> Re
         ("title", Text(v)) => ("config/setProfile", json!({"input":{key:v.trim()}})),
         ("experienceLevel" | "language", Chosen(v)) => ("config/setProfile", json!({"input":{key:v}})),
         ("style", Chosen(v)) => ("thread/setOutputStyle", json!({"value":v})),
-        ("command", Chosen(v)) => ("config/setSystemShell", json!({"input":{key:v}})),
         ("mode", Chosen(v)) if network::CHOICES.iter().any(|(m, _)| wire(m) == v) => ("config/setNetworkProxy", json!({key:v})),
         ("url", Text(v)) => {
             if v.trim().is_empty() {
@@ -193,26 +88,6 @@ pub(super) async fn write(c: Client<'_>, key: &str, change: SettingChange) -> Re
         }
         ("exceptions", Text(v)) => ("config/setNetworkProxy", json!({key:v.trim()})),
         ("check", Pressed) => ("config/testNetworkProxy", Value::Null),
-        (ARCHIVE | DELETE, Chosen(v)) => {
-            let n = v.parse::<i64>().map_err(|_| invalid())?;
-            let choices: &[i64] = if key == ARCHIVE { &retention::ARCHIVE_AFTER } else { &retention::DELETE_AFTER };
-            if !choices.contains(&n) {
-                return Err(invalid());
-            }
-            ("config/value/write", json!({"path":key,"value":n}))
-        }
-        (COPIES | resume::KEY, On(v)) => ("config/value/write", json!({"path":key,"value":v})),
-        (context::SECTION, Chosen(v)) => {
-            let common = if v == "max" { context::Common::Largest } else { context::Common::UpTo(v.parse().ok().filter(|n| *n > 0).ok_or_else(invalid)?) };
-            merge(c, key, common.write(None)).await?;
-            return read(c, None).await;
-        }
-        ("keep", On(on)) => ("config/setPromptCacheSettings", json!({"input":{key:on}})),
-        ("share", Amount(n)) => ("config/setPromptCacheSettings", json!({"input":{key:n.clamp(cache::SHARES.0.into(),cache::SHARES.1.into())}})),
-        ("before" | "whenStopped" | "whenGone", Chosen(v)) => ("config/setPromptCacheSettings", json!({"input":{key:v}})),
-        ("by", Chosen(v)) => ("config/setWhenStopped", json!({"input":{key:v}})),
-        ("route", Model(Some(v))) => ("config/setWhenStopped", json!({"input":{"by":StoppedBy::Model,key:v}})),
-        (_, On(on)) if profile::COMPACTION.iter().any(|s| s.0 == key) => ("config/setCompactionSettings", json!({"input":{key:on}})),
         _ => return Err(invalid()),
     };
     match method {
@@ -223,32 +98,7 @@ pub(super) async fn write(c: Client<'_>, key: &str, change: SettingChange) -> Re
             let o = outcome::outcome(&proxy(c, method, None).await?);
             checked = Some(say(o.says).with("proxy", o.proxy).with("host", o.host).with("code", o.code));
         }
-        _ => {
-            let off = key == "keep" && params["input"][key] == false;
-            let answer = call(c, method, params).await?;
-            if off && answer["rule"] != wire(CacheRule::Off) {
-                call(c, "config/setCacheWarmingEnabled", json!({"enabled":false})).await?;
-            }
-        }
+        _ => drop(call(c, method, params).await?),
     }
     read(c, checked).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_question_about_a_stopped_refresh_stands_under_the_refresh_alone() {
-        let rows = |on: bool, before: &str| {
-            let held = json!({
-                "keep":on,"rule":if on { "share" } else { "off" },"share":10,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
-            });
-            let rows = cache_group(&serde_json::from_value(held).unwrap()).items;
-            rows.into_iter().map(|row| format!("{}{}", row.id, if row.enabled { "" } else { " off" })).collect::<Vec<_>>()
-        };
-        assert_eq!(rows(true, "refresh"), ["keep", "share", "before", "whenStopped", "whenGone"]);
-        assert_eq!(rows(true, "compact"), ["keep", "share", "before", "whenGone"]);
-        assert_eq!(rows(false, "refresh"), ["keep", "share off", "before off", "whenGone"], "what is done before the end follows the switch");
-    }
 }

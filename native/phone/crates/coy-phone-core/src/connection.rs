@@ -763,7 +763,7 @@ impl Connection {
         told_of_agents(&client, page).await;
         let seen = lock(&self.inner.pages).get(page).cloned();
         let now = settings::change(client.as_ref(), page, setting, change, seen.as_ref()).await?;
-        if now.id == "general" {
+        if now.id == "context" {
             let mut known = lock(&self.inner.known);
             known.cache_read += 1;
             known.cache_settings.clone_from(&now.prompt_cache);

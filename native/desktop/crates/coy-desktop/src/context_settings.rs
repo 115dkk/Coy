@@ -1,4 +1,4 @@
-//! Settings, General, Context size: how large a context models get by themselves, and which models have a size of their own. The first is the
+//! Settings, Context, Context size: how large a context models get by themselves, and which models have a size of their own. The first is the
 //! section `contextWindow` of the core's configuration: a number that no model's own default goes past, or the largest that each
 //! model has. A model's own size is chosen in the composer (`context_size.rs`), and goes back to the common one here.
 

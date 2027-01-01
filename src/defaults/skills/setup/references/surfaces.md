@@ -10,18 +10,10 @@ invent a page. `settings` opens Settings where the user left it.
   - About you: title, development experience and reply language (`set_profile`).
   - Keep the system awake while working; Window and tray: closing the last
     window and starting in the tray at sign-in.
+  - Terminal: make `coy` available in a terminal. `import` from Claude Code,
+    Codex or (Windows only) Cowork. Both in the app only.
   - Network: proxy for AI services (`set_network_proxy`), connection test in
-    the app only. Windows shell (`set_system_shell`): Automatic uses Coy's bash.
-    Switching between Bash and PowerShell affects new sessions. Terminal:
-    make `coy` available in a terminal, in the app only.
-  - `dictation` → Dictate: microphone in the message field, transcription model
-    and its removal (app only), misheard terms (`set_dictation_vocabulary`).
-  - Conversation: list beside the chat and `import` from Claude Code, Codex or
-    (Windows only) Cowork. Page tab: websites, Gecko, cookies and site data.
-    Both in the app only.
-  - Prompt cache (`set_prompt_cache`), context size, Compaction
-    (`set_compaction`), idle session archiving and deletion of archived sessions
-    (`set_desktop_settings`), Task folders cleanup (`set_worktree_settings`).
+    the app only.
 - `providers` → Providers: subscription sign-ins, API keys, custom providers
   and their models. The user enters secrets here, not on the phone.
 - `localmodels` → Local models: graphics cards, memory, llama.cpp, finding
@@ -29,6 +21,8 @@ invent a page. `settings` opens Settings where the user left it.
   (`set_local_idle_ttl`).
 - `usage` → Usage: limits, credits, tokens, cost and Continue when the limit
   resets (`set_quota_auto_resume`).
+- `contextsettings` → Context: context size, Compaction (`set_compaction`) and
+  Prompt cache (`set_prompt_cache`).
 - `instructions` → Instructions:
   - Global instructions: edit, disable or reset shared texts, choose output
     style (`set_output_style`), add personal texts and skills for all models,
@@ -37,7 +31,14 @@ invent a page. `settings` opens Settings where the user left it.
     instructions apply to a model or family.
 - `memory` → Memory: add, edit, move or delete Core Memory entries across or
   within projects, switch memory or just its background cycles on or off.
-- `automode` → Auto mode; `commandrules` → Command permissions.
+- `automode` → Auto mode.
+- `commandrules` → Commands: Windows shell (`set_system_shell`), where Automatic
+  uses Coy's bash and a switch between Bash and PowerShell affects new sessions;
+  allowed and forbidden commands (`set_command_rules`).
+- `browser` → Browser: page tab with websites, Gecko, cookies and site data, what
+  agents do there, sign-ins from Firefox; the user's own browsers. In the app only.
+- `dictation` → Dictation: microphone in the message field, transcription model
+  and its removal (app only), misheard terms (`set_dictation_vocabulary`).
 - `ultracode` → Ultracode: limits, guide and directives.
 - `phone` → Phone: allow connections, pair over the network or USB and manage
   paired phones. The user pairs here. A paired phone has its own pages for
@@ -49,8 +50,11 @@ invent a page. `settings` opens Settings where the user left it.
   marketplaces, plugins and agent assignments.
 - `notifications` → Notifications: events, quiet hours, taskbar flash and a
   test notification.
-- `theme` → Appearance: System, Dark or Light, interface and code fonts and sizes.
-- `storage` → Storage: space by data type and selective deletion by the user.
+- `theme` → Appearance: System, Dark or Light, conversation width, message list
+  beside the chat, interface and code fonts and sizes.
+- `storage` → Storage: space by data type and selective deletion by the user; idle
+  session archiving and deletion of archived sessions (`set_desktop_settings`);
+  Task folders and their cleanup (`set_worktree_settings`).
 - `update` → About: version, updates, installation and data folders, Check for
   problems, licenses. The user installs updates and restarts.
 
