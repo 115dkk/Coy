@@ -251,3 +251,20 @@ async fn only_the_probe_races_another_address_when_the_computer_is_slow() {
     }
     assert!(calls.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn what_a_browser_asks_for_at_once_all_arrives_though_the_computer_lets_few_in_at_a_time() {
+    // A second address makes the computer slow.
+    let nobody = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let phone = paired(false, false, Some(nobody.local_addr().unwrap())).await;
+    let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let way = phone.open_page(port(&site)).await.unwrap();
+    drop(accepted(&site).await);
+    let asked = futures::future::join_all((0..12).map(|_| async {
+        let mut client = tunnel(&way, &site).await;
+        headers(&mut client).await
+    }));
+    for reply in asked.await {
+        assert!(reply.contains("200"), "{reply}");
+    }
+}

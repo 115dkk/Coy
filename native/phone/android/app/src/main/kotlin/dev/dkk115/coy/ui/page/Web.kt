@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.HttpAuthHandler
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.dkk115.coy.core.PageWayInterface
 import dev.dkk115.coy.model.PageTrouble
@@ -54,6 +57,7 @@ internal class Web(private val context: Context, private val way: PageWayInterfa
     var hasOffered by mutableStateOf(false)
         private set
     private var isOver = false
+    private var isGone = false
 
     val view = WebView(context)
 
@@ -97,7 +101,7 @@ internal class Web(private val context: Context, private val way: PageWayInterfa
     fun end() {
         if (isOver) return
         isOver = true
-        view.stopLoading()
+        if (!isGone) view.stopLoading()
         view.destroy()
         ProxyController.getInstance().clearProxyOverride(ContextCompat.getMainExecutor(context)) {}
         way.end()
@@ -110,7 +114,7 @@ internal class Web(private val context: Context, private val way: PageWayInterfa
             hasBefore = view.canGoBack()
         }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             address = url
             title = null
             hasOffered = false
@@ -134,6 +138,13 @@ internal class Web(private val context: Context, private val way: PageWayInterfa
             if (!request.isForMainFrame) return
             val why = response.responseHeaders?.entries?.find { it.key.equals("Coy-Page", ignoreCase = true) }?.value ?: return
             trouble = troubleOf(why)
+        }
+
+        /** The phone has taken the memory from the page. An app that does not take notice of it ends as well. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            isGone = true
+            trouble = PageTrouble.Failed
+            return true
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -177,9 +188,9 @@ internal class Web(private val context: Context, private val way: PageWayInterfa
         private val BROWSED = setOf("http", "https", "about", "blob", "data")
         private val HANDED_ON = setOf("mailto", "tel", "sms")
 
-        /** Whether the WebView of this phone can be told which way to take. */
-        val isAble
-            get() = listOf(WebViewFeature.PROXY_OVERRIDE, WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS).all(WebViewFeature::isFeatureSupported)
+        /** Whether this phone has a WebView that can be told which way to take. A person can switch it off. */
+        fun isAble(context: Context) = WebViewCompat.getCurrentWebViewPackage(context) != null &&
+            listOf(WebViewFeature.PROXY_OVERRIDE, WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS).all(WebViewFeature::isFeatureSupported)
 
         /** What the app's own proxy says in place of an answer. */
         fun troubleOf(why: String) = when (why) {

@@ -43,7 +43,11 @@ class PageTest {
     @Test
     fun `an address is given as a browser takes it, and shown without what all have in front`() {
         assertEquals("http://localhost:8000/0.0.0.0", browsable("http://0.0.0.0:8000/0.0.0.0"))
-        assertEquals("http://localhost:3000/", browsable("http://localhost:3000/"))
+        assertEquals("http://localhost:4321/a", browsable("http://[::1]:4321/a"))
+        assertEquals("https://localhost:9", browsable("https://127.3.2.1:9"))
+        for (same in listOf("http://localhost:3000/", "http://app.localhost:3000/", "http://127.0.0.1:8080/", "http://192.168.0.2:3000/")) {
+            assertEquals(same, browsable(same))
+        }
         assertEquals("localhost:3000", shortAddress("http://localhost:3000/"))
         assertEquals("localhost:3000/a?b=c", shortAddress("https://localhost:3000/a?b=c"))
     }

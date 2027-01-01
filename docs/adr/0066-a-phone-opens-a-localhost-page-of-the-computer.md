@@ -21,6 +21,6 @@ Mixdog has solved this for its own phone: the page's requests are cut into recor
 
 ## What it costs
 
-Each connection of a page is a TLS handshake, two round trips, and a page makes half a dozen of them. Chromium keeps them open and uses them again, so that is paid once. A phone may have 32 at a time.
+Each connection of a page is a TLS handshake, two round trips, and a page makes half a dozen of them. Chromium keeps them open and uses them again, so that is paid once. A phone may have 32 at a time. It opens three at once and no more, because the gateway lets in only four sockets of one address that have not proved a key yet. A browser that asked for six lost one of them now and then.
 
 An older computer does not know the third kind and closes the connection. The phone then says that Coy on the computer has to be updated.

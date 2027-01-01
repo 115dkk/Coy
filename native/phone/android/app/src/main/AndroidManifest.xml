@@ -44,8 +44,14 @@
         android:icon="@mipmap/icon"
         android:label="Coy"
         android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network"
         android:supportsRtl="false"
         android:theme="@style/Coy">
+        <!-- The system's WebView tells its maker how it is used, unless the app says no. -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+
         <!-- singleInstancePerTask: Samsung restarts an app from the list of recent ones in a way that singleTask refuses. -->
         <activity
             android:name=".MainActivity"

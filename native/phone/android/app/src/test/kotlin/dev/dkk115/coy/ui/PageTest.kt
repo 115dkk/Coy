@@ -56,6 +56,7 @@ class PageTest {
 
     private fun there(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
+    /** What the computer tells comes over another thread. */
     private fun until(text: String) = rule.waitUntil(text, 5_000) {
         shadowOf(Looper.getMainLooper()).idle()
         there(text)
@@ -63,6 +64,7 @@ class PageTest {
 
     private fun says(text: String) {
         core.rows("a", rowsAt(0, 0, reply("r", text)))
+        until(text)
         settle()
     }
 

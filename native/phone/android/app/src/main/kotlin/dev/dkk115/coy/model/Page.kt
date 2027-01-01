@@ -39,10 +39,11 @@ fun localPort(address: String): Int? {
     return if (uri.port == -1) usual else uri.port.takeIf { it in 1..65_535 }
 }
 
-/** The address as a browser takes it: a server says that it listens at 0.0.0.0, and no browser goes there. */
+/** The address as the phone's browser takes it: a server says that it listens at 0.0.0.0 or [::1], and Android lets an app go to these two names alone. */
 fun browsable(address: String): String {
-    val uri = uriOf(address) ?: return address
-    return if (uri.host == "0.0.0.0") address.replaceFirst("0.0.0.0", "localhost") else address
+    val host = uriOf(address)?.host ?: return address
+    val isKnown = host == "127.0.0.1" || host.lowercase().endsWith("localhost")
+    return if (isKnown || localPort(address) == null) address else address.replaceFirst(host, "localhost")
 }
 
 /** What a person needs of an address: where it is, without what every page has in front. */

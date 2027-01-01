@@ -85,7 +85,7 @@ internal fun PageRoute(app: CoyApp, places: Places, place: Place.Page) {
                 closed = failure.why
                 return@LaunchedEffect
             }
-        if (Web.isAble) {
+        if (Web.isAble(activity)) {
             web = Web(activity, way, { app.kept.lead(it, computer.id) }, choose).also { it.open(at) }
         } else {
             way.end()

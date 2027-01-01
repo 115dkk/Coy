@@ -142,6 +142,8 @@ impl Proxy {
 
     async fn open(&self, port: u16) -> Result<Line, PageRefusal> {
         let request = page::request(port).ok_or(Failed)?;
+        // Until the answer: only that says that the computer has let the socket in.
+        let _turn = self.pinned.pages.proving.acquire().await.map_err(|_| Failed)?;
         let mut line = self.dial().await?;
         let ask = async {
             line.write_all(request.as_bytes()).await.map_err(|_| Unreachable)?;
@@ -162,6 +164,9 @@ impl Proxy {
 /// All the pages of one connection share the limit. Never lend a browser's stream to another PageWay.
 pub(crate) struct Places {
     free: Arc<Semaphore>,
+    // The computer cuts one of five sockets of an address that have not proved their key yet, and a browser wants six at once. One is
+    // left for the conversation, which may be coming back just then.
+    proving: Semaphore,
     idle: Mutex<VecDeque<Idle>>,
     returned: Notify,
 }
@@ -179,7 +184,7 @@ enum Place {
 
 impl Places {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self { free: Arc::new(Semaphore::new(24)), idle: Mutex::default(), returned: Notify::new() })
+        Arc::new(Self { free: Arc::new(Semaphore::new(24)), proving: Semaphore::new(3), idle: Mutex::default(), returned: Notify::new() })
     }
 
     async fn take(&self, wanted: Option<(&Arc<()>, u16)>) -> Place {

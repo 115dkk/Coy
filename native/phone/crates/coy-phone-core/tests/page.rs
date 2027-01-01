@@ -11,6 +11,7 @@ use mixdog_reach_wire::tls::{self, Alpn, ClientKeys};
 use mixdog_reach_wire::{KeyDigest, Signer, SoftwareKey, page, rustls};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::time::timeout;
 use tokio_rustls::LazyConfigAcceptor;
 
@@ -41,9 +42,12 @@ async fn paired(old: bool, off: bool, alternative: Option<SocketAddr>) -> Connec
     hosts.add(Association { id: id.clone(), host, host_name: None, name: None, addresses, ways: vec![], paired_at: 0, last_online: None }).unwrap();
     let config = Arc::new(tls::page_server_config(key, Arc::new(Known(phone.public_key().digest()))).unwrap());
     if !off {
+        // As the gateway: of the sockets of one address that have not proved a key, it holds four.
+        let strangers = Arc::new(Semaphore::new(4));
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let config = config.clone();
+                let Ok(stranger) = strangers.clone().try_acquire_owned() else { continue };
                 tokio::spawn(async move {
                     let Ok(start) = LazyConfigAcceptor::new(rustls::server::Acceptor::default(), socket).await else { return };
                     if old || start.client_hello().alpn().unwrap().next() != Some(Alpn::Page.as_bytes()) {
@@ -53,6 +57,7 @@ async fn paired(old: bool, off: bool, alternative: Option<SocketAddr>) -> Connec
                         tokio::time::sleep(Duration::from_millis(80)).await;
                     }
                     let mut stream = start.into_stream(config).await.unwrap();
+                    drop(stranger);
                     let mut line = page::Line::default();
                     while !line.push(stream.read_u8().await.unwrap()).unwrap() {}
                     let port = line.port().unwrap();
