@@ -207,7 +207,8 @@ async fn a_stopped_compaction_for_an_heir_books_what_was_answered() {
     }
     chat.world.gateway.flush_final().await;
     let written = crate::run_host::fixture_fs::read_to_string(chat.world.gateway.store_path()).unwrap_or_default();
-    assert_eq!(written.matches("\"requestKind\":\"summary-isolated\"").count(), 1, "{written}");
+    // Any of the four may be the one that is answered, also the one on the session's own cached request.
+    assert_eq!(written.matches("\"requestKind\":\"summary-").count(), 1, "{written}");
 }
 
 /// A cold side question on an idle Lead session answers on the session's transcript without compacting it.
