@@ -207,7 +207,7 @@
   },
   "cases/42_big_pipe": {
     "status": 0,
-    "stdout": "last 20000\n108893\n1\ny\ny\n20000\n",
+    "stdout": "last 20000\n108893\n1\ny\ny\n20000\n1\n141 141 0\n1\n141 141 0\n",
     "stderr": ""
   },
   "cases/43_select_disown": {

@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives), 2027-01-01 (the default)
+status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives), 2027-01-01 (the default, line ends, lists of paths)
 ---
 
 # Coy brings its own shell on Windows
@@ -55,6 +55,15 @@ The owner has made this shell the default. The two limits that spoke against it 
 1. **It is for those who have chosen nothing.** "Chosen automatically" means Coy's bash now. Whoever has chosen a PowerShell keeps it, and so does a computer whose `COY_SHELL` names one.
 2. **No conversation changes its shell.** Those that have begun with PowerShell go on with it, as decision 2 above has it. New ones begin with Bash, those of automations and bots among them.
 3. **Where it does not run, PowerShell is there.** The core starts the shell once beside its own start. If that fails, because a program without a signature is held back for one, new conversations get PowerShell until Coy starts again, and the log says why. Nobody has to find that out in a conversation that cannot run a command.
+
+## What an agent's log showed (2027-01-01)
+
+With the default the owner handed over the log of an agent that had worked in this shell on their computer. Four things in it were looked into.
+
+1. **`git show origin/main:.github/x` failed.** The colon and the point after it made a list of paths out of the argument, as in Git Bash, and git was given `origin\main;.github\x`. An argument without a single path that has a place on Windows is no list now and stays as it was typed. `/c/x:/c/y` is one still. The same holds for an environment variable, save `PATH` and the others that are known by name.
+2. **The agent then put `MSYS_NO_PATHCONV=1` before everything,** and a program of Windows was given `/tmp/x` and made `C:\tmp\x` of it. The switch stays, because that is what it is for: a path that is meant for a container. What the model is told of this shell says that it is not needed.
+3. **`grep 'x$'` found nothing in a file with Windows line ends, and said nothing.** In Git Bash it finds the line, since its grep and sed leave out the CR, and Coy's awk does so as well. WinuxCmd's did not. Its Rust source is changed for that, and `grep` and `sed` are built here from it as a program of their own, 1.5 MB. Whoever names the CR gets the bytes, so `sed 's/\r$//'` does what it did. `sed -i` leaves each line the end that it had, where Git Bash writes LF.
+4. **Coy warned of a process that `gh api` had left running.** It was there: gh sends its telemetry from a process that it starts as it ends. A command that puts nothing into the background itself has two seconds for that before Coy warns.
 
 ## Considered
 

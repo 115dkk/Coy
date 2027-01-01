@@ -1,4 +1,10 @@
 {
+  "git": {
+    "windows/ref_path": "MSYS converts origin/main:.github/x and paths below its install root for a native child.",
+    "windows/grep_lines": "Git grep can discard CR even without a following LF.",
+    "windows/sed_lines": "Git sed -i rewrites CRLF lines with LF.",
+    "windows/raw_lines": "Naming CR does not switch Git grep and sed to binary input."
+  },
   "coy": {
     "windows/cmd_lookup": "Finds tool.cmd only under its whole name, as Git Bash does."
   }

@@ -1,0 +1,644 @@
+diff --git a/rust2/Cargo.lock b/rust2/Cargo.lock
+index d2eff9a..03aee32 100644
+--- a/rust2/Cargo.lock
++++ b/rust2/Cargo.lock
+@@ -2,6 +2,14 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "lines"
++version = "0.1.0"
++dependencies = [
++ "winux-core",
++ "winux-regex",
++]
++
+ [[package]]
+ name = "winux-cmds"
+ version = "0.1.0"
+diff --git a/rust2/Cargo.toml b/rust2/Cargo.toml
+index 0ae0108..39c30bb 100644
+--- a/rust2/Cargo.toml
++++ b/rust2/Cargo.toml
+@@ -1,6 +1,7 @@
+ [workspace]
+ resolver = "2"
+ members = [
++    "lines",
+     "crates/winux-core",
+     "crates/winux-cmds",
+     "crates/winux-regex",
+diff --git a/rust2/crates/winux-cmds/src/childproc.rs b/rust2/crates/winux-cmds/src/childproc.rs
+index 6d8ab56..0033802 100644
+--- a/rust2/crates/winux-cmds/src/childproc.rs
++++ b/rust2/crates/winux-cmds/src/childproc.rs
+@@ -40,6 +40,7 @@
+ //! WinuxCmd reports "Exec format error" for such files instead.
+ 
+ use std::io::Read as _;
++#[cfg(windows)]
+ use std::os::windows::process::CommandExt as _;
+ 
+ use winux_core::path::{is_drive_form, shell_tree_to_native};
+@@ -742,7 +743,9 @@ fn batch_command(script: &str, args: &[String], ctx: &Ctx) -> std::process::Comm
+         inner.push_str(&quote_windows_arg(a));
+     }
+     let mut c = std::process::Command::new(&comspec);
++    #[cfg(windows)]
+     c.raw_arg("/d").raw_arg("/s").raw_arg("/c");
++    #[cfg(windows)]
+     c.raw_arg(format!("\"{inner}\""));
+     c
+ }
+diff --git a/rust2/crates/winux-cmds/src/cr.rs b/rust2/crates/winux-cmds/src/cr.rs
+new file mode 100644
+index 0000000..112a9d4
+--- /dev/null
++++ b/rust2/crates/winux-cmds/src/cr.rs
+@@ -0,0 +1,48 @@
++// Sed already expands these escapes. For grep's regexes translate just
++// these spellings, including inside brackets. -F stays literal.
++pub(crate) fn cr_pattern(bytes: &mut Vec<u8>, expand: bool) -> bool {
++    let mut raw = bytes.contains(&b'\r');
++    let mut i = 0;
++    let mut out = 0;
++    while i < bytes.len() {
++        let n = match &bytes[i..] {
++            [b'\\', b'r', ..] => 2,
++            [b'\\', b'c', b'M' | b'm', ..] => 3,
++            [b'\\', b'x', b'0', b'd' | b'D', ..] => 4,
++            [b'\\', b'o', b'0', b'1', b'5', ..] | [b'\\', b'd', b'0', b'1', b'3', ..] => 5,
++            [b'\\', b'o', b'1', b'5', ..] | [b'\\', b'd', b'1', b'3', ..]
++                if !bytes.get(i + 4).is_some_and(u8::is_ascii_digit) =>
++            {
++                4
++            }
++            [b'\\', b'x', b'd' | b'D', ..]
++                if !bytes.get(i + 3).is_some_and(u8::is_ascii_hexdigit) =>
++            {
++                3
++            }
++            _ => 0,
++        };
++        if n != 0 {
++            if !expand {
++                return true;
++            }
++            raw = true;
++            bytes[out] = b'\r';
++            out += 1;
++            i += n;
++        } else {
++            let len = if bytes[i..].starts_with(b"\\\\") {
++                2
++            } else {
++                1
++            };
++            if out != i {
++                bytes.copy_within(i..i + len, out);
++            }
++            out += len;
++            i += len;
++        }
++    }
++    bytes.truncate(out);
++    raw
++}
+diff --git a/rust2/crates/winux-cmds/src/grep/mod.rs b/rust2/crates/winux-cmds/src/grep/mod.rs
+index 3d3f25c..7f5eb49 100644
+--- a/rust2/crates/winux-cmds/src/grep/mod.rs
++++ b/rust2/crates/winux-cmds/src/grep/mod.rs
+@@ -130,6 +130,7 @@ pub(crate) struct Colors {
+ /// Resolved run configuration (the grep.c globals after `main`'s setup).
+ pub(crate) struct Config {
+     pub eol: u8,
++    pub crlf: bool,
+     pub utf8: bool,
+     pub binary_files: BinaryFiles,
+     pub count_matches: bool,
+@@ -401,6 +402,7 @@ fn run_inner(args: &[OsString], stdin: &mut dyn Read, ui: &mut Ui, ctx: &Ctx) ->
+     let mut out_before: i64 = -1;
+     let mut default_context: i64 = -1;
+     let mut devices = Devices::ReadCommandLine;
++    let mut raw = false;
+     let mut binary_files = BinaryFiles::Binary;
+     let mut align_tabs = false;
+     let mut show_version = false;
+@@ -579,7 +581,7 @@ fn run_inner(args: &[OsString], stdin: &mut dyn Read, ui: &mut Ui, ctx: &Ctx) ->
+             Key::Short(b'H') => filename_option = 1,
+             Key::Short(b'I') => binary_files = BinaryFiles::WithoutMatch,
+             Key::Short(b'T') => align_tabs = true,
+-            Key::Short(b'U') => {}
++            Key::Short(b'U') => raw = true,
+             Key::Short(b'u') => ui.error(&tr!(
+                 ctx,
+                 "command.grep.warning.unix_byte_offsets_obsolete",
+@@ -789,6 +791,10 @@ fn run_inner(args: &[OsString], stdin: &mut dyn Read, ui: &mut Ui, ctx: &Ctx) ->
+             v
+         }
+     };
++    // CR is data for the entire invocation if any pattern asks for it.
++    for pat in &mut patterns {
++        raw |= crate::cr::cr_pattern(&mut pat.bytes, matcher != Some(Matcher::Fixed));
++    }
+     // update_patterns: duplicate pattern lines are dropped
+     {
+         let mut seen = std::collections::HashSet::new();
+@@ -892,6 +898,7 @@ fn run_inner(args: &[OsString], stdin: &mut dyn Read, ui: &mut Ui, ctx: &Ctx) ->
+     }
+ 
+     let cfg = Config {
++        crlf: !raw && eol == b'\n',
+         eol,
+         utf8,
+         binary_files,
+diff --git a/rust2/crates/winux-cmds/src/grep/scan.rs b/rust2/crates/winux-cmds/src/grep/scan.rs
+index 6ea6fa6..bb0da9f 100644
+--- a/rust2/crates/winux-cmds/src/grep/scan.rs
++++ b/rust2/crates/winux-cmds/src/grep/scan.rs
+@@ -153,6 +153,7 @@ impl Buf {
+ /// Per-file scanner state (grep.c file-level statics).
+ struct FileState {
+     totalcc: u64,
++    removed: Vec<usize>,
+     totalnl: u64,
+     lastnl: usize,
+     lastout: Option<usize>,
+@@ -201,6 +202,7 @@ pub fn grep_input(
+         matcher,
+         fs: FileState {
+             totalcc: 0,
++            removed: Vec::new(),
+             totalnl: 0,
+             lastnl: 0,
+             lastout: None,
+@@ -292,10 +294,41 @@ fn scan(
+         if p.fs.lastout.is_some() {
+             p.fs.lastout = Some(buf.beg);
+         }
+-        let newbeg = buf.beg + save;
++        let mut newbeg = buf.beg + save;
+         if newbeg == buf.lim {
+             break; // EOF
+         }
++        // Compact only fresh bytes, plus a possible CR left by a short
++        // read. Do this before zapping NULs or supplying the final LF:
++        // neither makes a preceding CR part of a line end. The matcher,
++        // context and color printer all see exactly the same buffer.
++        if cfg.crlf {
++            if residue != 0 && buf.data[newbeg - 1] == b'\r' {
++                newbeg -= 1;
++                residue -= 1;
++            }
++            let mut src = newbeg;
++            let mut dst = src;
++            while let Some(i) = memchr(b'\r', &buf.data[src..buf.lim]) {
++                let cr = src + i;
++                if cr + 1 == buf.lim {
++                    break;
++                }
++                let end = cr + usize::from(buf.data[cr + 1] != b'\n');
++                if dst != src {
++                    buf.data.copy_within(src..end, dst);
++                }
++                dst += end - src;
++                if end == cr && cfg.out_byte {
++                    p.fs.removed.push(dst - buf.beg);
++                }
++                src = cr + 1;
++            }
++            if dst != src {
++                buf.data.copy_within(src..buf.lim, dst);
++                buf.lim -= src - dst;
++            }
++        }
+         if zap {
+             for b in &mut buf.data[newbeg..buf.lim] {
+                 if *b == 0 {
+@@ -341,7 +374,13 @@ fn scan(
+         }
+         save = residue + lim - bb;
+         if cfg.out_byte {
+-            p.fs.totalcc += (buf.lim - buf.beg - save) as u64;
++            let consumed = buf.lim - buf.beg - save;
++            let n = p.fs.removed.partition_point(|&at| at < consumed);
++            p.fs.totalcc += (consumed + n) as u64;
++            p.fs.removed.drain(..n);
++            for at in &mut p.fs.removed {
++                *at -= consumed;
++            }
+         }
+         if cfg.out_line {
+             nlscan(p, &buf.data, bb, eol);
+@@ -637,7 +676,8 @@ fn print_line_head(
+         print_sep(p, sep);
+     }
+     if cfg.out_byte {
+-        let pos = p.fs.totalcc + (beg - p.fs.bufbeg) as u64;
++        let offset = beg - p.fs.bufbeg;
++        let pos = p.fs.totalcc + (offset + p.fs.removed.partition_point(|&at| at < offset)) as u64;
+         print_offset(p, pos, |c| &c.byte_num);
+         print_sep(p, sep);
+     }
+diff --git a/rust2/crates/winux-cmds/src/grep/tests.rs b/rust2/crates/winux-cmds/src/grep/tests.rs
+index 34cc7d4..4c3b1b3 100644
+--- a/rust2/crates/winux-cmds/src/grep/tests.rs
++++ b/rust2/crates/winux-cmds/src/grep/tests.rs
+@@ -210,7 +210,7 @@ fn color_sgr_shape_and_grep_color_warning() {
+     );
+     assert_eq!(
+         out,
+-        b"\x1b[1m\x1b[K\x1b[01;31m\x1b[Kfoo\x1b[m\x1b[K\x1b[1m\x1b[K bar\x1b[m\x1b[K\r\n"
++        b"\x1b[1m\x1b[K\x1b[01;31m\x1b[Kfoo\x1b[m\x1b[K\x1b[1m\x1b[K bar\x1b[m\x1b[K\n"
+     );
+     assert_eq!(g(&["--color=auto", "foo"], "foo\n").1, "foo\n");
+ }
+@@ -724,3 +724,14 @@ fn multibyte_cluster_repros_1907_1909_1910() {
+         (0, b"\xc3\xa9\n".to_vec(), String::new())
+     );
+ }
++
++#[test]
++fn crlf_across_reads_keeps_file_offsets_and_context() {
++    let data = b"a\r\nb\r\nc\nlast\r";
++    for n in 1..=data.len() {
++        let (_, out, _, _) = run_trickle(&["-nb", "-C1", "^b$"], data, n);
++        assert_eq!(out, b"1-0-a\n2:3:b\n3-6-c\n", "read size {n}");
++        let (_, out, _, _) = run_trickle(&["-bo", "[[:space:]]$"], data, n);
++        assert_eq!(out, b"12:\r\n", "read size {n}");
++    }
++}
+diff --git a/rust2/crates/winux-cmds/src/lib.rs b/rust2/crates/winux-cmds/src/lib.rs
+index 75c5747..2ffe463 100644
+--- a/rust2/crates/winux-cmds/src/lib.rs
++++ b/rust2/crates/winux-cmds/src/lib.rs
+@@ -49,6 +49,7 @@ pub mod fsutil;
+ pub mod getconf;
+ pub mod glob;
+ pub mod gnuhelp;
++mod cr;
+ pub mod grep;
+ pub mod groups;
+ pub mod head;
+diff --git a/rust2/crates/winux-cmds/src/lines.rs b/rust2/crates/winux-cmds/src/lines.rs
+new file mode 100644
+index 0000000..75bab88
+--- /dev/null
++++ b/rust2/crates/winux-cmds/src/lines.rs
+@@ -0,0 +1,93 @@
++// Coy builds just these commands, not the WinuxCmd registry or its ABI.
++#![allow(dead_code)]
++mod childproc;
++mod cr;
++mod fs_win;
++mod fsutil;
++mod grep;
++mod sed;
++
++use std::io::{self, IsTerminal, Write};
++use std::path::Path;
++use std::process::ExitCode;
++use winux_core::{host::HostServices, is_broken_pipe, run_contained, SIGPIPE_STATUS};
++use winux_core::{CmdFn, Ctx, Io, ProcessEnv, StdioMeta};
++
++struct Host;
++impl HostServices for Host {
++    fn stdio(&self) -> StdioMeta {
++        StdioMeta::with_tty([false, io::stdout().is_terminal(), false])
++    }
++}
++
++// grep and sed report a failed write, and a reader that has enough
++// (`grep x log | head`) is none: GNU ends by SIGPIPE there, in silence.
++// A Windows console takes nothing but UTF-8 from std.
++struct Output<W>(W, bool);
++impl<W: Write> Output<W> {
++    fn ended<T>(result: io::Result<T>) -> io::Result<T> {
++        if result.as_ref().is_err_and(is_broken_pipe) {
++            std::process::exit(SIGPIPE_STATUS as i32);
++        }
++        result
++    }
++}
++impl<W: Write> Write for Output<W> {
++    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
++        if !self.1 {
++            return Self::ended(self.0.write(data));
++        }
++        let shown = String::from_utf8_lossy(data);
++        Self::ended(self.0.write_all(shown.as_bytes()).map(|()| data.len()))
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        Self::ended(self.0.flush())
++    }
++}
++
++fn main() -> ExitCode {
++    let args: Vec<_> = std::env::args_os().collect();
++    let name = Path::new(&args[0])
++        .file_stem()
++        .unwrap_or_default()
++        .to_ascii_lowercase();
++    let cmd: CmdFn = match name.to_str() {
++        Some("grep") => grep::grep_cmd,
++        Some("egrep") => grep::egrep_cmd,
++        Some("fgrep") => grep::fgrep_cmd,
++        Some("sed") => sed::sed_cmd,
++        _ => return ExitCode::from(127),
++    };
++    // The Rust matcher has no PCRE2. Keep WinuxCmd's own routing for
++    // -P, including option permutation, -- and POSIXLY_CORRECT.
++    if name != "sed"
++        && grep::uses_perl_with(&args[1..], std::env::var_os("POSIXLY_CORRECT").is_some())
++    {
++        let result = std::env::current_exe().and_then(|exe| {
++            std::process::Command::new(exe.with_file_name("winuxcmd.exe"))
++                .arg(name)
++                .args(&args[1..])
++                .status()
++        });
++        return match result {
++            Ok(status) => ExitCode::from(status.code().unwrap_or(2) as u8),
++            Err(e) => {
++                eprintln!("grep: winuxcmd.exe: {e}");
++                ExitCode::from(2)
++            }
++        };
++    }
++    let ctx = Ctx::with_host(
++        std::env::current_dir().unwrap_or_default(),
++        &ProcessEnv,
++        &Host,
++    );
++    let mut input = io::stdin().lock();
++    let console = io::stdout().is_terminal();
++    let mut output = Output(io::stdout().lock(), console);
++    let mut err = io::stderr().lock();
++    let mut streams = Io::new(&mut input, &mut output, &mut err);
++    let status = run_contained(cmd, &args[1..], &mut streams, &ctx).status();
++    let _ = output.flush();
++    ExitCode::from(status as u8)
++}
+diff --git a/rust2/crates/winux-cmds/src/sed.rs b/rust2/crates/winux-cmds/src/sed.rs
+index 1b2d417..d81d3a9 100644
+--- a/rust2/crates/winux-cmds/src/sed.rs
++++ b/rust2/crates/winux-cmds/src/sed.rs
+@@ -10,7 +10,7 @@
+ //!   sed.c: `-e`/`-f` compile when seen, so `-E` after `-e` does not
+ //!   affect it; `-s`/`-i` separate files; `-i[SUF]`/`--in-place[=SUF]`
+ //!   with `*` expansion; `-z`, `-u`, `-l N` (atoi), `--posix`, `--debug`,
+-//!   `--sandbox`, `--follow-symlinks`, `-b` (no-op), `COLS`,
++//!   `--sandbox`, `--follow-symlinks`, `-b` (binary), `COLS`,
+ //!   `POSIXLY_CORRECT`. Unknown/ambiguous options print the GNU getopt
+ //!   message plus the full usage on stderr, rc 1.
+ //! * Diagnostics are byte-exact with GNU: `sed: -e expression #N, char M:`
+@@ -403,7 +403,7 @@ pub fn sed_cmd(args: &[OsString], io: &mut Io, ctx: &Ctx) -> CmdResult {
+                 }
+                 'l' => line_len = atoi(&val.unwrap_or_default()),
+                 'p' => comp.posix = Posix::Basic,
+-                'b' => {}
++                'b' => comp.raw = true,
+                 'E' | 'r' => comp.extended = true,
+                 's' => separate = true,
+                 'S' => comp.sandbox = true,
+@@ -465,6 +465,7 @@ pub fn sed_cmd(args: &[OsString], io: &mut Io, ctx: &Ctx) -> CmdResult {
+         in_place,
+         posix: comp.posix,
+         delim: comp.delim,
++        text: !comp.raw && comp.delim == b'\n',
+         unbuffered,
+         debug: comp.debug,
+         line_len,
+diff --git a/rust2/crates/winux-cmds/src/sed/compile.rs b/rust2/crates/winux-cmds/src/sed/compile.rs
+index 5ec091e..7b67f90 100644
+--- a/rust2/crates/winux-cmds/src/sed/compile.rs
++++ b/rust2/crates/winux-cmds/src/sed/compile.rs
+@@ -263,6 +263,7 @@ pub(crate) struct Compiler<'c> {
+     pub sandbox: bool,
+     pub debug: bool,
+     pub delim: u8,
++    pub raw: bool,
+     pub no_default_output: bool,
+     pub utf8: bool,
+     first_script: bool,
+@@ -498,6 +499,7 @@ impl<'c> Compiler<'c> {
+             extended: false,
+             sandbox: false,
+             debug: false,
++            raw: false,
+             delim: b'\n',
+             no_default_output: false,
+             utf8,
+@@ -1480,6 +1482,7 @@ impl<'c> Compiler<'c> {
+     // ---- compile_program -------------------------------------------------------
+ 
+     fn compile_program(&mut self) -> Result<(), Fatal> {
++        self.raw |= crate::cr::cr_pattern(&mut self.src, false);
+         if self.pending_text.is_some() {
+             if let Some(text) = self.read_text(false, b'\n' as i32)? {
+                 if let Some(idx) = self.old_text_idx {
+diff --git a/rust2/crates/winux-cmds/src/sed/exec.rs b/rust2/crates/winux-cmds/src/sed/exec.rs
+index 6134891..8b529cd 100644
+--- a/rust2/crates/winux-cmds/src/sed/exec.rs
++++ b/rust2/crates/winux-cmds/src/sed/exec.rs
+@@ -30,6 +30,7 @@ pub(crate) struct Settings {
+     pub in_place: Option<String>,
+     pub posix: Posix,
+     pub delim: u8,
++    pub text: bool,
+     pub unbuffered: bool,
+     pub debug: bool,
+     pub line_len: i64,
+@@ -64,6 +65,28 @@ struct InPlace {
+     attrs: Option<u32>,
+ }
+ 
++// Only the in-place destination restores physical ends. New lines
++// inherit the current record's end, including those inside a replacement.
++fn write_lines(
++    out: &mut impl Write,
++    data: &[u8],
++    joined: &[bool],
++    crlf: bool,
++) -> std::io::Result<()> {
++    if joined.is_empty() && !crlf {
++        return out.write_all(data);
++    }
++    for (i, part) in data.split_inclusive(|&b| b == b'\n').enumerate() {
++        if joined.get(i).copied().unwrap_or(crlf) && part.ends_with(b"\n") {
++            out.write_all(&part[..part.len() - 1])?;
++            out.write_all(b"\r\n")?;
++        } else {
++            out.write_all(part)?;
++        }
++    }
++    Ok(())
++}
++
+ pub(crate) struct Exec<'a> {
+     ctx: &'a Ctx<'a>,
+     prog: Program,
+@@ -82,6 +105,9 @@ pub(crate) struct Exec<'a> {
+     main_missing_newline: bool,
+     line: Vec<u8>,
+     chomped: bool,
++    crlf: bool,
++    // Ends of earlier records joined by N, in pattern-space order.
++    joined: Vec<bool>,
+     hold: Vec<u8>,
+     hold_chomped: bool,
+     accum: Vec<u8>,
+@@ -283,6 +309,8 @@ impl<'a> Exec<'a> {
+             main_missing_newline: false,
+             line: Vec::new(),
+             chomped: true,
++            crlf: false,
++            joined: Vec::new(),
+             hold: Vec::new(),
+             hold_chomped: true,
+             accum: Vec::new(),
+@@ -364,8 +392,7 @@ impl<'a> Exec<'a> {
+         match t {
+             Target::Main => {
+                 if let Some(ip) = self.inplace.as_mut() {
+-                    ip.out
+-                        .write_all(data)
++                    write_lines(&mut ip.out, data, &[], self.crlf)
+                         .map_err(|e| io_fatal(self.ctx, &ip.target.to_string_lossy(), &e))
+                 } else {
+                     self.stdout
+@@ -443,6 +470,13 @@ impl<'a> Exec<'a> {
+ 
+     /// Print the pattern space (`p`, autoprint, `n`, `N` at EOF ...).
+     fn output_pattern(&mut self, t: Target) -> Result<(), Fatal> {
++        if matches!(t, Target::Main) && !self.joined.is_empty() {
++            self.output_missing_newline(t)?;
++            let ip = self.inplace.as_mut().expect("joined only for -i");
++            write_lines(&mut ip.out, &self.line, &self.joined, self.crlf)
++                .map_err(|e| io_fatal(self.ctx, &ip.target.to_string_lossy(), &e))?;
++            return self.output_line(&[], self.chomped, t);
++        }
+         let line = std::mem::take(&mut self.line);
+         let r = self.output_line(&line, self.chomped, t);
+         self.line = line;
+@@ -487,6 +521,17 @@ impl<'a> Exec<'a> {
+             }
+         }
+         if !data.is_empty() {
++            if self.s.text {
++                // r reads another file; its lines inherit this record's end.
++                let mut i = 0;
++                for j in 0..data.len() {
++                    if data[j] != b'\r' || data.get(j + 1) != Some(&b'\n') {
++                        data[i] = data[j];
++                        i += 1;
++                    }
++                }
++                data.truncate(i);
++            }
+             self.write_target(Target::Main, &data)?;
+         }
+         Ok(())
+@@ -504,8 +549,13 @@ impl<'a> Exec<'a> {
+         match r {
+             Ok(0) => Ok(false),
+             Ok(_) => {
++                self.crlf = false;
+                 if self.line.last() == Some(&delim) {
+                     self.line.pop();
++                    if self.s.text && self.line.last() == Some(&b'\r') {
++                        self.crlf = true;
++                        self.line.pop();
++                    }
+                 } else {
+                     self.chomped = false;
+                 }
+@@ -551,6 +601,9 @@ impl<'a> Exec<'a> {
+         self.replaced = false;
+         if !append {
+             self.line.clear();
++            self.joined.clear();
++        } else if self.s.text && self.inplace.is_some() {
++            self.joined.push(self.crlf);
+         }
+         self.chomped = true;
+         loop {
+@@ -966,6 +1019,9 @@ impl<'a> Exec<'a> {
+                             None => return Ok(-1),
+                             Some(p) => {
+                                 self.line.drain(..=p);
++                                if !self.joined.is_empty() {
++                                    self.joined.remove(0);
++                                }
+                                 pc = 0;
+                                 if self.s.debug {
+                                     self.debug_line(false)?;
+@@ -976,6 +1032,7 @@ impl<'a> Exec<'a> {
+                     }
+                     b'e' => self.cmd_e(pc)?,
+                     b'g' => {
++                        self.joined.clear();
+                         self.line.clear();
+                         self.line.extend_from_slice(&self.hold);
+                         self.chomped = self.hold_chomped;
+@@ -1056,7 +1113,13 @@ impl<'a> Exec<'a> {
+                         let d = self.s.delim;
+                         let line = std::mem::take(&mut self.line);
+                         let r = match line.iter().position(|&b| b == d) {
+-                            Some(p) => self.output_line(&line[..p], true, Target::Main),
++                            Some(p) => {
++                                let last = self.crlf;
++                                self.crlf = self.joined.first().copied().unwrap_or(last);
++                                let result = self.output_line(&line[..p], true, Target::Main);
++                                self.crlf = last;
++                                result
++                            }
+                             None => self.output_line(&line, self.chomped, Target::Main),
+                         };
+                         self.line = line;
+@@ -1141,6 +1204,7 @@ impl<'a> Exec<'a> {
+                         }
+                     }
+                     b'x' => {
++                        self.joined.clear();
+                         std::mem::swap(&mut self.line, &mut self.hold);
+                         std::mem::swap(&mut self.chomped, &mut self.hold_chomped);
+                         if self.s.debug {
+@@ -1157,6 +1221,7 @@ impl<'a> Exec<'a> {
+                         }
+                     }
+                     b'z' => {
++                        self.joined.clear();
+                         self.line.clear();
+                         if self.s.debug {
+                             self.debug_line(false)?;
+@@ -1222,6 +1287,9 @@ impl<'a> Exec<'a> {
+         if n == 0 {
+             f.eof = true;
+         } else {
++            if self.s.text && text.ends_with(b"\r\n") {
++                text.remove(text.len() - 2);
++            }
+             self.append.push(AppendItem::Text(text));
+         }
+         Ok(())
+diff --git a/rust2/lines/Cargo.toml b/rust2/lines/Cargo.toml
+new file mode 100644
+index 0000000..b597365
+--- /dev/null
++++ b/rust2/lines/Cargo.toml
+@@ -0,0 +1,13 @@
++[package]
++name = "lines"
++version.workspace = true
++edition.workspace = true
++license.workspace = true
++
++[[bin]]
++name = "lines"
++path = "../crates/winux-cmds/src/lines.rs"
++
++[dependencies]
++winux-core = { path = "../crates/winux-core" }
++winux-regex = { path = "../crates/winux-regex" }
