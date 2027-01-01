@@ -59,7 +59,6 @@ Esta atualização lembra melhor do que foi conversado ao compactar chats longos
 - Mensagens de outra sessão ou de um bot agora exibem o nome do remetente como uma tag acima da mensagem; toque nela para abrir essa conversa.
 - Imagens e vídeos iniciados juntos por um agente agora reportam uma única vez quando todos terminam, economizando tokens; cada um continua aparecendo assim que fica pronto.
 - A compactação de conversas agora lembra mais das mensagens anteriores em chats longos. Escolher um modelo mais leve como Maintainer ajuda a manter os custos de compactação baixos.
-- As instruções padrão e as descrições de ferramentas ficaram mais curtas, economizando tokens em todas as conversas.
 - No Visualizar no celular, tocar em uma opção agora a seleciona e tocar novamente desfaz a seleção.
 - A página de onboarding agora mostra ChatGPT, Claude, Antigravity e Grok primeiro e recolhe os demais. Assim que conectar um deles, você já pode escolher ali mesmo o modelo para conversar.
 - A limpeza automática de worktrees agora também remove worktrees com alterações não confirmadas ou commits não mesclados, salvando tudo antes e restaurando exatamente como estava ao reabrir a conversa.
@@ -82,6 +81,7 @@ Esta atualização lembra melhor do que foi conversado ao compactar chats longos
 - Corrigidos toques acidentais em celulares, tablets e PCs com tela sensível ao toque que acionavam botões ocultos ou cancelavam uma tarefa em andamento no Studio.
 - Corrigidos alguns planos ausentes em Estatísticas e alguns trabalhos contados duas vezes.
 - Corrigido o seletor de modelos que não exibia nem selecionava modelos em Ramificar sessão e se esticava por toda a janela ao escolher o modelo de um agente.
+- Corrigido o problema em que “Resumir e ramificar” em uma conversa longa falhava após cerca de um minuto.
 - Corrigido o problema em que imagens recusadas pelo Dreamina continuavam em andamento e bloqueavam as seguintes; agora falham com o motivo do Dreamina e pausam brevemente novas solicitações.
 - Corrigidas falhas em atualizações porque a versão anterior ainda estava fechando, inclusive no Linux após uma mudança no relógio do sistema e em servidores remotos ocupados.
 - Corrigidos avisos acima do campo de mensagem no celular, como o de limite de uso, flutuando com um espaço em vez de ficarem encostados nele.
@@ -95,7 +95,6 @@ Esta atualização lembra melhor do que foi conversado ao compactar chats longos
 - Corrigido o problema em que programas abertos pelo Mixdog fechavam sozinhos alguns minutos depois no Windows, ou quando o Mixdog era fechado ou atualizado no Windows e no Linux (#726).
 - Corrigido o problema em que programas iniciados por um comando já concluído fechavam e servidores deixados rodando por um agente paravam na próxima saída quando o Mixdog era fechado ou atualizado; comandos ainda em execução continuam sendo encerrados como antes.
 - Corrigido o problema em que a janela do PC ou o celular desconectava repetidamente com vários cartões de aprovação aguardando.
-- Corrigido o problema em que a compactação de uma conversa era perdida se o salvamento falhasse brevemente no mesmo momento.
 - Corrigido o problema em que o `mixdog exec` às vezes deixava pastas temporárias para trás.
 - Corrigido o problema em que digitar, rolar e abrir chats no aplicativo para computador ficavam pouco a pouco mais lentos após uso prolongado ou depois de percorrer muitas imagens do Studio.
 - Corrigido o problema em que a janela do aplicativo para computador ficava repentinamente em branco e recarregava após alternar muitas vezes entre conversas com uma página do Visualizar aberta.

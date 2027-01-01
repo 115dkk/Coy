@@ -59,7 +59,6 @@ Questo aggiornamento ricorda meglio quanto detto in precedenza quando si compatt
 - I messaggi provenienti da un’altra sessione o da un bot mostrano ora il nome del mittente come tag sopra il messaggio; toccalo per aprire quella conversazione.
 - Immagini e video avviati insieme da un agente ora inviano un unico report quando sono tutti pronti, risparmiando token; ciascuno compare comunque appena pronto.
 - La compattazione delle conversazioni ora ricorda di più dei messaggi precedenti nelle chat lunghe. Scegliere un modello più leggero come Maintainer aiuta a contenere i costi di compattazione.
-- Le istruzioni predefinite e le descrizioni degli strumenti sono ora più brevi, per risparmiare token in ogni conversazione.
 - In Visualizza sul telefono, toccare un’opzione ora la seleziona e toccarla di nuovo la deseleziona.
 - La pagina di onboarding mostra ora per primi ChatGPT, Claude, Antigravity e Grok, tenendo gli altri compressi. Appena ne connetti uno, puoi scegliere subito lì il modello per le conversazioni.
 - La pulizia automatica dei worktree ora rimuove anche quelli con modifiche non sottoposte a commit o commit non uniti: li salva prima e li ripristina esattamente com’erano quando riapri la conversazione.
@@ -82,6 +81,7 @@ Questo aggiornamento ricorda meglio quanto detto in precedenza quando si compatt
 - Risolto il problema dei tocchi accidentali su telefoni, tablet e PC con schermo touch che attivavano pulsanti nascosti o annullavano un’attività di Studio in corso.
 - Risolto il problema di alcuni piani mancanti in Statistiche e di alcune attività conteggiate due volte.
 - Risolto il problema del selettore dei modelli che non mostrava né lasciava scegliere i modelli in Dirama sessione e si allargava per tutta la finestra scegliendo il modello di un agente.
+- Risolto il problema per cui «Riassumi e dirama» su una conversazione lunga falliva dopo circa un minuto.
 - Risolto il problema delle immagini rifiutate da Dreamina che restavano in corso bloccando le successive; ora falliscono con il motivo di Dreamina e mettono brevemente in pausa le nuove richieste.
 - Risolto il fallimento degli aggiornamenti quando la versione precedente si stava ancora chiudendo, incluso su Linux dopo un cambio dell’orologio di sistema e su server remoti occupati.
 - Risolto il problema degli avvisi sopra il campo di input sul telefono, come il limite di utilizzo, che restavano staccati anziché appoggiati subito sopra.
@@ -95,7 +95,6 @@ Questo aggiornamento ricorda meglio quanto detto in precedenza quando si compatt
 - Risolto il problema per cui i programmi aperti da Mixdog si chiudevano da soli pochi minuti dopo su Windows, o alla chiusura o aggiornamento di Mixdog su Windows e Linux (#726).
 - Risolto il problema per cui i programmi avviati da un comando già terminato si chiudevano e i server lasciati attivi da un agente si fermavano all’output successivo alla chiusura o all’aggiornamento di Mixdog; i comandi ancora in esecuzione vengono terminati come prima.
 - Risolto il problema della finestra del PC o del telefono che si disconnetteva ripetutamente con più schede di approvazione in attesa.
-- Risolto il problema della perdita della compattazione di una conversazione quando il salvataggio falliva brevemente nello stesso momento.
 - Risolto il problema per cui `mixdog exec` lasciava talvolta cartelle temporanee.
 - Risolto il progressivo rallentamento di digitazione, scorrimento e apertura delle chat nell’app desktop dopo un uso prolungato o dopo aver scorso molte immagini di Studio.
 - Risolto il problema per cui la finestra dell’app desktop diventava improvvisamente bianca e si ricaricava dopo molti passaggi tra conversazioni con una pagina Visualizza aperta.
