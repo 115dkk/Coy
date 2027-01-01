@@ -1554,11 +1554,22 @@ impl RunEnd {
         if let Some(state) = output.provider_state.clone() {
             let _ = self.end_port.save_provider_state(Some(state)).await;
         }
+        let refusal = match output.response.refusal_category() {
+            Some(category) => {
+                let account = output.response.account_routing.as_ref().map(|routing| routing.account_id.as_str());
+                let access = match output.response.served_by.as_ref().filter(|_| category == "cyber") {
+                    Some(asked) => ctx.parts.cyber_access(&asked.provider, &asked.model, account).await,
+                    None => None,
+                };
+                Some(mixdog_agent::agent_tool::flow::seams::Refused { category, access })
+            }
+            None => None,
+        };
         PhaseOutcome::Done(RunOutcome::Completed(Box::new(mixdog_agent::agent_tool::flow::seams::TurnResult {
             content: output.response.content.clone(),
             report_content: output.response.report_content.clone(),
             termination: output.termination,
-            refusal: output.response.refusal_category(),
+            refusal,
             iterations: output.iterations,
             tool_calls_total: output.tool_calls_total,
             stop_reason: output.response.stop.as_ref().map(super::super::message_row::stop_name),

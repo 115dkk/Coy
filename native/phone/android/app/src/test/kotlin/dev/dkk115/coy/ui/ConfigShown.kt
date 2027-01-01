@@ -54,7 +54,11 @@ internal class ConfigShown(private val korean: Boolean) {
     val models =
         listOf(
             ModelGroup("openai-oauth", "OpenAI OAuth", listOf(ModelName("a", "GPT-6.3 Astra", EFFORTS), ModelName("b", "GPT-6.2 Astra", EFFORTS))),
-            ModelGroup("anthropic-oauth", "Anthropic OAuth", listOf(ModelName("c", "Claude Opus 5.6", EFFORTS), ModelName("d", "Claude Haiku 5.5"))),
+            ModelGroup(
+                "anthropic-oauth",
+                "Anthropic OAuth",
+                listOf(ModelName("c", "Claude Opus 5.6", EFFORTS, "CVP: Defense Access"), ModelName("d", "Claude Haiku 5.5")),
+            ),
             ModelGroup("ollama", "Ollama", listOf(ModelName("e", "qwen4-coder:70b-instruct-q5_K_M"))),
         )
 

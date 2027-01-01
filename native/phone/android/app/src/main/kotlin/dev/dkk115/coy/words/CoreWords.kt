@@ -232,6 +232,7 @@ internal val PHRASES: List<Phrase> =
         Phrase("hook-failed", mapOf("why" to "ended"), listOf("event", "program", "number"), R.string.core_the_event_hook_program_ended_with_the_exit_code),
         Phrase("hook-failed", mapOf("why" to "unreadable"), listOf("event", "program"), R.string.core_the_event_hook_program_gave_an_answer_that_is),
         Phrase("hook-failed", emptyMap(), listOf("event", "program"), R.string.core_the_event_hook_program_failed),
+        Phrase("safety-refusal", mapOf("category" to "cyber"), listOf("access"), R.string.core_your_account_s_access_access_does_not_seem_to),
         Phrase("safety-refusal", mapOf("category" to "cyber"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_cybersecurity_work_and),
         Phrase("safety-refusal", mapOf("category" to "bio"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_biology_work_and),
         Phrase("safety-refusal", mapOf("category" to "cryptanalysis"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_research_on_breaking),

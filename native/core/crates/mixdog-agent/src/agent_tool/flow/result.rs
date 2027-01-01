@@ -41,7 +41,7 @@ pub fn abnormal_empty_finish_error(result: &TurnResult, agent: &str) -> Option<S
         }
         Termination::Empty => Some(format!("agent '{agent}' finished without a final answer (stopReason={}, {shape})", stop.unwrap_or("none"))),
         Termination::Refusal => {
-            let category = result.refusal.as_ref().map(|category| format!(" (category {category})")).unwrap_or_default();
+            let category = result.refusal.as_ref().map(|refused| format!(" (category {})", refused.category)).unwrap_or_default();
             Some(format!("agent '{agent}' response was refused by the safety classifier{category} ({shape})"))
         }
         Termination::Quiet => None,

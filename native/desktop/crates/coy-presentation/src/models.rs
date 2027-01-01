@@ -91,6 +91,11 @@ impl ModelChoice {
         }
     }
 
+    /// The access program that the account has for it, as a list says it beside its name.
+    pub fn mark(&self) -> Option<&str> {
+        if self.daybreak.is_empty() { self.program.as_deref() } else { Some("Daybreak") }
+    }
+
     /// The sizes that its context can have, from the smallest: its own two, `chosen`, and steps between them. The core gives no model less
     /// than a tenth of its largest. Empty where there is nothing to choose.
     pub fn sizes(&self, chosen: Option<i64>) -> Vec<i64> {

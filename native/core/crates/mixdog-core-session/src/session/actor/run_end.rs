@@ -339,17 +339,16 @@ impl SessionActor {
                     && result.termination == Some(mixdog_agent::response::Termination::Refusal)
                     && !slot.told_end
                 {
-                    let notice = mixdog_agent::env::NoticePayload::new("safety-refusal");
+                    let mut notice = mixdog_agent::env::NoticePayload::new("safety-refusal");
+                    if let Some(refused) = &result.refusal {
+                        notice = notice.param("category", &refused.category);
+                        if let Some(access) = &refused.access {
+                            notice = notice.param("access", access);
+                        }
+                    }
                     self.run_shown(
                         turn.clone(),
-                        RunShown::Notice {
-                            text: REFUSAL_NOTICE.to_owned(),
-                            tone: mixdog_agent::env::Tone::Warn,
-                            notice: Some(match &result.refusal {
-                                Some(category) => notice.param("category", category),
-                                None => notice,
-                            }),
-                        },
+                        RunShown::Notice { text: REFUSAL_NOTICE.to_owned(), tone: mixdog_agent::env::Tone::Warn, notice: Some(notice) },
                     );
                 }
                 if let Some((status, result)) = ended {

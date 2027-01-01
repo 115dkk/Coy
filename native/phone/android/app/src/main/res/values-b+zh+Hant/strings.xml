@@ -1111,6 +1111,7 @@
     <string name="core_you_can_paste_a_whole_command_line">可以直接貼上整行命令。</string>
     <string name="core_you_can_use_an_http_https_or_socks5_address">可以使用 http、https 或 socks5 位址。</string>
     <string name="core_you_don_t_have_access_to_this_resource">你沒有存取此資源的權限。</string>
+    <string name="core_your_account_s_access_access_does_not_seem_to">你的帳戶權限（%1$s）似乎不足。Claude 的安全機制判定此請求涉及網路安全工作，並中斷了回答。請改寫訊息，或改用其他模型繼續。</string>
     <string name="core_your_guide_is_deleted_and_coy_s_own_takes">你撰寫的指南將會刪除，改用 Coy 的預設指南。</string>
     <string name="core_your_name_or_role">你的名字或角色</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">下一則訊息會以全價重新傳送整個對話。</string>
