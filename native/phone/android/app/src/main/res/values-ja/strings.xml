@@ -1109,6 +1109,7 @@
     <string name="core_you_can_paste_a_whole_command_line">コマンドラインをそのまま貼り付けることもできます。</string>
     <string name="core_you_can_use_an_http_https_or_socks5_address">http、https、socks5 のアドレスを使えます。</string>
     <string name="core_you_don_t_have_access_to_this_resource">このリソースにアクセスする権限がありません。</string>
+    <string name="core_your_account_s_access_access_does_not_seem_to">現在のアカウントの権限（%1$s）では足りないようです。Claude の安全機能がこの依頼をサイバーセキュリティの作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
     <string name="core_your_guide_is_deleted_and_coy_s_own_takes">作成したガイドは削除され、Coy の標準ガイドに戻ります。</string>
     <string name="core_your_name_or_role">名前または役割</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">次のメッセージで会話全体をもう一度、割引なしで送ります。</string>

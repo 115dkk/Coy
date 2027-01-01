@@ -412,6 +412,7 @@
   "Claude Code does not say where it comes from, so it cannot be added here.": "Claude Code 未提供来源信息，因此无法在此添加。",
   "Claude Code on this computer also has {{marketplaces}} and {{plugins}}.": "这台电脑上的 Claude Code 中还有 {{marketplaces}}和 {{plugins}}，尚未添加到 Coy。",
   "Claude Code on this computer also has {{what}}.": "这台电脑上的 Claude Code 中还有 {{what}}，尚未添加到 Coy。",
+  "Your account’s access ({{access}}) does not seem to be enough: Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model.": "你的账户权限（{{access}}）似乎不足。Claude 的安全机制判定此请求涉及网络安全工作，并中断了回答。请改写消息，或换用其他模型继续。",
   "Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.": "Claude 的安全机制判定此请求涉及网络安全工作，并中断了回答。请改写消息，或换用其他模型继续。加入 Anthropic 的 Cyber Verification Program 的账户较少被拦截。",
   "Claude’s safeguards took this for biology work and stopped the answer. Rephrase the message, or go on with another model. Teams and institutions in Anthropic’s Life Sciences Verification Program are blocked less often.": "Claude 的安全机制判定此请求涉及生物学工作，并中断了回答。请改写消息，或换用其他模型继续。加入 Anthropic 的 Life Sciences Verification Program 的团队和机构较少被拦截。",
   "Claude’s safeguards took this for research on breaking widely used encryption and stopped the answer. Rephrase the message, or go on with another model.": "Claude 的安全机制判定此请求涉及破解常用加密技术的研究，并中断了回答。请改写消息，或换用其他模型继续。",

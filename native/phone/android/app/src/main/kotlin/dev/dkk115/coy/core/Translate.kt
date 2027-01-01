@@ -629,9 +629,9 @@ internal fun NoWay.toModel(): ModelNoWay = when (this) {
     NoWay.MODEL -> ModelNoWay.Model
 }
 
-internal fun Provider.toModel(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name) })
+internal fun Provider.toModel(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name, mark = it.mark) })
 
-internal fun Provider.withEfforts(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name, it.efforts) })
+internal fun Provider.withEfforts(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name, it.efforts, it.mark) })
 
 private fun CacheView.toModel() = Cache(
     endsAt = endsAt,

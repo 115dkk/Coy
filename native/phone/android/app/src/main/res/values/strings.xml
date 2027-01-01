@@ -1143,6 +1143,7 @@
     <string name="core_you_can_paste_a_whole_command_line">You can paste a whole command line.</string>
     <string name="core_you_can_use_an_http_https_or_socks5_address">You can use an http, https or socks5 address.</string>
     <string name="core_you_don_t_have_access_to_this_resource">You don\'t have access to this resource.</string>
+    <string name="core_your_account_s_access_access_does_not_seem_to">Your account’s access (%1$s) does not seem to be enough: Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model.</string>
     <string name="core_your_guide_is_deleted_and_coy_s_own_takes">Your guide is deleted, and Coy\'s own takes its place.</string>
     <string name="core_your_name_or_role">Your name or role</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Your next message sends the whole conversation again, at the full price.</string>

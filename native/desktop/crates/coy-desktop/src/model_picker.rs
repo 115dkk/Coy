@@ -565,8 +565,7 @@ impl ModelPicker {
                 let chosen = self.route.as_ref().is_some_and(|route| matches_route(model, route));
                 let marked = self.marked == Some(at) && !self.among_providers(cx) && !self.on_none;
                 let more = match model.answers {
-                    Answers::Words if model.daybreak.is_empty() => model.program.clone().map(SharedString::from),
-                    Answers::Words => Some(SharedString::new_static("Daybreak")),
+                    Answers::Words => model.mark().map(|mark| SharedString::from(mark.to_owned())),
                     Answers::Probability | Answers::Either => Some(t(cx, "Probability")),
                 };
                 let more = more.map(|words| div().flex_none().text_size(app.font_micro).text_color(app.text_muted).child(words));

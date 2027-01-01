@@ -220,6 +220,10 @@ impl RouteFacts for AgentRouteFacts {
         self.agents.preset_of_route(provider).is_some() || self.inner.catalog_knows(model, inner_provider(provider))
     }
 
+    async fn cyber_access(&self, provider: &str, model: &str, account: Option<&str>) -> Option<String> {
+        self.inner.cyber_access(inner_provider(provider), model, account).await
+    }
+
     fn fast_capable(&self, provider: &str, meta: &Value, effort: Option<&str>, params: &Value) -> bool {
         self.agents.preset_of_route(provider).is_none() && self.inner.fast_capable(inner_provider(provider), meta, effort, params)
     }

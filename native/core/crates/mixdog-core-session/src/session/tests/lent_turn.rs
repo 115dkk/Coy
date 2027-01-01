@@ -3,7 +3,7 @@
 use super::super::testing::awaiting;
 use super::*;
 
-use mixdog_agent::agent_tool::flow::seams::TurnResult;
+use mixdog_agent::agent_tool::flow::seams::{Refused, TurnResult};
 use mixdog_agent::lent_turn::header::{KEY, lend, own};
 use mixdog_agent::lent_turn::{Stop, tell};
 use mixdog_agent::response::Termination;
@@ -139,6 +139,35 @@ async fn a_turn_that_ends_with_both_reasons_is_not_told_a_third_time() {
         turn(&handle, "go", "op-told").await;
         eventually_on!(&[&rig.store.committed, &handle.cell.stepped], || idle(&handle).then_some(())).await;
         assert_eq!(notices(&handle), codes);
+    }
+}
+
+/// Whoever has access to Anthropic's Cyber Verification Program is told that it was not enough, and not that others are let through.
+#[tokio::test]
+async fn a_refusal_names_the_access_that_the_account_has() {
+    for access in [None, Some("CVP: Defense Access")] {
+        let rig = Rig::new();
+        rig.set_script(Arc::new(move |run| {
+            Box::pin(async move {
+                run.port.input_durable().await.expect("input durable");
+                let refusal = Some(Refused { category: "cyber".into(), access: access.map(str::to_owned) });
+                RunOutcome::Completed(Box::new(TurnResult { termination: Some(Termination::Refusal), refusal, ..TurnResult::default() }))
+            })
+        }));
+        let directory = SessionDirectory::new(rig.deps_on(rig.store.clone()));
+        let handle = start_thread(&directory).await;
+        turn(&handle, "go", "op-access").await;
+        eventually_on!(&[&rig.store.committed, &handle.cell.stepped], || idle(&handle).then_some(())).await;
+        let view = handle.cell.view.load_full();
+        let params = view.items.iter().find_map(|item| match item.as_ref() {
+            ThreadItem::StatusRow { kind, meta, .. } if kind == "notice" => meta.ext.get("params").cloned(),
+            _ => None,
+        });
+        let told = match access {
+            Some(access) => json!({ "category": "cyber", "access": access }),
+            None => json!({ "category": "cyber" }),
+        };
+        assert_eq!(params, Some(told));
     }
 }
 

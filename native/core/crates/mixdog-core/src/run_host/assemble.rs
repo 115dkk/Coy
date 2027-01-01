@@ -1589,6 +1589,10 @@ impl RunParts for HostRunParts {
         self.services.outside.clone()
     }
 
+    async fn cyber_access(&self, provider: &str, model: &str, account: Option<&str>) -> Option<String> {
+        self.services.facts.cyber_access(provider, model, account).await
+    }
+
     async fn preflight_turn(
         &self,
         thread: &ThreadId,

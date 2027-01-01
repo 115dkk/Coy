@@ -16,6 +16,15 @@ use crate::response::Termination;
 type TerminalResultCallback = dyn Fn(&TurnResult) + Send + Sync;
 type SubmittedCallback = dyn Fn(&str) + Send + Sync;
 
+/// What a safeguard took a refused turn for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Refused {
+    /// The provider's word for it (`cyber`).
+    pub category: String,
+    /// For `cyber`: the access that the account has in Anthropic's Cyber Verification Program, which was not enough.
+    pub access: Option<String>,
+}
+
 /// What a finished ask hands its caller: the fields the flow reads of Node's result.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct TurnResult {
@@ -24,8 +33,8 @@ pub struct TurnResult {
     pub report_content: Option<String>,
     /// `terminationReason`: set for a finish without an answer only.
     pub termination: Option<Termination>,
-    /// What the safeguard took a refused turn for, where the provider says it (`cyber`).
-    pub refusal: Option<String>,
+    /// Why a safeguard refused the turn, where the provider says it.
+    pub refusal: Option<Refused>,
     pub iterations: u32,
     pub tool_calls_total: u64,
     /// `stopReason ?? stop_reason`.

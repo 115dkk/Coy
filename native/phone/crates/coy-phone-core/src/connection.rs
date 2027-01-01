@@ -417,6 +417,8 @@ pub struct Model {
     pub name: String,
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
+    /// The access program that the account has for it, as the desktop's list says it: `Daybreak`, `CVP: Defense Access`.
+    pub mark: Option<String>,
 }
 
 pub use coy_presentation::settings::ModelChoice;
@@ -1045,7 +1047,13 @@ fn provider_names(client: &Client) -> HashMap<String, String> {
 fn providers(client: &Client, choices: &[Choice]) -> Vec<Provider> {
     let provider = |card: models::Card| {
         let models = choices.iter().filter(|m| m.provider == card.id);
-        let model = |m: &Choice| Model { id: m.id.clone(), name: m.name.clone(), efforts: m.efforts.clone(), default_effort: m.effort.clone() };
+        let model = |m: &Choice| Model {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            efforts: m.efforts.clone(),
+            default_effort: m.effort.clone(),
+            mark: m.mark().map(str::to_owned),
+        };
         Provider { models: models.map(model).collect(), id: card.id, name: card.name }
     };
     models::cards(choices, &provider_names(client)).into_iter().map(provider).collect()

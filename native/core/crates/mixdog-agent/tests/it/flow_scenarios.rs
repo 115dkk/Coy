@@ -89,7 +89,7 @@ pub(crate) fn turn_result(v: &Value) -> TurnResult {
             "quiet" => Termination::Quiet,
             other => panic!("termination {other}"),
         }),
-        refusal: v.get("refusal").and_then(Value::as_str).map(str::to_owned),
+        refusal: v.get("refusal").and_then(Value::as_str).map(|category| Refused { category: category.to_owned(), access: None }),
         iterations: v.get("iterations").and_then(Value::as_u64).unwrap_or(1) as u32,
         tool_calls_total: v.get("toolCallsTotal").and_then(Value::as_u64).unwrap_or(0),
         stop_reason: v.get("stopReason").and_then(Value::as_str).map(str::to_owned),

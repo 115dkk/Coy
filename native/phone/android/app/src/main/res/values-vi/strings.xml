@@ -1109,6 +1109,7 @@
     <string name="core_you_can_paste_a_whole_command_line">Bạn có thể dán cả dòng lệnh.</string>
     <string name="core_you_can_use_an_http_https_or_socks5_address">Có thể dùng địa chỉ http, https hoặc socks5.</string>
     <string name="core_you_don_t_have_access_to_this_resource">Bạn không có quyền truy cập tài nguyên này.</string>
+    <string name="core_your_account_s_access_access_does_not_seem_to">Quyền truy cập của tài khoản (%1$s) có vẻ chưa đủ: cơ chế bảo vệ của Claude cho rằng yêu cầu này liên quan đến an ninh mạng nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
     <string name="core_your_guide_is_deleted_and_coy_s_own_takes">Hướng dẫn của bạn sẽ bị xóa và thay bằng hướng dẫn mặc định của Coy.</string>
     <string name="core_your_name_or_role">Tên hoặc vai trò của bạn</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Tin nhắn tiếp theo gửi lại toàn bộ cuộc trò chuyện với giá đầy đủ.</string>

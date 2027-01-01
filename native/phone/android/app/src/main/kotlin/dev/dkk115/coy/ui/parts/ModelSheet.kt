@@ -208,10 +208,13 @@ private fun ModelsOf(group: ModelGroup, field: ModelField, onBack: (() -> Unit)?
         if (found.isEmpty()) item("nothing") { Note(text(R.string.nothing_to_show)) }
         items(found, key = { "model/${it.id}" }) { one ->
             val here = holds?.takeIf { it.model == one.id }
-            Option(one.name, here?.effort?.let(::effortName), here != null, Rounded, InList) { onModel(one) }
+            Option(one.name, one.about(here?.effort), here != null, Rounded, InList) { onModel(one) }
         }
     }
 }
+
+/** What stands under its name in a list: the program that the account has for it, and how much it is to think where it is the one in use. */
+internal fun ModelName.about(effort: String?): String? = listOfNotNull(mark, effort?.let(::effortName)).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun Efforts(group: ModelGroup, model: ModelName, field: ModelField, onBack: () -> Unit, onPick: (ModelChoice) -> Unit) {

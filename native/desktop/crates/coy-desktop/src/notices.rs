@@ -16,7 +16,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 115] = [
+const PHRASES: [Phrase; 116] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -81,7 +81,14 @@ const PHRASES: [Phrase; 115] = [
     ("hook-failed", &[("why", "ended")], "The {{event}} hook {{program}} ended with the exit code {{number}}."),
     ("hook-failed", &[("why", "unreadable")], "The {{event}} hook {{program}} gave an answer that is not JSON."),
     ("hook-failed", &[], "The {{event}} hook {{program}} failed."),
-    // One for each thing that Anthropic's safeguards look for. A program that they are looser in is named where there is one.
+    // One for each thing that Anthropic's safeguards look for. A program that they are looser in is named where there is one, and an account
+    // that is in it already hears of its own access.
+    (
+        "safety-refusal",
+        &[("category", "cyber")],
+        "Your account’s access ({{access}}) does not seem to be enough: Claude’s safeguards took this for cybersecurity work and stopped the answer. \
+         Rephrase the message, or go on with another model.",
+    ),
     (
         "safety-refusal",
         &[("category", "cyber")],
@@ -514,6 +521,8 @@ mod tests {
         let refused = |category: &str| text(&en, &notice("safety-refusal", &[("category", category)]));
         let programs = ["cyber", "bio", "cryptanalysis", "frontier_llm", "reasoning_extraction", "general_harms"].map(|kind| refused(kind).contains("Program"));
         assert_eq!(programs, [true, true, false, false, false, false], "who cannot be let through hears of no program");
+        let member = text(&en, &notice("safety-refusal", &[("category", "cyber"), ("access", "CVP: Defense Access")]));
+        assert!(member.starts_with("Your account’s access (CVP: Defense Access) does not seem to be enough") && !member.contains("Program"), "{member}");
         assert_eq!(refused("new_kind"), "Claude’s safeguards stopped the answer (new_kind). Rephrase the message, or go on with another model.");
         assert!(text(&en, &notice("safety-refusal", &[])).starts_with("The model refused to respond"), "no category, or another provider");
         let handed = |reason: &str| text(&en, &notice("safeguard-fallback", &[("from", "Opus"), ("to", "Opus 4.8"), ("reason", reason)]));
