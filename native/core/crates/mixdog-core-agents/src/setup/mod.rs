@@ -181,7 +181,7 @@ fn deletion_question(days: i64) -> String {
 }
 
 /// Where to go when no app opens the page.
-const OPEN_TARGETS: [(&str, &str); 23] = [
+const OPEN_TARGETS: [(&str, &str); 24] = [
     ("settings", "Settings (the gear at the lower left)"),
     ("profile", "Settings → General"),
     ("providers", "Settings → Providers"),
@@ -202,6 +202,7 @@ const OPEN_TARGETS: [(&str, &str); 23] = [
     ("storage", "Settings → Storage"),
     ("update", "Settings → About"),
     ("automations", "Automations (the calendar with a clock at the upper left)"),
+    ("dictation", "Settings → General → Dictation"),
     ("import", "Settings → General → Import conversations from other apps, or `/import` in the message field"),
     ("model", "the model beside the message field"),
     ("context", "the percentage beside the message field (context and compaction)"),

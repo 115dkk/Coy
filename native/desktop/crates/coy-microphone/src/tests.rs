@@ -115,3 +115,21 @@ fn a_server_that_opens_late_never_gets_a_read() {
     send.send(vec![]).unwrap();
     assert_eq!(reads.recv_timeout(WAIT), Err(mpsc::RecvTimeoutError::Disconnected));
 }
+
+/// The one test that asks the real system: a computer with a microphone records, and one without says why in a name we know.
+#[cfg(windows)]
+#[test]
+fn windows_records_or_says_why_it_cannot() {
+    match start(Duration::from_millis(200)) {
+        Ok(take) => {
+            let until = std::time::Instant::now() + WAIT;
+            while !take.is_full() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(take.is_full(), "200 ms were recorded: {:?}", take.has_failed());
+            assert_eq!(take.finish().into_wav().len(), 44 + 2 * 3200);
+        }
+        Err(Trouble::Other(why)) => panic!("a refusal that has no name: {why}"),
+        Err(why) => println!("no microphone here: {why:?}"),
+    }
+}
