@@ -18,6 +18,8 @@ use crate::engine::guarded;
 pub(crate) const MAX_PAGES: usize = 2_000;
 pub(crate) const MAX_PAPER: u32 = 72 * 7_200; // 72 inches, in HWP units
 const MAX_PIXELS: usize = 32_000_000;
+/// A page is drawn at least so many pixels wide, before it is made as small as it was asked for.
+const FINE_WIDTH: u32 = 2_000;
 const MAX_BYTES: usize = CONTAINER_MAX_INFLATED_BYTES as usize;
 
 pub struct HwpPages {
@@ -97,14 +99,17 @@ impl HwpPages {
             if height > 8192 || pixels > MAX_PIXELS {
                 return Err(render("the page image is too large"));
             }
-            // A scanned picture has many more pixels than a small page. Drawn at the size of the page, its letters would lose some of their strokes.
-            let fine = if pixels * 4 <= MAX_PIXELS { 2 } else { 1 };
+            // Drawn at the size of a small page, thin lines and the letters of a scanned picture would lose some of their strokes.
+            let mut fine = FINE_WIDTH.div_ceil(max_width).min(4);
+            while pixels * (fine * fine) as usize > MAX_PIXELS {
+                fine -= 1;
+            }
             let mut image = tiny_skia::Pixmap::new(max_width * fine, height * fine).ok_or_else(|| render("invalid page size"))?;
             image.fill(tiny_skia::Color::WHITE);
             let scale = scale * fine as f32;
             resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut image.as_mut());
-            if fine == 2 {
-                image = halved(&image).ok_or_else(|| render("invalid page size"))?;
+            if fine > 1 {
+                image = shrunk(&image, fine as usize).ok_or_else(|| render("invalid page size"))?;
             }
             Ok(HwpPicture { png: image.encode_png().map_err(render)?, width: max_width, height })
         })
@@ -159,20 +164,28 @@ impl HwpPages {
     }
 }
 
-/// Each pixel is the mean of four. The page is opaque, so its colours need no weighing.
-fn halved(image: &tiny_skia::Pixmap) -> Option<tiny_skia::Pixmap> {
-    let (width, height) = (image.width() as usize / 2, image.height() as usize / 2);
-    let mut half = tiny_skia::Pixmap::new(width as u32, height as u32)?;
-    for (rows, line) in image.data().chunks_exact(width * 16).zip(half.data_mut().chunks_exact_mut(width * 4)) {
-        let (upper, lower) = rows.split_at(width * 8);
-        for ((two, below), pixel) in upper.chunks_exact(8).zip(lower.chunks_exact(8)).zip(line.chunks_exact_mut(4)) {
-            for (at, value) in pixel.iter_mut().enumerate() {
-                let sum = [two[at], two[at + 4], below[at], below[at + 4]].into_iter().map(u16::from).sum::<u16>();
-                *value = ((sum + 2) / 4) as u8;
+/// Each pixel is the mean of `by` times `by`. The page is opaque, so its colours need no weighing.
+fn shrunk(image: &tiny_skia::Pixmap, by: usize) -> Option<tiny_skia::Pixmap> {
+    let (width, height) = (image.width() as usize / by, image.height() as usize / by);
+    let mut small = tiny_skia::Pixmap::new(width as u32, height as u32)?;
+    let mut sums = vec![0_u32; width * 4];
+    let count = (by * by) as u32;
+    for (rows, line) in image.data().chunks_exact(width * 4 * by * by).zip(small.data_mut().chunks_exact_mut(width * 4)) {
+        sums.fill(0);
+        for row in rows.chunks_exact(width * 4 * by) {
+            for (block, sum) in row.chunks_exact(4 * by).zip(sums.as_chunks_mut::<4>().0) {
+                for pixel in block.as_chunks::<4>().0 {
+                    for (sum, value) in sum.iter_mut().zip(pixel) {
+                        *sum += u32::from(*value);
+                    }
+                }
             }
         }
+        for (value, sum) in line.iter_mut().zip(&sums) {
+            *value = ((sum + count / 2) / count) as u8;
+        }
     }
-    Some(half)
+    Some(small)
 }
 
 static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
@@ -244,7 +257,7 @@ mod tests {
         for at in [4, 20] {
             image.data_mut()[at..at + 3].fill(0);
         }
-        assert_eq!(halved(&image).unwrap().data(), [128, 128, 128, 255, 255, 255, 255, 255]);
+        assert_eq!(shrunk(&image, 2).unwrap().data(), [128, 128, 128, 255, 255, 255, 255, 255]);
     }
 
     #[test]

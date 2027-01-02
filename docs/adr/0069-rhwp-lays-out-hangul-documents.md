@@ -12,7 +12,7 @@ Korean offices and schools write `.hwp` and `.hwpx`. Coy reads and fills them wi
 
 1. **Hangul documents need no other program.** The line for LibreOffice in the settings does not concern them.
 2. **Only the pages that are looked at are drawn.** One page takes a third of a second and the next a quarter; all 46 pages of one document take 39 seconds. The opened document is kept for a minute, one at a time, and the pages where those of the other documents are kept.
-3. **A page is drawn from `rhwp`'s SVG, at twice its size, and made smaller.** By way of a PDF it took longer and looked less like Hancom's print. Without the larger size the letters of a scanned picture lost strokes, because the picture has many more pixels than the page.
+3. **A page is drawn from `rhwp`'s SVG, larger than it is shown, and made smaller.** By way of a PDF it took longer and looked less like Hancom's print. Without the larger size thin lines and the letters of a scanned picture lost strokes, most of all in a narrow pane.
 4. **The agent sees the pages of a form before it is saved** (`render`), and can write the whole document as a PDF. It cannot write Word from it.
 5. **A document comes from anyone.** It is laid out in the extension host, which may be ended, never in the core. No picture is loaded by a path or an address. Paper of more than 72 inches, more than 2000 pages, and pictures that claim a giant size are refused before they are drawn, and a document that is not done in five minutes is given up.
 6. **A password goes with the one request**, and nothing of such a document is kept.
