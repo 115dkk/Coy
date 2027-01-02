@@ -510,6 +510,7 @@
     <string name="core_disabled">已禁用</string>
     <string name="core_document_reading">读取文档</string>
     <string name="core_document_work">文档处理</string>
+    <string name="core_documents">文档</string>
     <string name="core_download_and_run_ai_models_on_this_device">在此设备上下载并运行 AI 模型。</string>
     <string name="core_downloading_the_memory_database_for_the_first_time_this">正在首次下载记忆数据库，可能需要几分钟。</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">每次检查都会向你所选模型的提供商多发送一次请求，其中包含调用参数和你最近发送的消息。</string>
@@ -694,6 +695,8 @@
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s 的指令将恢复为内置文本，已做的修改会被删除。</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s”指令将恢复为 Coy 的默认内容。你的修改会被删除。</string>
     <string name="core_name_will_be_removed">%1$s 将被移除。</string>
+    <string name="core_needed_to_see_the_pages_of_documents_install_it">查看文档页面时需要。请使用发行版的软件包管理器安装。</string>
+    <string name="core_needed_to_see_the_pages_of_documents_where_microsoft">未安装 Microsoft Office 时，查看文档页面需要它。</string>
     <string name="core_network">网络</string>
     <string name="core_never">从不</string>
     <string name="core_new_tasks_start_with_ultracode">开始新任务时开启 Ultracode</string>

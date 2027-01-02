@@ -48,7 +48,16 @@ fn recorded(method: &str, params: &Value) -> Value {
         "mcp/mcpStatus" => {
             json!({"servers":[{"name":"issues","status":"connected","configured":true,"transport":"http","oauth":{"signedIn":true},"error":"private","headers":{"private":"private"},"env":{"private":"private"}}]})
         }
-        "skills/skillsStatus" => json!({"skills":[{"key":"global:notes","name":"notes","sourceKey":"global","editable":true,"switchable":true}]}),
+        "skills/skillsStatus" => {
+            let of = |name: &str, tool: &str, on: bool| {
+                json!({"key":format!("builtin:{name}"),"name":name,"sourceKey":"builtin","switchable":false,"state":if on { "inUse" } else { "off" },
+                    "offBy":(!on).then_some("feature"),"toolDependencies":[{"type":"tool","value":tool}]})
+            };
+            json!({"skills":[
+                {"key":"global:notes","name":"notes","sourceKey":"global","editable":true,"switchable":true},
+                of("code-tidy", "tidy", false), of("computer-use", "computer", false), of("docx", "office", false), of("image", "media", true), of("pdf", "office", false)
+            ]})
+        }
         "skills/skillContent" => json!({"content":"A note."}),
         "plugins/pluginsStatus" => json!({"plugins":[{"id":"mine","version":"1.0"}]}),
         "memory/readEntries" => memories(&["Speaks Korean", "Uses Rust"], &["Releases from main"]),
@@ -202,6 +211,19 @@ async fn every_page_is_read_from_the_paired_computer() {
     assert!(find(page("mcp/issues"), "remove").asks.is_some());
     assert!(find(page("plugins/mine"), "remove").asks.is_some());
     assert!(matches!(&find(page("skills/global:notes"),"body").kind,SettingKind::Written{text,..} if text=="A note."));
+    let skills = page("skills").groups.iter().map(|group| {
+        let items: Vec<_> = group.items.iter().map(|item| item.id.as_str()).collect();
+        (group.title.as_ref().unwrap().text.as_str(), items)
+    });
+    let of_coy = [
+        ("My skills", vec!["skills/global:notes"]),
+        ("Built-in", vec!["skills/builtin:code-tidy"]),
+        ("Documents", vec!["office", "skills/builtin:docx", "skills/builtin:pdf"]),
+        ("Images and video", vec!["media", "skills/builtin:image"]),
+    ];
+    assert_eq!(skills.collect::<Vec<_>>(), of_coy);
+    assert_eq!(find(page("skills"), "office").kind, SettingKind::Switch { on: false });
+    assert_eq!(find(page("skills/builtin:docx"), "enabled").title.text, "Documents");
     assert!(!find(page("notifications"), "finished").enabled);
     let storage = page("storage");
     assert_eq!(storage.title.text, "Settings: Storage");
@@ -278,6 +300,10 @@ async fn changes_only_name_what_changed_and_read_the_page_again() {
         ("context", "auto", On(true), "config/setCompactionSettings", json!({"input":{"auto":true}})),
         ("storage", ARCHIVE, Chosen("30".into()), "config/value/write", json!({"path":ARCHIVE,"value":30})),
         ("storage", COPIES, On(false), "config/value/write", json!({"path":COPIES,"value":false})),
+        ("skills", "office", On(true), "config/installBuiltinFeature", json!({"name":"office"})),
+        ("skills", "media", On(false), "config/setBuiltinToolEnabled", json!({"name":"media","enabled":false})),
+        ("skills/builtin:docx", "enabled", On(false), "config/setBuiltinToolEnabled", json!({"name":"office","enabled":false})),
+        ("skills/builtin:code-tidy", "enabled", On(true), "config/installBuiltinFeature", json!({"name":"tidy"})),
     ];
     core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
     for (id, key, change, method, params) in others {

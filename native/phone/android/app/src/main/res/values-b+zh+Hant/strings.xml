@@ -510,6 +510,7 @@
     <string name="core_disabled">已停用</string>
     <string name="core_document_reading">讀取文件</string>
     <string name="core_document_work">文件處理</string>
+    <string name="core_documents">文件</string>
     <string name="core_download_and_run_ai_models_on_this_device">在此裝置上下載並執行 AI 模型。</string>
     <string name="core_downloading_the_memory_database_for_the_first_time_this">正在首次下載記憶資料庫，可能需要幾分鐘。</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">每次檢查都會向你所選模型的提供者多傳送一次請求，內容包含呼叫引數和你最近傳送的訊息。</string>
@@ -694,6 +695,8 @@
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s 的指令將還原為內建文字，已編輯的內容將會移除。</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">「%1$s」指示將還原為 Coy 的預設內容。你的修改會被刪除。</string>
     <string name="core_name_will_be_removed">將移除 %1$s。</string>
+    <string name="core_needed_to_see_the_pages_of_documents_install_it">檢視文件頁面時需要。請使用發行版的套件管理員安裝。</string>
+    <string name="core_needed_to_see_the_pages_of_documents_where_microsoft">未安裝 Microsoft Office 時，檢視文件頁面需要它。</string>
     <string name="core_network">網路</string>
     <string name="core_never">從未</string>
     <string name="core_new_tasks_start_with_ultracode">開始新任務時開啟 Ultracode</string>
