@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.viewinterop.AndroidView
@@ -119,6 +120,7 @@ internal fun PageRoute(app: CoyApp, places: Places, place: Place.Page) {
             },
         ),
     ) {
-        web?.let { shown -> key(shown) { AndroidView({ shown.view }, Modifier.fillMaxSize()) } }
+        // The WebView paints by itself and not through Compose. The bar above it must not be lost to it.
+        web?.let { shown -> key(shown) { AndroidView({ shown.view }, Modifier.fillMaxSize().clipToBounds()) } }
     }
 }

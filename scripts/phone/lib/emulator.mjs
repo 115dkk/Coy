@@ -276,6 +276,38 @@ export class Emulator {
     return file;
   }
 
+  /**
+   * Waits until what the phone says is on its screen is painted there as well, and takes a picture of it. Something else that lies over it leaves
+   * one colour in its place, and the phone still tells of it and lets it be tapped.
+   */
+  async painted(what, name, { seconds = 10 } = {}) {
+    const end = Date.now() + seconds * 1000;
+    for (let tries = 1; ; tries += 1) {
+      const { box } = await this.see(what);
+      const picture = await this.picture(name);
+      const [left, top, right, bottom] = box;
+      const place = `${right - left}x${bottom - top}+${left}+${top}`;
+      const { stdout } = await run('convert', [
+        picture,
+        '-crop',
+        place,
+        '+repage',
+        '-colorspace',
+        'Gray',
+        '-format',
+        '%[fx:standard_deviation]',
+        'info:',
+      ]);
+      if (Number(stdout) > 0.01) {
+        console.log(`"${what}" is painted in picture ${tries} of it`);
+        return picture;
+      }
+      if (Date.now() >= end)
+        throw new Error(`"${what}" is said to be on the phone's screen, and is not painted: ${picture}`);
+      await delay(1000);
+    }
+  }
+
   /** Has another app of the phone share a file of this computer: its sheet with the apps that take it opens. */
   share(file, type) {
     return this.lent(file, (there) => this.ask({ do: 'share', file: there, name: basename(file), type }));

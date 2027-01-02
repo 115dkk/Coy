@@ -146,7 +146,7 @@ export class AppPhone {
       await emulator.picture('no-page');
       if (more === 0 || emulator.lost) throw opened;
     }
-    await emulator.picture('page');
+    await emulator.painted(word('닫기'), 'page');
     await emulator.tapTo(word('닫기'), word(address));
   }
 
