@@ -142,6 +142,10 @@ fn a_completion_card_on_a_stored_message_takes_the_marker() {
     assert_eq!(stored["meta"]["source"], "task-notification");
     let start = serde_json::json!({ "role": "tool", "content": "started", "toolMeta": { "code": "shell-report", "card": { "label": "echo 730215" } } });
     assert_eq!(store.redact_message("owner", &start)["toolMeta"], serde_json::json!({ "code": "shell-report", "card": { "label": "echo [redacted]" } }));
+    let questions = serde_json::json!([{ "question": "The code?", "chose": [], "wrote": "730215" }]);
+    let meta = serde_json::json!({ "code": "user-answer", "questions": questions, "reply": "it is 730215" });
+    let answer = store.redact_message("owner", &serde_json::json!({ "role": "tool", "content": "answered", "toolMeta": meta }));
+    assert_eq!((&answer["toolMeta"]["questions"][0]["wrote"], &answer["toolMeta"]["reply"]), (&"[redacted]".into(), &"it is [redacted]".into()));
 }
 
 /// A compaction's summary holds the user's messages no merge has read yet beside its text: a value marked later leaves both.

@@ -591,16 +591,16 @@ impl ToolPolicy {
             }
         }
         let settings = &rq.settings.auto_mode;
-        let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, effect: None, cwd: rq.cwd, recent_user_text: &[] };
+        let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, effect: None, cwd: rq.cwd, recent_user_words: &[] };
         // Both read once, within the time of the judge that needs them first.
         let (mut recent, mut effect) = (None, None);
         // A call that a person would be asked about goes straight to the judge that can answer for them.
         if let Some(first) = settings.first.as_ref().filter(|_| kinds.is_empty()) {
             let screening = async {
                 let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
-                let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
+                let recent_user_words = self.recent_user_words(rq.thread_id, &mut recent).await;
                 let effect = effect_of(tool, &call, &mut effect).await;
-                judge.screen(JudgeCall { effect, recent_user_text, ..call }, first, settings).await
+                judge.screen(JudgeCall { effect, recent_user_words, ..call }, first, settings).await
             };
             match mixdog_rt::time::timeout(first.timeout, screening).await.unwrap_or(Err(JudgeFailure::Timeout)) {
                 Ok(answer) => {
@@ -614,9 +614,9 @@ impl ToolPolicy {
         }
         let judgment = async {
             let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
-            let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
+            let recent_user_words = self.recent_user_words(rq.thread_id, &mut recent).await;
             let effect = effect_of(tool, &call, &mut effect).await;
-            judge.judge(JudgeCall { effect, recent_user_text, ..call }, settings).await
+            judge.judge(JudgeCall { effect, recent_user_words, ..call }, settings).await
         };
         let decision = mixdog_rt::time::timeout(settings.timeout, judgment).await.unwrap_or(Err(JudgeFailure::Timeout));
         let (denial, hard) = match decision {
@@ -641,10 +641,10 @@ impl ToolPolicy {
         Err(ToolError::new(ToolErrorCode::DeniedByAutoMode(Box::new(denial.verdict(hard))), text))
     }
 
-    async fn recent_user_text<'a>(&self, thread: &ThreadId, read: &'a mut Option<Vec<String>>) -> &'a [String] {
+    async fn recent_user_words<'a>(&self, thread: &ThreadId, read: &'a mut Option<Vec<Value>>) -> &'a [Value] {
         if read.is_none() {
             *read = Some(match &self.judge_context {
-                Some(ctx) => ctx.recent_user_text(thread).await,
+                Some(ctx) => ctx.recent_user_words(thread).await,
                 None => Vec::new(),
             });
         }
@@ -1196,13 +1196,13 @@ mod tests {
     #[async_trait]
     impl Judge for FakeJudge {
         async fn screen(&self, call: JudgeCall<'_>, _: &FirstJudge, _: &super::super::AutoModeSettings) -> Result<Screening, JudgeFailure> {
-            assert_eq!(call.recent_user_text, ["my request"]);
+            assert_eq!(call.recent_user_words, ["my request"]);
             self.calls.lock().unwrap().push(format!("first {}", call.tool));
             self.screening.clone()
         }
 
         async fn judge(&self, call: JudgeCall<'_>, _: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
-            assert_eq!(call.recent_user_text, ["my request"]);
+            assert_eq!(call.recent_user_words, ["my request"]);
             self.calls.lock().unwrap().push(call.tool.to_owned());
             self.result.clone()
         }
@@ -1214,7 +1214,7 @@ mod tests {
             Some(mixdog_rt::testing::tokens().interactive_io)
         }
 
-        async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
+        async fn recent_user_words(&self, _: &ThreadId) -> Vec<Value> {
             vec!["my request".into()]
         }
         async fn notice(&self, _: &ThreadId, notice: JudgeNotice) {
@@ -1467,7 +1467,7 @@ mod tests {
         fn interactive_io(&self) -> Option<mixdog_rt::InteractiveIo> {
             None
         }
-        async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
+        async fn recent_user_words(&self, _: &ThreadId) -> Vec<Value> {
             std::future::pending().await
         }
         async fn notice(&self, _: &ThreadId, _: JudgeNotice) {}

@@ -107,7 +107,7 @@ The mode in which a separate Judge decides the tool calls that would otherwise r
 _Avoid_: YOLO mode, autopilot
 
 **Judge**:
-The one-shot model call, with its own provider, model and effort, that reads one tool call, the latest user messages and the rule lists, and answers allow, soft deny or hard deny.
+The one-shot model call, with its own provider, model and effort, that reads one tool call, the user's latest messages and answers, and the rule lists, and answers allow, soft deny or hard deny.
 _Avoid_: classifier, reviewer, effort judge (removed by ADR 0012)
 
 **First judge**:

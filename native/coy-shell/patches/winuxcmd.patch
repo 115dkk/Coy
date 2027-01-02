@@ -105,6 +105,57 @@ index 0000000..112a9d4
 +    bytes.truncate(out);
 +    raw
 +}
+diff --git a/rust2/crates/winux-cmds/src/du.rs b/rust2/crates/winux-cmds/src/du.rs
+index 811498a..49e72a1 100644
+--- a/rust2/crates/winux-cmds/src/du.rs
++++ b/rust2/crates/winux-cmds/src/du.rs
+@@ -387,7 +387,6 @@ mod imp {
+             ) -> i32;
+             fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
+         }
+-        const GENERIC_READ: u32 = 0x8000_0000;
+         const SHARE_ALL: u32 = 0x7;
+         const OPEN_EXISTING: u32 = 3;
+         const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+@@ -399,7 +398,9 @@ mod imp {
+         } else {
+             BACKUP_SEMANTICS
+         };
+-        let access = if reparse { 0 } else { GENERIC_READ };
++        // The identity needs no right to the contents. With one, a virus
++        // scanner reads each file before it opens.
++        let access = 0;
+         let handle = unsafe {
+             CreateFileW(
+                 w.as_ptr(),
+@@ -1901,6 +1902,27 @@ mod tests {
+         assert!(err.is_empty());
+     }
+ 
++    /// du asks for no right to a file's contents, so one that another
++    /// program has open for itself alone is known by both of its names.
++    #[cfg(windows)]
++    #[test]
++    fn a_hard_linked_file_in_use_counts_once() {
++        use std::os::windows::fs::OpenOptionsExt as _;
++        let sc = ScratchCtx::new("du-in-use");
++        std::fs::create_dir(sc.path("d")).unwrap();
++        std::fs::write(sc.path("d/a"), "12345").unwrap();
++        std::fs::hard_link(sc.path("d/a"), sc.path("d/b")).unwrap();
++        let free = run_in(&sc, &["-sb", "d"]);
++        let used = std::fs::OpenOptions::new()
++            .read(true)
++            .share_mode(0)
++            .open(sc.path("d/a"))
++            .unwrap();
++        let in_use = run_in(&sc, &["-sb", "d"]);
++        drop(used);
++        assert_eq!(in_use, free);
++    }
++
+     #[test]
+     fn default_blocks_match_cluster_allocation() {
+         // probed d1: a 5-byte regular file answers one 4K unit -> "4"
 diff --git a/rust2/crates/winux-cmds/src/grep/mod.rs b/rust2/crates/winux-cmds/src/grep/mod.rs
 index 3d3f25c..7f5eb49 100644
 --- a/rust2/crates/winux-cmds/src/grep/mod.rs
@@ -283,17 +334,22 @@ index 75c5747..2ffe463 100644
  pub mod head;
 diff --git a/rust2/crates/winux-cmds/src/lines.rs b/rust2/crates/winux-cmds/src/lines.rs
 new file mode 100644
-index 0000000..b1af441
+index 0000000..8276347
 --- /dev/null
 +++ b/rust2/crates/winux-cmds/src/lines.rs
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,146 @@
 +// Coy builds just these commands, not the WinuxCmd registry or its ABI.
 +#![allow(dead_code)]
++mod argopt;
 +mod childproc;
 +mod cr;
++mod date;
++mod du;
 +mod fs_win;
 +mod fsutil;
++mod gnuhelp;
 +mod grep;
++mod messages;
 +mod sed;
 +
 +use std::io::{self, IsTerminal, Write};
@@ -388,11 +444,13 @@ index 0000000..b1af441
 +        Some("egrep") => grep::egrep_cmd,
 +        Some("fgrep") => grep::fgrep_cmd,
 +        Some("sed") => sed::sed_cmd,
++        Some("du") => du::du_cmd,
 +        _ => return ExitCode::from(127),
 +    };
 +    // The Rust matcher has no PCRE2. Keep WinuxCmd's own routing for
 +    // -P, including option permutation, -- and POSIXLY_CORRECT.
 +    if name != "sed"
++        && name != "du"
 +        && grep::uses_perl_with(&args[1..], std::env::var_os("POSIXLY_CORRECT").is_some())
 +    {
 +        let result = std::env::current_exe().and_then(|exe| {

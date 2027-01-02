@@ -1,8 +1,8 @@
 //! Console output encoding for native Windows programs. Legacy
 //! programs write in the system OEM code page (CP949 on a Korean install); reading that as UTF-8
 //! garbles it. The encoding is decided PER STREAM: leading ASCII needs no decision; from the first
-//! non-ASCII byte a window (to the 16th non-ASCII byte or 4096 bytes) that is strictly valid
-//! UTF-8 means UTF-8, anything else the OEM page; the choice is committed and one stateful decoder
+//! non-ASCII byte a window (to the 16th non-ASCII byte or 4096 bytes) that is valid UTF-8, but for
+//! a character cut at either end of a line, means UTF-8, anything else the OEM page; the choice is committed and one stateful decoder
 //! decodes the rest; a whole capture is judged whole ([`decode_shell_bytes`]). Supported OEM
 //! pages are the DBCS pages 932/936/949/950 and the exactly mapped single-byte pages 866, 874 and
 //! 1250–1258; others stay UTF-8. No effect off Windows (the host passes `None`).
@@ -88,6 +88,30 @@ fn is_valid_utf8_stream(window: &[u8], ended: bool) -> bool {
     }
 }
 
+/// Whether `line` is UTF-8 of which a program that counts bytes (`cut -c`, `head -c`, `tail -c`) has cut the first or the last
+/// character, on a computer with the code page `oem`. Text in that page can look like it too, so two whole characters of three
+/// bytes have to be there. In the everyday characters of the double-byte pages they never are, as an exhaustive search of their
+/// byte pairs has shown. In a page of single bytes they are ("Ответов: 2" in CP866), so it stays as it is there.
+fn is_cut_utf8(line: &[u8], oem: Label) -> bool {
+    if is_dbcs_lead(oem, 0).is_none() {
+        return false;
+    }
+    let line = line.trim_ascii_end();
+    let line = &line[line.iter().take(3).take_while(|b| (0x80..0xc0).contains(*b)).count()..];
+    let whole = match std::str::from_utf8(line) {
+        Ok(_) => line,
+        Err(error) if error.error_len().is_none() => &line[..error.valid_up_to()],
+        Err(_) => return false,
+    };
+    String::from_utf8_lossy(whole).chars().filter(|c| c.len_utf8() == 3).nth(1).is_some()
+}
+
+/// Whether each line of `window` is UTF-8, but for a cut character at either end. `ended` as in [`is_valid_utf8_stream`].
+fn reads_as_utf8(window: &[u8], oem: Label, ended: bool) -> bool {
+    is_valid_utf8_stream(window, ended)
+        || window.split_inclusive(|byte| *byte == b'\n').all(|line| is_valid_utf8_stream(line, ended || line.ends_with(b"\n")) || is_cut_utf8(line, oem))
+}
+
 /// `evaluateWindow`: `(label, firm)`; a non-firm label only comes from `final_`.
 pub fn evaluate_window(buffer: &[u8], oem: Option<Label>, final_: bool) -> (Option<Label>, bool) {
     let (mut first, mut count, mut cut) = (None, 0usize, buffer.len());
@@ -107,7 +131,11 @@ pub fn evaluate_window(buffer: &[u8], oem: Option<Label>, final_: bool) -> (Opti
     };
     let decisive = count >= NON_ASCII_DECISION_BYTES || buffer.len() - first >= WINDOW_CAP;
     let window = &buffer[first..cut.min(first + WINDOW_CAP)];
-    if !is_valid_utf8_stream(window, final_ && !decisive) {
+    let utf8 = match oem {
+        Some(oem) => reads_as_utf8(window, oem, final_ && !decisive),
+        None => is_valid_utf8_stream(window, final_ && !decisive),
+    };
+    if !utf8 {
         return (oem, true);
     }
     if decisive {
@@ -140,7 +168,7 @@ pub fn decode_shell_bytes(buffer: &[u8], oem: Option<Label>) -> String {
     }
     let buffer = buffer.strip_prefix("\u{feff}".as_bytes()).unwrap_or(buffer);
     let read = |line: &[u8]| {
-        let encoding = if is_valid_utf8_stream(line, true) { encoding_rs::UTF_8 } else { encoding_of(oem) };
+        let encoding = if reads_as_utf8(line, oem, true) { encoding_rs::UTF_8 } else { encoding_of(oem) };
         run(&mut encoding.new_decoder_without_bom_handling(), line, true)
     };
     buffer.split_inclusive(|byte| *byte == b'\n').map(read).collect()
@@ -370,6 +398,47 @@ mod tests {
         assert_eq!(evaluate_window(b"\xe9", oem, true).0, oem);
         let mut stream = ShellStreamDecoder::new(oem, None);
         assert_eq!(stream.write(b"caf\xe9") + &stream.end(), "café");
+    }
+
+    /// `cut -c1-7` counts bytes. One line that it had cut through a character was read in the code page and came out as
+    /// other characters throughout, and a stream that began with one stayed so to its end.
+    #[test]
+    fn a_line_cut_through_a_character_stays_utf8() {
+        let oem = Some("euc-kr");
+        let text = "버전은 CI가".as_bytes();
+        let cut = [&text[..7], b"\n"].concat();
+        assert_eq!(decode_shell_bytes(&cut, oem), "버전\u{fffd}\n");
+        assert_eq!(decode_shell_bytes(&"설정 파일".as_bytes()[1..], oem), "\u{fffd}\u{fffd}정 파일");
+        let mut stream = ShellStreamDecoder::new(oem, None);
+        let rest = "다음 줄은 그대로입니다\n";
+        assert_eq!(stream.write(&cut) + &stream.write(rest.as_bytes()) + &stream.end(), format!("버전\u{fffd}\n{rest}"));
+        // A program that asks in the code page and waits is shown at once: these bytes could go on as the rest of a character.
+        let (prompt, ..) = encoding_rs::EUC_KR.encode("값: ");
+        assert_eq!(ShellStreamDecoder::new(oem, None).write(&prompt), "값: ");
+    }
+
+    /// "Ответов: 2" in CP866 has two characters of three bytes behind its first byte, by accident.
+    #[test]
+    fn a_page_of_single_bytes_is_read_as_it_was() {
+        let (bytes, oem) = (b"\x8e\xe2\xa2\xa5\xe2\xae\xa2: 2\n", Some("ibm866"));
+        assert_eq!(decode_shell_bytes(bytes, oem), "Ответов: 2\n");
+        let mut stream = ShellStreamDecoder::new(oem, None);
+        assert_eq!(stream.write(bytes) + &stream.end(), "Ответов: 2\n");
+    }
+
+    /// Every line of Korean in CP949 is still read in CP949, also where its bytes could begin or end inside of a character.
+    #[test]
+    fn no_korean_line_in_cp949_passes_for_cut_utf8() {
+        let (korean, _, unmappable) = encoding_rs::EUC_KR.encode("곯가겨가 기가 기간 가짜 가치 차창 기가기가 참치 확인 충돌 창문 출력 결과");
+        assert!(!unmappable);
+        let words: Vec<&[u8]> = korean.split(|byte| *byte == b' ').collect();
+        for first in &words {
+            for second in &words {
+                for line in [[first, *second].concat(), [first, &b" "[..], second].concat()] {
+                    assert!(!is_cut_utf8(&line, "euc-kr"), "{}", encoding_rs::EUC_KR.decode(&line).0);
+                }
+            }
+        }
     }
 
     #[test]

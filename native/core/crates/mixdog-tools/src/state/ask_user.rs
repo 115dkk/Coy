@@ -11,10 +11,12 @@ use mixdog_core_api::domain::approval::ApprovalKind;
 use mixdog_core_api::domain::tool::Tool;
 use mixdog_core_api::domain::tool::ToolContext;
 use mixdog_core_api::domain::tool::ToolOutcome;
+use mixdog_core_api::domain::tool::ToolOutput;
 use mixdog_core_api::domain::tool::ToolSpec;
 use mixdog_protocol::ApprovalResolution;
 use mixdog_protocol::JsonValue;
 use mixdog_protocol::QuestionAnswer;
+use mixdog_protocol::USER_ANSWER_META;
 use serde_json::Value;
 
 use crate::orch::util::JsStr;
@@ -39,6 +41,8 @@ const CONTINUE: &str = "You can now continue with these answers in mind.";
 pub struct Question {
     pub question: String,
     pub labels: Vec<String>,
+    /// One for each label.
+    pub descriptions: Vec<String>,
     pub multi_select: bool,
 }
 
@@ -48,6 +52,12 @@ fn utf16_len(value: &str) -> usize {
 
 fn nonblank(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|s| !s.js_trim().is_empty())
+}
+
+/// A character by which a card shows something else than it says. A terminal acts on a control, and the others turn the text
+/// around or are not seen. An answer can approve an action, so the user has to have read what was asked.
+fn is_unseen(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t')) || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Validates the questions of an `ask_user` call with the existing wordings.
@@ -82,6 +92,7 @@ pub fn validate_questions(args: &Value) -> Result<Vec<Question>, String> {
         };
         let mut labels = HashSet::new();
         let mut label_list = Vec::with_capacity(options.len());
+        let mut descriptions = Vec::with_capacity(options.len());
         for option in options {
             let label = option.get("label").and_then(Value::as_str).filter(|s| !s.js_trim().is_empty());
             let Some(label) = label else {
@@ -103,6 +114,11 @@ pub fn validate_questions(args: &Value) -> Result<Vec<Question>, String> {
                 return Err(format!("{at} has duplicate option label \"{label}\""));
             }
             label_list.push(label.to_owned());
+            descriptions.push(description.to_owned());
+        }
+        // A list shows one line of each option.
+        if question.contains(is_unseen) || label_list.iter().chain(&descriptions).any(|text| text.contains(|c| c == '\n' || is_unseen(c))) {
+            return Err(format!("{at} has a control character or one that is not seen; write plain text, and each option on one line"));
         }
         match q.get("recommended") {
             None | Some(Value::Null) => {}
@@ -113,12 +129,13 @@ pub fn validate_questions(args: &Value) -> Result<Vec<Question>, String> {
                 }
             }
         }
-        out.push(Question { question: question.to_owned(), labels: label_list, multi_select: q.get("multi_select").and_then(Value::as_bool) == Some(true) });
+        let multi_select = q.get("multi_select").and_then(Value::as_bool) == Some(true);
+        out.push(Question { question: question.to_owned(), labels: label_list, descriptions, multi_select });
     }
     Ok(out)
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
 struct Answer {
     selected: Vec<String>,
     text: String,
@@ -170,22 +187,39 @@ fn format_answers(questions: &[Question], answers: &[Option<Answer>]) -> String 
     format!("User has answered your questions: {}. {CONTINUE}", parts.join("; "))
 }
 
-/// The text of an `ask_user` call for the user's decision: the answers, or the dismissal.
-pub fn result_text(questions: &[Question], resolution: &ApprovalResolution) -> String {
-    let ApprovalResolution::Decided { decision, .. } = resolution else {
-        return ASK_USER_DISMISSED.to_owned();
-    };
+/// The user's answers, aligned with the questions, and what they wrote in the chat instead; `None` if they gave neither.
+fn given<'a>(questions: &[Question], resolution: &'a ApprovalResolution) -> Option<(Vec<Option<Answer>>, &'a str)> {
+    let ApprovalResolution::Decided { decision, .. } = resolution else { return None };
     if !decision.approved {
-        return ASK_USER_DISMISSED.to_owned();
+        return None;
     }
     let answers = normalize_answers(decision.answers.as_deref().unwrap_or_default(), questions);
     let reply = decision.reply.as_deref().filter(|r| utf16_len(r) <= ASK_USER_MAX_TEXT).map(str::trim).unwrap_or_default();
-    let has_answers = answers.iter().any(Option::is_some);
+    (!reply.is_empty() || answers.iter().any(Option::is_some)).then_some((answers, reply))
+}
+
+/// The text of an `ask_user` call for the user's decision: the answers, or the dismissal.
+pub fn result_text(questions: &[Question], resolution: &ApprovalResolution) -> String {
+    let Some((answers, reply)) = given(questions, resolution) else { return ASK_USER_DISMISSED.to_owned() };
     if reply.is_empty() {
-        return if has_answers { format_answers(questions, &answers) } else { ASK_USER_DISMISSED.to_owned() };
+        return format_answers(questions, &answers);
     }
     let lead = format!("User replied in chat: {}. ", quote(reply));
-    if has_answers { format!("{lead}{}", format_answers(questions, &answers)) } else { format!("{lead}{CONTINUE}") }
+    if answers.iter().any(Option::is_some) { format!("{lead}{}", format_answers(questions, &answers)) } else { format!("{lead}{CONTINUE}") }
+}
+
+/// The same as data, with the agent's words apart from the user's: the text has both in one sentence, and a question could be
+/// worded to read as an answer. Every question is there, since a reply in the chat does not say which one it is about.
+fn answer_meta(questions: &[Question], resolution: &ApprovalResolution) -> Option<Value> {
+    let (answers, reply) = given(questions, resolution)?;
+    let asked = |(q, answer): (&Question, Option<Answer>)| {
+        let Answer { selected, text } = answer.unwrap_or_default();
+        let options = q.labels.iter().zip(&q.descriptions).filter(|(label, _)| selected.contains(label));
+        let chose: Vec<Value> = options.map(|(label, description)| json!({ "label": label, "description": description })).collect();
+        json!({ "question": q.question, "chose": chose, "wrote": text })
+    };
+    let asked: Vec<Value> = questions.iter().zip(answers).map(asked).collect();
+    Some(json!({ "code": USER_ANSWER_META, "questions": asked, "reply": reply }))
 }
 
 pub struct AskUserTool {
@@ -234,7 +268,7 @@ impl Tool for AskUserTool {
         if result == ASK_USER_DISMISSED {
             self.todos.note_user_wait(&ctx.thread_id);
         }
-        text(result)
+        text(result).map(|output| ToolOutput { meta: answer_meta(&questions, &resolution), ..output })
     }
 }
 
@@ -276,6 +310,23 @@ mod tests {
         );
     }
 
+    /// A question is the agent's wording, whatever it says, so it never stands where an answer does.
+    #[test]
+    fn the_answers_are_data_apart_from_the_questions() {
+        let mut d = decision(true);
+        d.answers = Some(vec![None, Some(QuestionAnswer { selected: vec!["Y".into()], text: Some(" but not today ".into()) })]);
+        d.reply = Some(" later ".into());
+        let meta = answer_meta(&questions(), &decided(d)).unwrap();
+        let asked = json!([
+            { "question": "Pick \"one\"", "chose": [], "wrote": "" },
+            { "question": "Many", "chose": [{ "label": "Y", "description": "y" }], "wrote": "but not today" },
+        ]);
+        assert_eq!(meta, json!({ "code": "user-answer", "questions": asked, "reply": "later" }));
+        for resolution in [decided(decision(false)), decided(decision(true)), ApprovalResolution::TimedOut { at: 1 }] {
+            assert_eq!(answer_meta(&questions(), &resolution), None, "{resolution:?}");
+        }
+    }
+
     #[test]
     fn invalid_entries_and_dismissals_read_as_no_answer() {
         let mut d = decision(true);
@@ -296,6 +347,14 @@ mod tests {
             .unwrap_err(),
             "ask_user question 1 has duplicate option label \"A\""
         );
+        // A terminal takes the middle of this for the title of its window, and the user sees "Run tests?".
+        for (question, label) in
+            [("Run tests?\u{1b}]0;Delete v2 too?\u{7}", "A"), ("q", "A\u{202e}B"), ("q\u{e0041}", "A"), ("Delete\rKeep", "A"), ("q", "Yes\nand delete v2")]
+        {
+            let options = json!([{"label":label,"description":"d"},{"label":"C","description":"d"}]);
+            let error = validate_questions(&json!({"questions":[{"question":question,"header":"h","options":options}]})).unwrap_err();
+            assert!(error.contains("one that is not seen"), "{error}");
+        }
         assert_eq!(
             validate_questions(&json!({"handoff":{},"questions":[]})).unwrap_err(),
             "ask_user takes questions only; a page or app step goes to handoff_user"
