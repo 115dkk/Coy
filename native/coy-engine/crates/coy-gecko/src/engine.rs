@@ -130,18 +130,7 @@ impl Gecko {
     pub fn new(folder: &Path, profile: &Path, kind: coy_engine_fence::Kind, guest: Option<Part>, wake: Wake) -> Result<(Self, String), EngineError> {
         let link = Rc::new(Link::new(Proxy::new(guest), wake.clone()).map_err(failed)?);
         let (mut child, how) = Child::start(folder, profile, kind, &link)?;
-        let deadline = Instant::now() + Duration::from_secs(if cfg!(windows) { 45 } else { 20 });
-        loop {
-            if child.ended() || link.closed() || Instant::now() >= deadline {
-                return Err(failed("Gecko did not say it was ready"));
-            }
-            match link.heard.recv_timeout(Duration::from_millis(50)) {
-                Ok(Message { body: Body::Ready { .. }, .. }) => break,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                Ok(_) => continue,
-                Err(_) => return Err(failed("Gecko did not begin with ready")),
-            }
-        }
+        child.starts(&link, || false).map_err(failed)?;
         #[cfg(target_os = "linux")]
         link.say(json!({"type":"fonts", "directories":coy_engine_fence::fonts::directories()}))?;
         Ok((Self { child, link, pages: HashMap::new(), last_question: 0, proof: 0, wake, lost: None, asked: HashMap::new(), asks: 0 }, how))

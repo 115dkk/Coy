@@ -3,13 +3,14 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use coy_engine_fence::{Grounds, Kind};
 use coy_engine_host::EngineError;
 use sha2::{Digest, Sha256};
 
-use crate::link::Link;
+use crate::link::{Body, Link, Message, START};
 
 macro_rules! app {
     ($($file:literal),+ $(,)?) => { &[
@@ -207,6 +208,9 @@ fn headless(command: &mut Command) {
     command.env("MOZ_HEADLESS", "1").env("MOZ_HEADLESS_WIDTH", "3840").env("MOZ_HEADLESS_HEIGHT", "2400").env("MOZ_CRASHREPORTER_DISABLE", "1");
 }
 
+/// What Gecko writes until it is ready, to be told if it never is. Later lines can name pages, and nobody keeps them.
+type Early = Arc<Mutex<Option<Vec<String>>>>;
+
 pub struct Child {
     #[cfg(target_os = "linux")]
     process: std::process::Child,
@@ -214,6 +218,7 @@ pub struct Child {
     process: coy_engine_fence::Child,
     _application: fs::File,
     pub frames: PathBuf,
+    early: Early,
 }
 
 impl Child {
@@ -272,8 +277,50 @@ impl Child {
             command.env(key, profile.join("own-temp"));
         }
         let (child, how, log) = launch(command, profile, usage, shared, kind).map_err(failed)?;
-        std::thread::Builder::new().spawn(move || log_lines(log)).map_err(failed)?;
+        let early = child.early.clone();
+        std::thread::Builder::new().spawn(move || log_lines(log, &early)).map_err(failed)?;
         Ok((child, how))
+    }
+
+    /// Waits until the scripts have said that they are there. `gone`: nobody needs them any more.
+    pub fn starts(&mut self, link: &Link, gone: impl Fn() -> bool) -> Result<(), String> {
+        let began = Instant::now();
+        let why = loop {
+            // First what there is to hear: it may have said it and ended since.
+            match link.heard.recv_timeout(Duration::from_millis(50)) {
+                Ok(Message { body: Body::Ready { .. }, .. }) => {
+                    *self.early() = None;
+                    return Ok(());
+                }
+                Ok(_) => continue,
+                Err(_) => {}
+            }
+            if self.ended() {
+                break self.code().map_or_else(|| "it ended".into(), |code| format!("it ended with {code:#x}"));
+            } else if link.closed() {
+                break "its connection ended".into();
+            } else if gone() {
+                break "nobody waits for it".into();
+            } else if began.elapsed() >= START {
+                break "it is still not".into();
+            }
+        };
+        for line in self.early().take().into_iter().flatten() {
+            eprintln!("WARN gecko: {line}");
+        }
+        Err(format!("Gecko did not say it was ready: {why} after {:.1} s", began.elapsed().as_secs_f32()))
+    }
+
+    fn early(&self) -> MutexGuard<'_, Option<Vec<String>>> {
+        self.early.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn code(&mut self) -> Option<u32> {
+        #[cfg(windows)]
+        return self.process.code();
+        // On Linux the guard ends with its whole group, whatever Gecko has ended with.
+        #[cfg(not(windows))]
+        None
     }
 
     pub fn ended(&mut self) -> bool {
@@ -295,7 +342,7 @@ impl Child {
     }
 }
 
-fn log_lines(mut stream: BufReader<io::PipeReader>) {
+fn log_lines(mut stream: BufReader<io::PipeReader>, early: &Mutex<Option<Vec<String>>>) {
     let all = cfg!(feature = "trace");
     let mut left = if all { usize::MAX } else { 200 };
     let mut line = Vec::new();
@@ -305,12 +352,20 @@ fn log_lines(mut stream: BufReader<io::PipeReader>) {
             break;
         }
         let text = String::from_utf8_lossy(&line);
+        let clean = || text.chars().filter(|c| !c.is_control()).collect::<String>();
         if left > 0 && (all || ["Sandbox", "crash", "exited"].iter().any(|word| text.contains(word))) {
-            let clean: String = text.chars().filter(|c| !c.is_control()).collect();
-            eprintln!("INFO gecko: {clean}");
+            eprintln!("INFO gecko: {}", clean());
             left -= 1;
+        } else if let Some(early) = &mut *early.lock().unwrap_or_else(PoisonError::into_inner)
+            && early.len() < 40
+        {
+            early.push(clean());
         }
     }
+}
+
+fn early() -> Early {
+    Arc::new(Mutex::new(Some(Vec::new())))
 }
 
 type Launched = (Child, String, BufReader<io::PipeReader>);
@@ -319,7 +374,7 @@ type Launched = (Child, String, BufReader<io::PipeReader>);
 fn launch(command: Command, profile: &Path, usage: fs::File, shared: PathBuf, kind: Kind) -> io::Result<Launched> {
     let (process, log) = coy_engine_fence::start_child(&grounds(profile, &shared, kind), &command)?;
     Ok((
-        Child { process, _application: usage, frames: shared },
+        Child { process, _application: usage, frames: shared, early: early() },
         "low level, restricted token with the person's name, private desktop and job".into(),
         BufReader::new(log),
     ))
@@ -350,7 +405,7 @@ fn launch(command: Command, _: &Path, usage: fs::File, shared: PathBuf, kind: Ki
         .stdout(writer.try_clone()?)
         .stderr(writer)
         .spawn()?;
-    let child = Child { process, _application: usage, frames: shared };
+    let child = Child { process, _application: usage, frames: shared, early: early() };
     let mut log = BufReader::new(reader);
     let mut first = String::new();
     log.by_ref().take(4096).read_line(&mut first)?;
