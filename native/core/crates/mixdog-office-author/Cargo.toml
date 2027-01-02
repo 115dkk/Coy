@@ -8,6 +8,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+aho-corasick = "1"
+unicode-normalization = { workspace = true }
 base64 = { workspace = true }
 # The DevTools client (`cdp`): one WebSocket to the shared render browser, plain `ws://` on the loopback.
 futures = { workspace = true, features = ["std", "alloc"] }

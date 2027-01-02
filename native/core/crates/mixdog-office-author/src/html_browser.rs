@@ -84,6 +84,7 @@ static SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 /// A lease of the shared render browser and a browser context of the run's own.
 pub struct HtmlBrowser {
+    pub(crate) port: Option<u16>,
     cdp: Arc<Cdp>,
     context_id: String,
     hold: Mutex<Option<BrowserHold>>,
@@ -221,7 +222,8 @@ impl HtmlBrowser {
         let cdp = Arc::new(Cdp::connect(&url).await?);
         let context = cdp.send("Target.createBrowserContext", json!({ "disposeOnDetach": true }), None).await?;
         let context_id = context.get("browserContextId").and_then(Value::as_str).unwrap_or_default().to_string();
-        Ok(Arc::new(Self { cdp, context_id, hold: Mutex::new(Some(hold)) }))
+        let port = url::Url::parse(&url).ok().and_then(|url| url.port());
+        Ok(Arc::new(Self { port, cdp, context_id, hold: Mutex::new(Some(hold)) }))
     }
 
     /// `browser.newPage()`.

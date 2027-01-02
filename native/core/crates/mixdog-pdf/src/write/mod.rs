@@ -17,6 +17,7 @@
 
 pub mod attachments;
 pub mod copy_pages;
+pub mod gecko;
 pub mod info;
 pub mod object_streams;
 pub mod outline;

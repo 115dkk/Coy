@@ -6839,6 +6839,7 @@ dependencies = [
 name = "mixdog-office-author"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "async-trait",
  "base64 0.22.1",
  "futures",
@@ -6862,6 +6863,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "unicode-normalization",
  "url",
 ]
 
@@ -7153,6 +7155,7 @@ dependencies = [
  "sha2 0.10.9",
  "skrifa 0.50.0",
  "tracing",
+ "unicode-normalization",
  "unicode-script",
  "url",
  "write-fonts 0.56.0",
