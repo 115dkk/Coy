@@ -208,6 +208,8 @@ pub struct SkillsPanel {
     libre_office: Option<LibreOffice>,
     /// It has been looked for since then. Looking starts the program, so it is not done with each read of the lists.
     libre_office_asked: bool,
+    /// The person was led to its line, which is not on the screen yet.
+    led_to_office: bool,
     _subscriptions: [Subscription; 3],
 }
 
@@ -243,6 +245,7 @@ impl SkillsPanel {
             reads: 0,
             libre_office: None,
             libre_office_asked: false,
+            led_to_office: false,
         }
     }
 
@@ -252,10 +255,20 @@ impl SkillsPanel {
 
     // ── from one view to another ──
 
+    /// The list moves to the line of LibreOffice once it has one. A skill that is being written stays.
+    pub fn show_office(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.view, View::Writing(_)) {
+            return;
+        }
+        self.turn(View::List, cx);
+        self.filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+        self.led_to_office = true;
+    }
+
     /// The panel comes on the screen: what is open has the keys. The list leaves them to the page, whose first control is above it.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.refocus = !matches!(self.view, View::List);
-        self.libre_office_asked = false;
+        (self.libre_office_asked, self.led_to_office) = (false, false);
         self.find_libre_office(cx);
         cx.notify();
     }
@@ -658,7 +671,8 @@ impl SkillsPanel {
         };
         let text =
             v_flex().flex_1().min_w_0().py(px(6.)).gap(px(4.)).child(title("LibreOffice", app)).children(about.map(|about| widgets::muted(t(cx, about), app)));
-        Some(line(text, control, true, app).into_any_element())
+        let reveal = self.led_to_office.then(|| widgets::shows_itself(self.place.scroll.clone()));
+        Some(line(text, control, true, app).relative().children(reveal).into_any_element())
     }
 
     /// Said while the core fetches what the feature needs, which takes a while.
@@ -927,6 +941,10 @@ impl Render for SkillsPanel {
             },
             View::List => self.list(&app, cx),
         };
+        // The line is there once the core has said whether the program is.
+        if self.led_to_office && self.libre_office.is_some() {
+            cx.on_next_frame(window, |this, _, _| this.led_to_office = false);
+        }
         let error = self.lists.read(cx).error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
         let page = v_flex().w_full().gap(px(16.)).track_focus(&self.focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if is_escape(event) && !matches!(this.view, View::List) {

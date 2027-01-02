@@ -26,9 +26,9 @@ pub fn show_providers(window: &mut Window, cx: &mut App) {
     later(window, cx, |shell, _, cx| shell.show_settings(Category::Providers, cx));
 }
 
-/// Shows the skills, where LibreOffice has its line.
-pub fn show_extensions(window: &mut Window, cx: &mut App) {
-    later(window, cx, |shell, _, cx| shell.show_settings(Category::Extensions, cx));
+/// Shows where LibreOffice can be had.
+pub fn show_office(window: &mut Window, cx: &mut App) {
+    later(window, cx, Shell::show_office);
 }
 
 impl Shell {

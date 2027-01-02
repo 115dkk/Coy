@@ -167,8 +167,6 @@ impl Trouble {
             "OFFICE_PREVIEW_PASSWORD_PROTECTED" => Trouble::Protected,
             "OFFICE_PREVIEW_WRONG_PASSWORD" => Trouble::WrongPassword,
             "OFFICE_PREVIEW_PASSWORD_UNSUPPORTED" => Trouble::Locked,
-            // A PDF with a password has no code of its own, and the core takes none for it.
-            "FAILED" if message == "No password given" => Trouble::Locked,
             "OFFICE_PREVIEW_PASSWORD_NEEDS_OFFICE" => Trouble::NeedsOffice,
             "OFFICE_PREVIEW_PASSWORD_CORRUPT" => Trouble::Broken,
             "COMMAND_FAILED" => Trouble::Git(said()),
@@ -776,7 +774,6 @@ mod tests {
     fn what_has_no_code_of_its_own_is_told_in_the_cores_words() {
         let of = |code: &str, message: Value| refused(json!({ "reason": "domainError", "domain": "document", "code": code, "message": message }));
         assert_eq!(of("FAILED", json!("Invalid PDF structure.")), Trouble::NoPages("Invalid PDF structure.".into()));
-        assert_eq!(of("FAILED", json!("No password given")), Trouble::Locked);
         assert_eq!(of("HOST_EXITED", Value::Null).detail(), None);
         assert_eq!(of("ENOENT", json!("ENOENT: no such file or directory")), Trouble::Missing);
         assert_eq!(of("NO_PREVIEW_FOR_TYPE", json!("This file type has no built-in document preview.")), Trouble::Refused);

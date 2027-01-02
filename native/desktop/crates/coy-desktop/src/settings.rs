@@ -170,7 +170,7 @@ pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, settings_
 /// Where a panel stands in the scroll that the pages of Settings share: what is opened from a list begins at its top, and the list is
 /// where it was when one comes back to it.
 pub struct Place {
-    scroll: ScrollHandle,
+    pub scroll: ScrollHandle,
     list: Point<Pixels>,
     /// Where the view that has come begins. An answer may bring one while another page is on the screen, so the page moves only once
     /// the panel is drawn.
@@ -458,6 +458,12 @@ impl SettingsView {
     pub fn show_hooks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show(Category::Extensions, cx);
         self.extensions(window, cx).update(cx, |page, cx| page.turn(List::Hooks, cx));
+    }
+
+    /// The line of the program that shows the pages of documents.
+    pub fn show_office(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Category::Extensions, cx);
+        self.extensions(window, cx).update(cx, |page, cx| page.show_office(window, cx));
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {

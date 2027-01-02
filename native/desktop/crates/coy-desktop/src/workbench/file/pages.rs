@@ -26,8 +26,7 @@ use crate::workbench::folder::FilePath;
 use crate::workbench::fs::{Answer, Disk, DocumentPage, Trouble};
 use crate::working_mark::WorkingMark;
 
-/// What the core makes pages of (`preview_format`), and PDF.
-const ENDINGS: [&str; 15] = ["pdf", "docx", "doc", "docm", "dotx", "rtf", "odt", "xlsx", "xls", "xlsm", "ods", "pptx", "ppt", "pptm", "odp"];
+pub use coy_presentation::file_links::has_pages;
 
 /// Between two pages, and around them.
 const GAP: f32 = 16.;
@@ -47,17 +46,9 @@ const SETTLED: Duration = Duration::from_millis(250);
 /// How long a changed file is left alone. An agent writes several times until it is done, and each time an office program would start.
 const WRITTEN: Duration = Duration::from_secs(1);
 
-fn ending(name: &str) -> Option<String> {
-    Some(name.rsplit_once('.')?.1.to_lowercase())
-}
-
-pub fn has_pages(name: &str) -> bool {
-    ending(name).is_some_and(|ending| ENDINGS.contains(&ending.as_str()))
-}
-
 /// Whether the file is a text all the same, which can be read and edited as one.
 pub fn is_text(name: &str) -> bool {
-    ending(name).is_some_and(|ending| ending == "rtf")
+    name.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("rtf"))
 }
 
 /// The core makes no pages of this file.
@@ -450,7 +441,7 @@ impl Pages {
             }
             (Trouble::NoOffice, _) => {
                 let settings = widgets::button("settings", t(cx, "Open settings"), Look::Primary, true, app);
-                let settings = settings.on_click(|_, window, cx| shell::show_extensions(window, cx));
+                let settings = settings.on_click(|_, window, cx| shell::show_office(window, cx));
                 let again = again().on_click(cx.listener(|this, _, _, cx| this.ask_anew(cx)));
                 h_flex().flex_wrap().justify_center().gap(px(8.)).child(settings).child(again).into_any_element()
             }
