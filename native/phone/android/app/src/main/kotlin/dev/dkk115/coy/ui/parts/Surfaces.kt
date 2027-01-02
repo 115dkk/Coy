@@ -96,13 +96,14 @@ fun roomOverKeyboard(least: Dp = 300.dp): Boolean {
     return room
 }
 
-/** The bar at the top of a screen that was gone to. */
+/** The bar at the top of a screen that was gone to. [cut]: where a title is cut that has no room. In the middle it is always on one line. */
 @Composable
 fun TopBar(
     title: String,
     back: String,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    cut: TextOverflow = TextOverflow.Ellipsis,
     under: (@Composable () -> Unit)? = null,
     end: @Composable () -> Unit = {},
 ) {
@@ -112,7 +113,8 @@ fun TopBar(
     ) {
         if (onBack != null) IconAct(Icons.Back, back, onBack)
         Column(Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp, end = 12.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = Type.title, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
+            val lines = if (largeText && cut == TextOverflow.Ellipsis) 2 else 1
+            Text(title, Modifier.semantics { heading() }, style = Type.title, maxLines = lines, overflow = cut)
             under?.invoke()
         }
         end()

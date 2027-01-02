@@ -15,6 +15,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -156,6 +158,7 @@ class RealCoreTest {
         // From the files of the computer to the first page.
         repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         until("the first page") { offers("새 작업") }
+        read()
         change()
         begin()
         File(meeting, "remove").writeText("now")
@@ -229,7 +232,7 @@ class RealCoreTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         settle()
         rule.onNodeWithText("받기").performTouchInput { click() }
-        until("the file on its card") { shows("열기") }
+        until("the file on its card") { shows("파일 열기") }
         assertTrue("the other one was never offered", shows("gone.txt") && files().none { it.name == "gone.txt" })
         picture("card-done")
         val landed = shared.entries.values.single { it.file.length() == report.length() }.file
@@ -243,9 +246,11 @@ class RealCoreTest {
         until("the sizes") { use().sizes.size > 1 }
         val had = use().sizes.single { it.chosen }
         for (size in listOf(use().sizes.first { !it.chosen }, had)) {
-            rule.onNodeWithText("컨텍스트 사용량").performClick()
+            // What is used of it stands there as well: "124k / 200k".
+            val line = hasText(size.said, substring = true) and isSelectable()
+            if (rule.onAllNodes(line).fetchSemanticsNodes().isEmpty()) rule.onNodeWithText("컨텍스트 사용량").performClick()
             settle()
-            rule.onAllNodesWithText(size.said, substring = true)[0].performClick()
+            rule.onNode(line).performClick()
             settle()
             if (use().sizes.single { it.tokens == size.tokens }.tight) {
                 picture("size-warned")
@@ -380,7 +385,7 @@ class RealCoreTest {
         settle()
         assertEquals("@\"docs/설계 문서.md\" ", text())
         rule.onNodeWithContentDescription("새 작업").performTextInput("\$pd")
-        until("the skills") { shows("pdf") }
+        until("the skills") { rule.onAllNodesWithText("pdf").fetchSemanticsNodes().isNotEmpty() }
         picture("names-skill")
         rule.onNodeWithText("pdf").performClick()
         settle()
@@ -529,6 +534,7 @@ class RealCoreTest {
         overLoopback()
         converse()
         switchHooks()
+        read()
         rule.runOnUiThread { app.cores.remove("pc") }
         settle()
         assertTrue(app.cores.computers.value.isEmpty())
@@ -634,6 +640,30 @@ class RealCoreTest {
             settle()
         }
         assertFalse("the computer keeps the no", shows("이 폴더의 훅 실행"))
+    }
+
+    /** The agent names two files of the project, and a press on each of them shows it as the computer has it. */
+    private fun read() {
+        rule.runOnUiThread { app.going.value = Place.Home }
+        until("the first page") { offers("새 작업") }
+        rule.onNodeWithContentDescription("새 작업").performClick()
+        folder("work")
+        rule.onNodeWithContentDescription("새 작업").performTextInput("Which files 어디에 있나요?")
+        settle()
+        rule.onNodeWithContentDescription("시작").performClick()
+        until("the answer") { shows("안내는 docs/안내.md에 있습니다.") }
+        until("the end of the turn") { app.cores.computers.value.single().sessions.none { it.working } }
+        settle()
+        picture("files-named")
+        rule.onNodeWithText("안내는", substring = true).performFirstLinkClick()
+        until("what the Markdown says") { rule.onAllNodesWithText("첫 줄입니다.").fetchSemanticsNodes().isNotEmpty() }
+        picture("file-markdown")
+        back()
+        rule.onNodeWithText("보고서는", substring = true).performFirstLinkClick()
+        until("its page") { offers("1페이지 중 1페이지") }
+        picture("file-pdf")
+        rule.runOnUiThread { app.going.value = Place.Home }
+        until("the first page again") { offers("새 작업") }
     }
 
     private fun isOn(heard: String): Boolean {

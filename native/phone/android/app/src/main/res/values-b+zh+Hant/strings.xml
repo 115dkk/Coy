@@ -1186,7 +1186,6 @@
     <string name="file_no_session">該對話已封存或刪除。請將檔案傳送至其他對話或下載資料夾。</string>
     <string name="file_no_space_here">手機儲存空間不足。請清出空間後再試一次。</string>
     <string name="file_no_space_there">電腦儲存空間不足。請清出空間後再試一次。</string>
-    <string name="file_open">開啟</string>
     <string name="file_phone_removed">電腦上已移除這部手機。請重新連線，然後再次傳送檔案。</string>
     <string name="file_protocol">傳輸未能完成。請確認此應用程式和電腦上的 Coy 均為最新版本，然後再試一次。</string>
     <string name="file_refused">已拒絕</string>
@@ -1446,6 +1445,7 @@
     <string name="ok">確定</string>
     <string name="older_tasks">查看先前的任務</string>
     <string name="open_conversation">開啟對話</string>
+    <string name="open_file">開啟檔案</string>
     <string name="opening">正在開啟對話</string>
     <string name="other_choices">更多選項</string>
     <string name="other_phone">另一支手機</string>
@@ -1571,6 +1571,27 @@
     <plurals name="questions_left">
         <item quantity="other">還有 %1$d 個問題未回答，代理會自行決定。</item>
     </plurals>
+    <string name="reader_copy">全部複製</string>
+    <string name="reader_damaged">此檔案無法預覽。</string>
+    <string name="reader_denied">系統不允許此操作。請檢查該檔案及其資料夾的權限。</string>
+    <string name="reader_empty">檔案是空的</string>
+    <string name="reader_failed">無法開啟檔案</string>
+    <string name="reader_locked">此檔案受密碼保護，無法預覽。</string>
+    <string name="reader_no_office">檢視此檔案需要 Microsoft Office 或 LibreOffice。</string>
+    <string name="reader_not_a_file">這不是檔案。</string>
+    <string name="reader_old">已安裝的版本不支援在手機上檢視這台電腦的檔案。</string>
+    <string name="reader_outside">此檔案不在這台電腦的任何專案中</string>
+    <string name="reader_page">第 %1$s 頁，共 %2$d 頁</string>
+    <string name="reader_page_unshown">無法顯示此頁</string>
+    <string name="reader_picture_unshown">無法顯示這張圖片。</string>
+    <string name="reader_preparing">正在準備頁面</string>
+    <string name="reader_protected">此文件受密碼保護。</string>
+    <string name="reader_read">閱讀</string>
+    <string name="reader_rest_failed">無法載入其餘內容</string>
+    <string name="reader_source">原文</string>
+    <string name="reader_too_large">此檔案過大，無法在此顯示。</string>
+    <string name="reader_unshown">無法在手機上顯示此檔案</string>
+    <string name="reader_wrong_password">密碼不正確。</string>
     <string name="reapply">重新套用</string>
     <string name="reason_hint">告訴代理拒絕的原因</string>
     <string name="receive_always">一律</string>

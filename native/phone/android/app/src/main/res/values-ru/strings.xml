@@ -1288,7 +1288,6 @@
     <string name="file_no_session">Беседа в архиве или удалена. Отправьте файл в другую или в папку загрузок.</string>
     <string name="file_no_space_here">На телефоне мало места. Освободите его и попробуйте снова.</string>
     <string name="file_no_space_there">На компьютере мало места. Освободите его и попробуйте снова.</string>
-    <string name="file_open">Открыто</string>
     <string name="file_phone_removed">Этот телефон удалён на компьютере. Подключите его и отправьте файл снова.</string>
     <string name="file_protocol">Не удалось завершить передачу. Проверьте, что приложение и Coy на компьютере обновлены, и попробуйте снова.</string>
     <string name="file_refused">Отклонён</string>
@@ -1572,6 +1571,7 @@
     <string name="ok">ОК</string>
     <string name="older_tasks">Более ранние задачи</string>
     <string name="open_conversation">Открыть беседу</string>
+    <string name="open_file">Открыть файл</string>
     <string name="opening">Открытие беседы</string>
     <string name="other_choices">Другие варианты</string>
     <string name="other_phone">Другой телефон</string>
@@ -1709,6 +1709,27 @@
         <item quantity="many">Без ответа осталось %1$d вопросов. Агент решит сам.</item>
         <item quantity="other">Без ответа осталось %1$d вопроса. Агент решит сам.</item>
     </plurals>
+    <string name="reader_copy">Копировать всё</string>
+    <string name="reader_damaged">Предпросмотр для этого файла недоступен.</string>
+    <string name="reader_denied">Система не разрешает это действие. Проверьте права доступа к файлу и его папке.</string>
+    <string name="reader_empty">Файл пуст</string>
+    <string name="reader_failed">Не удалось открыть файл</string>
+    <string name="reader_locked">Этот файл защищён паролем, поэтому его нельзя просмотреть.</string>
+    <string name="reader_no_office">Для просмотра этого файла нужен Microsoft Office или LibreOffice.</string>
+    <string name="reader_not_a_file">Это не файл.</string>
+    <string name="reader_old">Установленная там версия не может показывать файлы этого компьютера на телефоне.</string>
+    <string name="reader_outside">Файла нет ни в одном проекте на этом компьютере</string>
+    <string name="reader_page">Страница %1$s из %2$d</string>
+    <string name="reader_page_unshown">Эту страницу нельзя отобразить</string>
+    <string name="reader_picture_unshown">Не удаётся показать это изображение.</string>
+    <string name="reader_preparing">Подготовка страниц</string>
+    <string name="reader_protected">Этот документ защищён паролем.</string>
+    <string name="reader_read">Чтение</string>
+    <string name="reader_rest_failed">Не удалось загрузить остальную часть файла</string>
+    <string name="reader_source">Исходный текст</string>
+    <string name="reader_too_large">Этот файл слишком большой для отображения здесь.</string>
+    <string name="reader_unshown">Этот файл нельзя отобразить на телефоне</string>
+    <string name="reader_wrong_password">Неверный пароль.</string>
     <string name="reapply">Применить повторно</string>
     <string name="reason_hint">Объясните агенту причину отказа</string>
     <string name="receive_always">Всегда</string>

@@ -460,7 +460,14 @@ private fun Shown.turnTold() = turnShown().copy(
         ),
 )
 
-private fun Shown.projectShown() = ChangesShown("local/release-notes", CHANGED, "", leftOut = 12, open = mapOf(CHANGED[3].path to Lines.Known(null)))
+/** A document and a picture have no lines, and lead to themselves. */
+private fun Shown.projectShown() = ChangesShown(
+    "local/release-notes",
+    CHANGED + ChangedFile(say("docs/2026년 4분기 보고서.docx", "docs/Bericht 4. Quartal 2026.docx"), null, Became.Added, 0, 0, binary = true),
+    "",
+    leftOut = 12,
+    open = mapOf(CHANGED[1].path to Lines.Known(null)),
+)
 
 private fun sent(text: String, files: List<Piece>, state: Outgoing.State) = Outgoing("o1", "pc", "notes", null, false, text, Shown.NOW, state, "o1", files)
 

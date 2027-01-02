@@ -1186,7 +1186,6 @@
     <string name="file_no_session">보관하거나 삭제한 대화입니다. 다른 대화나 다운로드 폴더로 보내세요.</string>
     <string name="file_no_space_here">휴대폰의 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.</string>
     <string name="file_no_space_there">컴퓨터의 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.</string>
-    <string name="file_open">열기</string>
     <string name="file_phone_removed">컴퓨터에서 이 휴대폰을 제거했습니다. 다시 연결한 뒤 파일을 새로 보내세요.</string>
     <string name="file_protocol">전송을 마치지 못했습니다. 이 앱과 컴퓨터의 Coy가 최신 버전인지 확인한 뒤 다시 시도하세요.</string>
     <string name="file_refused">거부함</string>
@@ -1446,6 +1445,7 @@
     <string name="ok">확인</string>
     <string name="older_tasks">이전 작업 더 보기</string>
     <string name="open_conversation">대화 열기</string>
+    <string name="open_file">파일 열기</string>
     <string name="opening">대화를 여는 중</string>
     <string name="other_choices">다른 선택</string>
     <string name="other_phone">다른 휴대폰</string>
@@ -1571,6 +1571,27 @@
     <plurals name="questions_left">
         <item quantity="other">답하지 않은 질문 %1$d개는 에이전트가 알아서 정합니다.</item>
     </plurals>
+    <string name="reader_copy">모두 복사</string>
+    <string name="reader_damaged">이 파일은 미리 볼 수 없습니다.</string>
+    <string name="reader_denied">시스템 권한이 없어 처리할 수 없습니다. 파일과 폴더의 권한을 확인하세요.</string>
+    <string name="reader_empty">빈 파일입니다</string>
+    <string name="reader_failed">파일을 열지 못했습니다</string>
+    <string name="reader_locked">이 파일은 비밀번호로 보호되어 있어 미리 볼 수 없습니다.</string>
+    <string name="reader_no_office">이 파일을 표시하려면 Microsoft Office나 LibreOffice가 필요합니다.</string>
+    <string name="reader_not_a_file">파일이 아닙니다.</string>
+    <string name="reader_old">설치된 버전에서는 휴대폰으로 이 컴퓨터의 파일을 볼 수 없습니다.</string>
+    <string name="reader_outside">이 컴퓨터의 프로젝트에 없는 파일입니다</string>
+    <string name="reader_page">%2$d페이지 중 %1$s페이지</string>
+    <string name="reader_page_unshown">이 페이지는 표시할 수 없습니다</string>
+    <string name="reader_picture_unshown">이 이미지를 표시할 수 없습니다.</string>
+    <string name="reader_preparing">페이지 준비 중</string>
+    <string name="reader_protected">비밀번호로 보호된 문서입니다.</string>
+    <string name="reader_read">읽기</string>
+    <string name="reader_rest_failed">나머지를 불러오지 못했습니다</string>
+    <string name="reader_source">원문</string>
+    <string name="reader_too_large">이 파일은 너무 커서 여기에 표시할 수 없습니다.</string>
+    <string name="reader_unshown">휴대폰에서 볼 수 없는 파일입니다</string>
+    <string name="reader_wrong_password">비밀번호가 올바르지 않습니다.</string>
     <string name="reapply">다시 적용</string>
     <string name="reason_hint">에이전트에게 전할 이유</string>
     <string name="receive_always">항상 묻기</string>

@@ -138,7 +138,7 @@ class ChangesTest {
     }
 
     @Test
-    fun `the project is read, again after a failure, and a file that cannot be shown says why`() {
+    fun `the project is read, again after a failure, and a picture of it is shown`() {
         core.rows("a", rowsAt(0, 0, reply("1", "It is done")), state = state())
         until("the answer") { shows("It is done") }
         core.onProject = { throw PhoneFailure.Refused("busy", "no") }
@@ -152,7 +152,26 @@ class ChangesTest {
         until("the files") { shows("logo.png") && shows("main") }
         assertTrue(shows("12 more files"))
         press("logo.png")
-        until("why there is nothing") { shows("Binary file.") }
+        until("the picture itself") { "find a logo.png" in core.asked }
+        rule.onNodeWithContentDescription("Back").performClick()
+        settle()
+        assertTrue("and back to the changes", shows("main.rs") && shows("main"))
+    }
+
+    @Test
+    fun `all of a file is opened from its lines, and one without lines opens by itself`() {
+        core.onChange = { if (it == "notes.md") null else change(it, "new") }
+        turn()
+        press("2 files changed")
+        press("main.rs")
+        until("its lines") { shows("new") }
+        press("Open file")
+        until("the file") { "find a src/main.rs" in core.asked }
+        rule.onNodeWithContentDescription("Back").performClick()
+        settle()
+        press("notes.md")
+        until("why its lines are not there") { shows("too large") }
+        assertTrue("it has lines, so the person decides", "find a notes.md" !in core.asked && shows("Open file"))
     }
 
     @Test

@@ -162,14 +162,14 @@ class Cells {
     }
 
     private fun prose(id: String, content: Content.Reply, growing: Boolean, kept: HashMap<String, Read>): List<Cell.Prose> {
-        val known = read[id] ?: Read(MarkdownText(), Content.Reply(""), growing, emptyList())
+        val known = read[id] ?: Read(MarkdownText(files = true), Content.Reply(""), growing, emptyList())
         kept[id] = known
         if (known.content !== content || known.growing != growing) {
             val before = known.cells
             known.content = content
             known.growing = growing
             known.cells =
-                known.text.read(content.text, growing).mapIndexed { place, block ->
+                known.text.read(content.linked ?: content.text, growing).mapIndexed { place, block ->
                     before.getOrNull(place)?.takeIf { it.block === block } ?: Cell.Prose("$id/$place", block, starts = place == 0)
                 }
         }

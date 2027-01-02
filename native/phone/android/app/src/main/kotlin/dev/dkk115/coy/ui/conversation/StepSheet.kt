@@ -65,7 +65,7 @@ fun StepDetail(row: Row, modifier: Modifier = Modifier) {
     val core = remember(resources) { CoreText(resources) }
     when (val content = row.content) {
         is Content.Thought -> {
-            val blocks = remember(content.text) { MarkdownText().read(content.text.ifBlank { content.line.orEmpty() }) }
+            val blocks = remember(content.text) { MarkdownText(files = true).read(content.text.ifBlank { content.line.orEmpty() }) }
             LazyColumn(modifier.fillMaxWidth().padding(horizontal = Edge)) {
                 item { Head(content.running, Icons.Thought, listOf(text(if (content.running) R.string.work_thinking else R.string.thought)), emptyList()) }
                 items(blocks) {

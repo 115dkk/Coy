@@ -896,5 +896,5 @@ internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
                 words = { app.drafts.answer(ref, it) },
             )
         }
-    RequestScreen(shown, open = request != null || mine, computer, actions, rules = rules)
+    Links(app, places, shown.request.session) { RequestScreen(shown, open = request != null || mine, computer, actions, rules = rules) }
 }

@@ -11,7 +11,10 @@ data class ChangedFile(
     val removed: Int,
     val binary: Boolean = false,
     val undone: Boolean = false,
-)
+) {
+    /** Whether it is on the computer now: an undo takes an added one away and brings a deleted one back. */
+    val isThere: Boolean get() = became != (if (undone) Became.Added else Became.Deleted)
+}
 
 /** What a turn changed. It is asked for by its [checkpoint], which a computer may not have kept. */
 data class TurnChanges(val checkpoint: String?, val files: List<ChangedFile>, val canUndo: Boolean = false, val canReapply: Boolean = false)

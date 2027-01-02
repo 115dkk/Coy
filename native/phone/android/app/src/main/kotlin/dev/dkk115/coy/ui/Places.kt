@@ -54,6 +54,9 @@ sealed interface Place {
     /** A page that a program on the computer serves to itself. */
     data class Page(val computer: String, val address: String) : Place
 
+    /** A file of the computer that an answer in the session [ref] names, by a [path] as it stands there. [line]: from 1. */
+    data class File(val ref: SessionRef, val path: String, val line: Int? = null) : Place
+
     /** How files are received, in the settings. */
     data object Receiving : Place
 
@@ -135,6 +138,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             is Place.Files -> listOf("files", place.computer)
             is Place.Folders -> listOf("folders", place.computer)
             is Place.Page -> listOf("page", place.computer, place.address)
+            is Place.File -> listOfNotNull("file", place.ref.computer, place.ref.session, place.path, place.line?.toString())
             Place.Receiving -> listOf("receiving")
             is Place.License -> listOf("licence", place.which.name)
             is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
@@ -187,6 +191,10 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
             "page" -> {
                 Place.Page(words[1], words[2])
+            }
+
+            "file" -> {
+                Place.File(SessionRef(words[1], words[2]), words[3], words.getOrNull(4)?.toIntOrNull())
             }
 
             "receiving" -> {

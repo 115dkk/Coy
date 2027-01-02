@@ -328,6 +328,17 @@
   "questions_left": {
     "other": "还有 {{count}} 个问题未回答，代理会自行决定。"
   },
+  "reader_copy": "全部复制",
+  "reader_empty": "文件为空",
+  "reader_failed": "无法打开文件",
+  "reader_old": "已安装的版本不支持在手机上查看这台电脑的文件。",
+  "reader_outside": "该文件不在这台电脑的任何项目中",
+  "reader_page": "第 {{page}} 页，共 {{count}} 页",
+  "reader_page_unshown": "无法显示此页",
+  "reader_read": "阅读",
+  "reader_rest_failed": "无法加载剩余内容",
+  "reader_source": "原文",
+  "reader_unshown": "无法在手机上显示此文件",
   "reason_hint": "告诉代理拒绝的原因",
   "receive_always": "始终",
   "receive_always_why": "未经你确认，不会接收任何文件。",

@@ -59,6 +59,11 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
   `ui/side` is the chat beside a conversation, a page of its own: `SideRoute` watches it only while it is on the screen and the app in front,
   `Exchanges` draws the cells of `model/SideCells`, and `TaskLine` says what the agent does meanwhile. `Command` reads `/btw` in a field for a
   message.
+  `ui/reader` shows a file of the computer that an answer names, or one that has changed: as lines, as what Markdown says, as a picture or as the
+  pages that the computer makes of a document. `Links` leads there, and to a page of the computer (`ui/page`). `Readers` keeps what was read for as
+  long as the place is on the person's way, and with it the password of a document, which nothing else has. `Pages` asks for the pages near what is
+  in sight and lets the far ones go. Whether an address names a file is decided in Rust (`coy_presentation::file_links`), and so is what is shown of
+  an answer once it is finished (`linked`): what is copied or sent on stays as the agent wrote it.
 
 ## With a computer, during development
 

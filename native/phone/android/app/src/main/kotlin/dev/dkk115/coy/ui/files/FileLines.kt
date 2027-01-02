@@ -176,7 +176,7 @@ internal fun PastLine(file: Parcel, actions: FilesActions, onMore: (() -> Unit)?
             if (file.mayTryAgain) Act(text(R.string.try_again), { actions.resume(file.ref) }, Modifier.padding(top = 6.dp), Look.Plain)
         }
         if (opens && button) {
-            Act(text(if (isApp(file.name)) R.string.file_install else R.string.file_open), { actions.open(file) }, Modifier.padding(top = 6.dp), Look.Tinted)
+            Act(text(if (isApp(file.name)) R.string.file_install else R.string.open_file), { actions.open(file) }, Modifier.padding(top = 6.dp), Look.Tinted)
         }
     }
 }
@@ -222,7 +222,7 @@ internal fun FileSheet(
             if (file.hasLanded) {
                 line(
                     if (isApp(file.name)) Icons.Download else Icons.File,
-                    if (isApp(file.name)) R.string.file_install else R.string.file_open,
+                    if (isApp(file.name)) R.string.file_install else R.string.open_file,
                     false,
                 ) { actions.open(file) }
                 line(Icons.Share, R.string.file_share, false) { actions.share(file) }

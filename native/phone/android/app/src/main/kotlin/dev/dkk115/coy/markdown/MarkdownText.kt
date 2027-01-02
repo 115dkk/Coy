@@ -40,8 +40,11 @@ import org.commonmark.node.Heading as HeadingNode
  *
  * What was read stays as it is: appended text can only change the blocks that are still open, and those are the last ones. So a piece of a
  * reply costs the same at its beginning and after a hundred paragraphs, and a list of the blocks lays only the last one out again.
+ *
+ * [files]: it comes from a computer, where a path in it leads to a file. Anywhere else a path leads to nothing and is no link.
  */
-class MarkdownText {
+class MarkdownText(files: Boolean = false) {
+    private val leads: Leads = if (files) ({ isOfWeb(it) || mayBeFile(it) }) else ::isOfWeb
     private var text = ""
     private var growing = false
     private var parts: List<Part> = emptyList()
@@ -75,7 +78,7 @@ class MarkdownText {
             val at = node.sourceSpans.firstOrNull()?.inputIndex ?: 0
             // The span begins after the indentation, which says how much of the lines below belongs to the block.
             val line = rest.lastIndexOf('\n', at - 1) + 1
-            val made = blocks(node)
+            val made = blocks(node, leads)
             if (made.isNotEmpty()) found += Part(from + line, made)
             node = node.next
         }
@@ -117,17 +120,20 @@ internal fun closed(text: String): String {
 
 private val FENCE = Regex("^ {0,3}(```|~~~)", RegexOption.MULTILINE)
 
+/** Whether an address is shown as a link. */
+private typealias Leads = (String) -> Boolean
+
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 
-private fun blocksIn(parent: Node): List<Block> = parent.children().flatMap { blocks(it) }.toList()
+private fun blocksIn(parent: Node, leads: Leads): List<Block> = parent.children().flatMap { blocks(it, leads) }.toList()
 
-private fun blocks(node: Node): List<Block> = when (node) {
+private fun blocks(node: Node, leads: Leads): List<Block> = when (node) {
     is Paragraph -> {
-        listOf(Block.Paragraph(words(node)))
+        listOf(Block.Paragraph(words(node, leads)))
     }
 
     is HeadingNode -> {
-        listOf(Block.Heading(node.level, words(node)))
+        listOf(Block.Heading(node.level, words(node, leads)))
     }
 
     is FencedCodeBlock -> {
@@ -139,19 +145,19 @@ private fun blocks(node: Node): List<Block> = when (node) {
     }
 
     is BlockQuote -> {
-        listOf(Block.Quote(blocksIn(node)))
+        listOf(Block.Quote(blocksIn(node, leads)))
     }
 
     is BulletList -> {
-        entries(node) { Mark.Bullet }
+        entries(node, leads) { Mark.Bullet }
     }
 
     is OrderedList -> {
-        (node.markerStartNumber ?: 1).let { first -> entries(node) { Mark.Number(first + it) } }
+        (node.markerStartNumber ?: 1).let { first -> entries(node, leads) { Mark.Number(first + it) } }
     }
 
     is TableBlock -> {
-        listOf(table(node))
+        listOf(table(node, leads))
     }
 
     is ThematicBreak -> {
@@ -172,15 +178,15 @@ private fun blocks(node: Node): List<Block> = when (node) {
     }
 }
 
-private fun entries(list: ListBlock, mark: (Int) -> Mark): List<Block> = list
+private fun entries(list: ListBlock, leads: Leads, mark: (Int) -> Mark): List<Block> = list
     .children()
     .filterIsInstance<ListItem>()
     .mapIndexed { place, item ->
         val task = item.children().firstNotNullOfOrNull { it as? TaskListItemMarker }
-        Block.Entry(task?.let { Mark.Task(it.isChecked) } ?: mark(place), blocksIn(item), close = list.isTight && place > 0)
+        Block.Entry(task?.let { Mark.Task(it.isChecked) } ?: mark(place), blocksIn(item, leads), close = list.isTight && place > 0)
     }.toList()
 
-private fun table(node: TableBlock): Block {
+private fun table(node: TableBlock, leads: Leads): Block {
     val head = ArrayList<Words>()
     val sides = ArrayList<Side>()
     val rows = ArrayList<List<Words>>()
@@ -188,7 +194,7 @@ private fun table(node: TableBlock): Block {
         for (row in part.children().filterIsInstance<TableRow>()) {
             val cells = row.children().filterIsInstance<TableCell>().toList()
             if (part is TableHead) {
-                cells.mapTo(head) { words(it) }
+                cells.mapTo(head) { words(it, leads) }
                 cells.mapTo(sides) {
                     when (it.alignment) {
                         TableCell.Alignment.CENTER -> Side.Centre
@@ -197,14 +203,14 @@ private fun table(node: TableBlock): Block {
                     }
                 }
             } else {
-                rows += cells.map { words(it) }
+                rows += cells.map { words(it, leads) }
             }
         }
     }
     return Block.Table(head, rows, sides)
 }
 
-private fun words(parent: Node): Words {
+private fun words(parent: Node, leads: Leads): Words {
     val text = StringBuilder()
     val spans = ArrayList<Span>()
 
@@ -250,12 +256,17 @@ private fun words(parent: Node): Words {
             }
 
             is Link -> {
-                within(node.destination.takeIf(::leads)?.let(Span.Style::Link))
+                within(node.destination.takeIf(leads)?.let(Span.Style::Link))
             }
 
-            // The picture itself lies on the computer or somewhere in the net: its description says what it shows.
+            // The picture itself lies on the computer or somewhere in the net: its description says what it shows, or else its name.
             is Image -> {
-                within(node.destination.takeIf(::leads)?.let(Span.Style::Link))
+                val link = node.destination.takeIf(leads)?.let(Span.Style::Link)
+                within(link)
+                if (link != null && text.length == from) {
+                    text.append(node.destination.substringAfterLast('/'))
+                    spans += Span(from, text.length, link)
+                }
             }
 
             else -> {
@@ -269,5 +280,17 @@ private fun words(parent: Node): Words {
 
 private val BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 
-/** Whether a phone can open the address. A path leads to a file of the computer. */
-private fun leads(url: String): Boolean = listOf("https://", "http://", "mailto:").any { url.startsWith(it, ignoreCase = true) }
+/** Whether a phone can open the address by itself. */
+private fun isOfWeb(url: String): Boolean = listOf("https://", "http://", "mailto:").any { url.startsWith(it, ignoreCase = true) }
+
+/** Whether the address may be the path of a file. Which file and which line it is, the library says once it is pressed (`file_link`). */
+internal fun mayBeFile(url: String): Boolean {
+    if (url.isEmpty() || url[0] == '#' || url[0] == '?' || url.startsWith("//")) return false
+    val scheme = SCHEME.find(url)?.groupValues?.get(1)?.lowercase() ?: return true
+    // `C:/a.rs` begins with a drive, and `a.rs:12` ends with a line.
+    val hasLine = url.getOrNull(scheme.length + 1)?.isDigit() == true && ('.' in scheme || scheme in NAMES)
+    return scheme == "file" || scheme.length == 1 || hasLine
+}
+
+private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
+private val NAMES = setOf("makefile", "dockerfile", "license", "readme")

@@ -25,9 +25,11 @@ import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.RustBook
 import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.core.Sources
+import dev.dkk115.coy.core.fileIn
 import dev.dkk115.coy.core.netOf
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.dev.DevDoor
+import dev.dkk115.coy.model.FileAt
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Stage
@@ -64,6 +66,8 @@ import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.page.Kept
 import dev.dkk115.coy.ui.parts.Shots
+import dev.dkk115.coy.ui.reader.Reader
+import dev.dkk115.coy.ui.reader.Readers
 import dev.dkk115.coy.ui.settings.Configs
 import dev.dkk115.coy.ui.smallPicture
 import dev.dkk115.coy.update.Source
@@ -128,6 +132,7 @@ open class CoyApp : Application() {
     }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val configs by lazy { Configs(scope, cores) }
+    internal val readers by lazy { Readers { Reader(it, cores, scope, making) } }
     internal val kept by lazy { Kept(getSharedPreferences("pages", MODE_PRIVATE)) }
     val putAway by lazy { PutAway(cores, scope) }
     val finder by lazy { Finder(cores, scope) }
@@ -155,6 +160,9 @@ open class CoyApp : Application() {
     }
     val gate by lazy { gate() }
     val lock by lazy { Lock(getSharedPreferences("lock", MODE_PRIVATE), gate::there) }
+
+    /** The file of a computer that an address names; null for one that leads elsewhere. The tests have one without the Rust library. */
+    open fun fileAt(url: String): FileAt? = fileIn(url)
 
     /** The tests have one without the Rust library. */
     protected open fun book(): Book = RustBook.of(this, PhoneKey()) { phoneSettings(this, BuildConfig.VERSION_NAME) }

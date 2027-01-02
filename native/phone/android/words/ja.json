@@ -328,6 +328,17 @@
   "questions_left": {
     "other": "回答のない{{count}}件については、エージェントが判断します。"
   },
+  "reader_copy": "すべてコピー",
+  "reader_empty": "ファイルは空です",
+  "reader_failed": "ファイルを開けませんでした",
+  "reader_old": "インストールされているバージョンでは、スマートフォンでこのPCのファイルを表示できません。",
+  "reader_outside": "このコンピューターのどのプロジェクトにも含まれていないファイルです",
+  "reader_page": "全{{count}}ページ中{{page}}ページ目",
+  "reader_page_unshown": "このページは表示できません",
+  "reader_read": "閲覧",
+  "reader_rest_failed": "続きを読み込めませんでした",
+  "reader_source": "ソース",
+  "reader_unshown": "このファイルはスマートフォンでは表示できません",
   "reason_hint": "エージェントに伝える理由",
   "receive_always": "常に確認",
   "receive_always_why": "確認するまでファイルを受信しません。",

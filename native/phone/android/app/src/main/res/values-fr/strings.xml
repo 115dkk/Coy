@@ -1254,7 +1254,6 @@
     <string name="file_no_session">La conversation a été archivée ou supprimée. Envoyez le fichier dans une autre ou dans le dossier de téléchargements.</string>
     <string name="file_no_space_here">Il n’y a plus assez d’espace sur ce téléphone. Libérez-en, puis réessayez.</string>
     <string name="file_no_space_there">Il n’y a plus assez d’espace sur l’ordinateur. Libérez-en, puis réessayez.</string>
-    <string name="file_open">Ouvrir</string>
     <string name="file_phone_removed">Ce téléphone a été retiré sur l’ordinateur. Reconnectez-le, puis renvoyez le fichier.</string>
     <string name="file_protocol">Le transfert n’a pas pu être terminé. Vérifiez que cette application et Coy sur l’ordinateur sont à jour, puis réessayez.</string>
     <string name="file_refused">Refusé</string>
@@ -1530,6 +1529,7 @@
     <string name="ok">OK</string>
     <string name="older_tasks">Voir les tâches précédentes</string>
     <string name="open_conversation">Ouvrir la conversation</string>
+    <string name="open_file">Ouvrir le fichier</string>
     <string name="opening">Ouverture de la conversation</string>
     <string name="other_choices">Autres options</string>
     <string name="other_phone">Autre téléphone</string>
@@ -1663,6 +1663,27 @@
         <item quantity="many">Il reste %1$d de questions sans réponse. L’agent décidera pour vous.</item>
         <item quantity="other">Il reste %1$d questions sans réponse. L’agent décidera pour vous.</item>
     </plurals>
+    <string name="reader_copy">Tout copier</string>
+    <string name="reader_damaged">L’aperçu n’est pas disponible pour ce fichier.</string>
+    <string name="reader_denied">Le système ne l’autorise pas. Vérifiez les autorisations du fichier et de son dossier.</string>
+    <string name="reader_empty">Le fichier est vide</string>
+    <string name="reader_failed">Le fichier n’a pas pu être ouvert</string>
+    <string name="reader_locked">Ce fichier est protégé par un mot de passe et ne peut pas être prévisualisé.</string>
+    <string name="reader_no_office">Microsoft Office ou LibreOffice est nécessaire pour afficher ce fichier.</string>
+    <string name="reader_not_a_file">Ce n’est pas un fichier.</string>
+    <string name="reader_old">La version installée sur cet ordinateur ne permet pas d’afficher ses fichiers sur le téléphone.</string>
+    <string name="reader_outside">Le fichier ne se trouve dans aucun projet de cet ordinateur</string>
+    <string name="reader_page">Page %1$s sur %2$d</string>
+    <string name="reader_page_unshown">Impossible d’afficher cette page</string>
+    <string name="reader_picture_unshown">Impossible d’afficher cette image.</string>
+    <string name="reader_preparing">Préparation des pages</string>
+    <string name="reader_protected">Ce document est protégé par un mot de passe.</string>
+    <string name="reader_read">Lecture</string>
+    <string name="reader_rest_failed">Impossible de charger la suite</string>
+    <string name="reader_source">Texte source</string>
+    <string name="reader_too_large">Ce fichier est trop volumineux pour être affiché ici.</string>
+    <string name="reader_unshown">Ce fichier ne peut pas être affiché sur le téléphone</string>
+    <string name="reader_wrong_password">Le mot de passe n’est pas correct.</string>
     <string name="reapply">Réappliquer</string>
     <string name="reason_hint">Expliquez le refus à l’agent</string>
     <string name="receive_always">Toujours</string>

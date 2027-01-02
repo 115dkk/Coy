@@ -1254,7 +1254,6 @@
     <string name="file_no_session">A conversa foi arquivada ou excluída. Envie o arquivo para outra ou para a pasta de downloads.</string>
     <string name="file_no_space_here">Este celular está com pouco espaço. Libere espaço e tente novamente.</string>
     <string name="file_no_space_there">O computador está com pouco espaço. Libere espaço nele e tente novamente.</string>
-    <string name="file_open">Abrir</string>
     <string name="file_phone_removed">Este celular foi removido no computador. Conecte-o novamente e envie o arquivo outra vez.</string>
     <string name="file_protocol">Não foi possível concluir a transferência. Confira se este app e o Coy no computador estão atualizados e tente novamente.</string>
     <string name="file_refused">Recusado</string>
@@ -1530,6 +1529,7 @@
     <string name="ok">OK</string>
     <string name="older_tasks">Ver tarefas anteriores</string>
     <string name="open_conversation">Abrir conversa</string>
+    <string name="open_file">Abrir arquivo</string>
     <string name="opening">Abrindo a conversa</string>
     <string name="other_choices">Mais opções</string>
     <string name="other_phone">Outro celular</string>
@@ -1663,6 +1663,27 @@
         <item quantity="many">Falta responder a %1$d de perguntas. O agente vai decidir por você.</item>
         <item quantity="other">Falta responder a %1$d perguntas. O agente vai decidir por você.</item>
     </plurals>
+    <string name="reader_copy">Copiar tudo</string>
+    <string name="reader_damaged">A pré-visualização não está disponível para este arquivo.</string>
+    <string name="reader_denied">O sistema não permite. Verifique as permissões do arquivo e da pasta.</string>
+    <string name="reader_empty">O arquivo está vazio</string>
+    <string name="reader_failed">Não foi possível abrir o arquivo</string>
+    <string name="reader_locked">Este arquivo é protegido por senha e não pode ser pré-visualizado.</string>
+    <string name="reader_no_office">Para exibir este arquivo, é preciso ter o Microsoft Office ou o LibreOffice.</string>
+    <string name="reader_not_a_file">Isto não é um arquivo.</string>
+    <string name="reader_old">A versão instalada lá não consegue mostrar os arquivos no celular.</string>
+    <string name="reader_outside">O arquivo não está em nenhum projeto deste computador</string>
+    <string name="reader_page">Página %1$s de %2$d</string>
+    <string name="reader_page_unshown">Não é possível exibir esta página</string>
+    <string name="reader_picture_unshown">Não é possível exibir esta imagem.</string>
+    <string name="reader_preparing">Preparando as páginas</string>
+    <string name="reader_protected">Este documento é protegido por senha.</string>
+    <string name="reader_read">Leitura</string>
+    <string name="reader_rest_failed">Não foi possível carregar o restante</string>
+    <string name="reader_source">Código-fonte</string>
+    <string name="reader_too_large">Este arquivo é grande demais para ser exibido aqui.</string>
+    <string name="reader_unshown">Não é possível exibir este arquivo no celular</string>
+    <string name="reader_wrong_password">A senha não está correta.</string>
     <string name="reapply">Reaplicar</string>
     <string name="reason_hint">Explique o motivo ao agente</string>
     <string name="receive_always">Sempre</string>

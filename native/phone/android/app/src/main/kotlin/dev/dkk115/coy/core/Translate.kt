@@ -257,6 +257,7 @@ private fun SideExchange.toModel() = ModelSideExchange(
     },
     trouble?.toModel(),
     model,
+    linked,
 )
 
 private fun SideAnswerer.toModel() = ModelSideAnswerer(choice.toModel(), name)
@@ -870,7 +871,7 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
     }
 
     is RowContent.Reply -> {
-        Content.Reply(text, canBranch)
+        Content.Reply(text, canBranch, linked)
     }
 
     RowContent.NothingNew -> {

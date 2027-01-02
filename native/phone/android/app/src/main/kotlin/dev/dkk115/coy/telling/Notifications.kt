@@ -402,7 +402,7 @@ class Notifications(
             )
         if (!locked()) {
             addAction(
-                Notification.Action.Builder(null as Icon?, resources.text(if (isApp(one.name)) R.string.file_install else R.string.file_open), open).build(),
+                Notification.Action.Builder(null as Icon?, resources.text(if (isApp(one.name)) R.string.file_install else R.string.open_file), open).build(),
             )
         }
     }

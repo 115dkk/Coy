@@ -20,9 +20,9 @@ import dev.dkk115.coy.words.text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Copies [what], and shows for a moment that it did. */
+/** Copies [what], and shows for a moment that it did. Null: it could not be got, and nothing is copied. */
 @Composable
-fun CopyAct(says: String, modifier: Modifier = Modifier, what: () -> String) {
+fun CopyAct(says: String, modifier: Modifier = Modifier, what: suspend () -> String?) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
@@ -37,8 +37,11 @@ fun CopyAct(says: String, modifier: Modifier = Modifier, what: () -> String) {
         icon = if (copied) Icons.Check else Icons.Copy,
         says = if (copied) text(R.string.copied) else says,
         onClick = {
-            scope.launch { clipboard.setClipEntry(ClipData.newPlainText("Coy", what()).toClipEntry()) }
-            copied = true
+            scope.launch {
+                val words = what() ?: return@launch
+                clipboard.setClipEntry(ClipData.newPlainText("Coy", words).toClipEntry())
+                copied = true
+            }
         },
         modifier = modifier,
         tint = if (copied) colors.success else colors.muted,

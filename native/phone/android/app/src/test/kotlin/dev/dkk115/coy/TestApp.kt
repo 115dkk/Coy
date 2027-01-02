@@ -19,6 +19,7 @@ import dev.dkk115.coy.core.RustBook
 import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.model.FileAt
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Gate
 import dev.dkk115.coy.store.Piece
@@ -78,6 +79,13 @@ open class TestApp : CoyApp() {
         CallbackThreads.keep()
         val folder = SharedFolder(this, { null }, sources, handOver = { opened -> opened.use { Native.load("c", Machine::class.java).dup(it.fd) } })
         return FileDesk.open(filesDir.resolve("files").path, folder)
+    }
+
+    /** As the library finds them, but for what only it knows. With a core that really runs it is the library itself. */
+    override fun fileAt(url: String): FileAt? {
+        if (!System.getProperty("coy.core").isNullOrEmpty()) return super.fileAt(url)
+        if ("://" in url || url.startsWith("mailto:")) return null
+        return FileAt(url.substringBefore(':'), url.substringAfter(':', "").toIntOrNull())
     }
 
     interface Machine : Library {
