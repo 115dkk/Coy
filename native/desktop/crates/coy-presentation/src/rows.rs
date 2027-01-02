@@ -81,7 +81,7 @@ pub struct ToolFile {
 
 impl ToolFile {
     fn read(tool: &str, input: &Json) -> Option<ToolFile> {
-        if !matches!(normalize_tool_name(tool).as_str(), "read" | "edit" | "write" | "view_image") {
+        if !matches!(normalize_tool_name(tool).as_str(), "read" | "edit" | "write" | "view_image" | "office") {
             return None;
         }
         let path = ["file_path", "path", "file"].iter().find_map(|key| input[*key].as_str()).map(str::trim).filter(|path| !path.is_empty())?;
@@ -865,6 +865,7 @@ mod tests {
         let file = |tool: &str, input: Json| ToolFile::read(tool, &input).map(|file| (file.path, file.line));
         assert_eq!(file("read", json!({ "path": "src/a.rs", "offset": 10, "limit": 20 })), Some(("src/a.rs".into(), Some(10))));
         assert_eq!(file("edit", json!({ "file_path": "/w/설계 문서.md", "old_string": "" })), Some(("/w/설계 문서.md".into(), None)));
+        assert_eq!(file("office", json!({ "action": "author", "path": "report.docx", "script": "" })), Some(("report.docx".into(), None)));
         assert_eq!(file("read", json!({ "path": ["a", "b"] })), None, "several");
         assert_eq!(file("grep", json!({ "pattern": "x", "path": "src" })), None, "a folder to look in");
         assert_eq!(file("shell", json!({ "command": "ls" })), None);
