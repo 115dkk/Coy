@@ -1,6 +1,6 @@
 # HTML route (Excel report sheets)
 
-The default route for a new workbook's designed surface: the model writes HTML/CSS for each sheet's purpose, without selecting a preset, and passes it as `author`'s `script`. A local Chrome or Edge lays it out; the runtime maps the measured edges to a native Excel grid with values, live formulas, number formats, merges, fills, borders, tables, charts, and notes. Cells are not screenshots. Excel's rectangular grid constrains the mapping, so compare the converted sheet with the HTML and check calculations, editability, and print layout.
+The default route for a new workbook's designed surface: the model writes HTML/CSS for each sheet's purpose, without selecting a preset, and passes it as `author`'s `script`. Coy's Gecko engine lays it out; the runtime maps the measured edges to a native Excel grid with values, live formulas, number formats, merges, fills, borders, tables, charts, and notes. Cells are not screenshots. Excel's rectangular grid constrains the mapping, so compare the converted sheet with the HTML and check calculations, editability, and print layout.
 
 ## 1. The call
 

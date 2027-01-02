@@ -1956,6 +1956,7 @@
   "Detected as soon as llama.cpp is installed": "Détectée dès que llama.cpp est installé",
   "Documents": "Documents",
   "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Nécessaire pour voir les pages des documents. Installez-le avec le gestionnaire de paquets de votre distribution.",
+  "Needed to design new Word, PowerPoint and Excel documents.": "Nécessaire pour mettre en page de nouveaux documents Word, PowerPoint et Excel.",
   "Needed to see the pages of documents where Microsoft Office is not installed.": "Nécessaire pour voir les pages des documents si Microsoft Office n’est pas installé.",
   "Downloaded with the first model": "Téléchargé avec le premier modèle",
   "Downloading…": "Téléchargement…",

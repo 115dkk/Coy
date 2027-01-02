@@ -15,7 +15,7 @@ dependencies:
 Use `office` to create, read, search, annotate, fill, merge, secure, and OCR
 PDFs or extract their content. Read this guide before the first PDF operation.
 
-A PDF is a fixed rendering to read faithfully or a document to produce: a new document is written as HTML and printed by a local browser (`references/html.md`); blocks remain for fillable forms and small generated documents. Units are points with the origin at the bottom-left (A4 = 595.28 × 841.89, 1 inch = 72 pt); pages are 1-based.
+A PDF is a fixed rendering to read faithfully or a document to produce: a new document is created from blocks (`references/blocks.md`). Units are points with the origin at the bottom-left (A4 = 595.28 × 841.89, 1 inch = 72 pt); pages are 1-based.
 
 ## Inspect first
 
@@ -30,12 +30,7 @@ A PDF is a fixed rendering to read faithfully or a document to produce: a new do
 
 **Step 1 — design for content and reader**: choose structure, type, palette, and density for the use; existing files, templates, and brand rules take precedence. `${COY_SKILL_DIR}/../pptx/references/concepts.md` has optional examples; `concept:` is optional free text.
 
-**Default — HTML for new documents**: write HTML/CSS and print via `office action:'author' path:<file.pdf> script:<html>` (read `references/html.md` first). The browser handles grid, flex, inline SVG, and Hangul breaks. Pick page model from content (`references/html.md` §1):
-
-- **Designed pages**: brochures, one-pagers, certificates, handouts, proposals, or spread reports judged page by page. Each sheet is `<section class="slide">` under the deck frame (gates, audit, receipt, direction, composition, HTML route): load `pptx` (`Skill name:"pptx"`) and follow it with `references/html.md` §2 differences. `author` runs deck gates, audit, and receipt, then prints; finalize takes the scored critique.
-- **Flowing text**: browser-paginated prose/tables — contracts, manuals, letters, essays, long reports (`references/html.md` §3-§9).
-
-**Blocks** remain for fillable forms (browsers print controls as pictures, not fields — or print HTML and add `add_form_field`) and small data-generated documents without custom design. Without Chrome/Edge, `author` fails with `html_failed` and blocks are the fallback. Read `references/blocks.md` first.
+**Blocks for new documents**: `office action:'create' path:<file.pdf> blocks:[...]` (read `references/blocks.md` first), for reports, letters, contracts, tables and fillable forms alike. Coy cannot write a PDF from HTML yet: `author` for a `.pdf` is refused, and `references/html.md` does not apply. When the design matters more than the format, offer the user a Word or PowerPoint file instead (`docx`, `pptx`), which are designed in HTML.
 
 Fonts: non-Latin embeds a system Unicode font (`references/blocks.md` §4); if missing, ask for a font file rather than transliterating.
 
@@ -74,7 +69,6 @@ Encrypting and decrypting go through `action:'secure'` (`references/security.md`
 
 ## Resources
 
-- `references/html.md` — before authoring a new PDF in HTML.
 - `references/blocks.md` — before building blocks or declaring form fields at `create`.
 - `references/forms.md` — before filling a form, adding fields, or placing answers on a form without fields.
 - `references/ocr.md` — before running OCR on scanned pages.

@@ -22,6 +22,7 @@ use crate::account::error_text;
 use crate::confirm::{Question, ask};
 use crate::extensions::{Answer, Extensions, Words, area, at_hand, button, call, fact, head, is_escape, line, opener, search_field, section, title};
 use crate::fonts::CodeText;
+use crate::gecko_settings;
 use crate::plugins::Plugin;
 use crate::provider_model::Tone;
 use crate::settings::Place;
@@ -29,6 +30,7 @@ use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::transcript::markdown_text;
 use crate::widgets::{self, Look};
+use crate::workbench::page::gecko::Gecko;
 
 /// The longest name, description and trigger that the core takes.
 const NAME_LIMIT: usize = 64;
@@ -206,13 +208,14 @@ pub struct SkillsPanel {
     libre_office: Option<LibreOffice>,
     /// It has been looked for since then. Looking starts the program, so it is not done with each read of the lists.
     libre_office_asked: bool,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl SkillsPanel {
     pub fn new(lists: Entity<Extensions>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = t(cx, "Search");
         let filter = cx.new(|cx| InputState::new(window, cx).clean_on_escape().placeholder(placeholder));
+        let gecko = Gecko::shared(cx);
         SkillsPanel {
             _subscriptions: [
                 cx.observe(&lists, |this, lists, cx| {
@@ -228,6 +231,7 @@ impl SkillsPanel {
                         cx.notify();
                     }
                 }),
+                cx.observe(&gecko, |_, _, cx| cx.notify()),
             ],
             lists,
             listed: 0,
@@ -620,9 +624,12 @@ impl SkillsPanel {
     fn feature(&self, feature: Feature, found: &[&Skill], plugins: &[Plugin], app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let mine: Vec<&Skill> = found.iter().copied().filter(|skill| skill.feature == Some(feature)).collect();
         let is_on = mine.first()?.is_on();
-        let office = (feature == Feature::Documents && is_on).then(|| self.libre_office(app, cx)).flatten();
-        let last = mine.len() - usize::from(office.is_none());
-        let rows = mine.iter().enumerate().map(|(at, skill)| self.row(skill, plugins, at == last, app, cx)).chain(office).collect();
+        let documents = feature == Feature::Documents && is_on;
+        let office = documents.then(|| self.libre_office(app, cx)).flatten();
+        let gecko = documents.then(|| gecko_settings::line(office.is_none(), app, cx)).flatten();
+        let last = (office.is_none() && gecko.is_none()).then(|| mine.len() - 1);
+        let rows: Vec<_> = mine.iter().enumerate().map(|(at, skill)| self.row(skill, plugins, Some(at) == last, app, cx)).collect();
+        let rows = rows.into_iter().chain(gecko).chain(office).collect();
         let title = t(cx, feature.title());
         let heading = h_flex()
             .w_full()

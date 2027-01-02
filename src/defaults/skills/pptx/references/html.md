@@ -1,6 +1,6 @@
 # HTML route
 
-Owns the default route for a new deck: the model designs the slides in HTML and CSS and passes the document as `author`'s `script` (a source that opens with `<` is read as HTML), a local Chrome or Edge lays them out, and `author` reads back what the browser drew and writes native, editable PowerPoint objects — text boxes that keep the browser's line breaks, shapes, lines, tables, charts, and pictures. Everything else in the skill (the brief, the gates, the audit, render, finalize, `direction.md`, `composition.md`, `writing.md`) applies unchanged; `kit-index.md` and the kit are the script route's and are not read here.
+Owns the default route for a new deck: the model designs the slides in HTML and CSS and passes the document as `author`'s `script` (a source that opens with `<` is read as HTML), Coy's Gecko engine lays them out, and `author` reads back what the browser drew and writes native, editable PowerPoint objects — text boxes that keep the browser's line breaks, shapes, lines, tables, charts, and pictures. Everything else in the skill (the brief, the gates, the audit, render, finalize, `direction.md`, `composition.md`, `writing.md`) applies unchanged; `kit-index.md` and the kit are the script route's and are not read here.
 
 Rule strength as in `direction.md`.
 
