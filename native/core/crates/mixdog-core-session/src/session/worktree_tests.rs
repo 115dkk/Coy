@@ -637,6 +637,27 @@ async fn beside_project_claim_and_enter_follow_project_moves() {
     assert!(!rig.worktrees.registry().read().unwrap()[id].extra.contains_key("besideProject"));
 }
 
+/// A repository beside the project goes with its folder. What the conversation has in the project is not held up by that.
+#[tokio::test]
+async fn beside_project_gone_repository_holds_nothing_up() {
+    let rig = rig();
+    let other = repo_with_one_commit(&rig._dir.path().join("other"));
+    let cancel = CancellationToken::new();
+    add_topic(&rig, &other, true, "beside").await;
+    let own = add_topic(&rig, &rig.repo, true, "own").await;
+    std::fs::remove_dir_all(&other).unwrap();
+    let remove = SessionOp::Remove { session_id: None, branch: Some("topic".into()), force: false, tx_id: "remove".into() };
+    run(&rig, remove).await.unwrap();
+    assert!(!Path::new(own["path"].as_str().unwrap()).exists());
+
+    let own = add_topic(&rig, &rig.repo, true, "again").await;
+    let archived = std::collections::HashSet::from(["lead".to_owned()]);
+    rig.worktrees.set_session_worktrees_disposable(&archived, true, &cancel).await.unwrap();
+    let deleted = rig.worktrees.cleanup_deleted_session_worktree("lead", &cancel).await;
+    assert!(deleted.is_err(), "{deleted:?}");
+    assert!(!Path::new(own["path"].as_str().unwrap()).exists());
+}
+
 #[tokio::test]
 async fn beside_project_delete_cleans_both_repositories() {
     let rig = rig();

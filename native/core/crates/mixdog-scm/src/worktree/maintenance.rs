@@ -1185,13 +1185,18 @@ impl Worktrees {
         for entry in retired.iter().filter(|entry| entry.record.owner_session_id.as_deref() == Some(session_id)) {
             self.forget_retired(entry, settings.auto_cleanup && settings.delete_branch, cancel).await?;
         }
-        let mut first = None;
+        let (mut first, mut failed) = (None, None);
         for entry in self.all_records(cancel).await? {
             if entry.owner_session_id.as_deref() == Some(session_id) && entry.extra.get("kind").is_none() {
-                first.get_or_insert(self.cleanup_deleted_entry(&entry, &settings, cancel).await?);
+                match self.cleanup_deleted_entry(&entry, &settings, cancel).await {
+                    Ok(done) => _ = first.get_or_insert(done),
+                    Err(error) if error.is_unanswered() => return Err(error),
+                    // Its repository may be gone. The others are of repositories of their own.
+                    Err(error) => _ = failed.get_or_insert(error),
+                }
             }
         }
-        Ok(first)
+        failed.map_or(Ok(first), Err)
     }
 
     async fn cleanup_deleted_entry(&self, entry: &WorktreeRecord, settings: &WorktreeSettings, cancel: &CancellationToken) -> Result<Value, ScmFailure> {
