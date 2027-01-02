@@ -28,10 +28,13 @@ import { startCore } from '../rust-core/lib/core-session.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'native', 'phone', 'android');
 
+/** Whether the answer that the person stops has begun. */
+let held = false;
+
 /**
  * A model that sets itself steps and runs a command when it is asked to build, and leaves two of the steps undone. When it is asked to send, it
  * sends the phone two files, one of them not there. When it is asked to write, it changes a file of the project. When it is asked which files there
- * are, it names two of the project.
+ * are, it names two of the project. The second side question is the one that the person stops: its first answer does not end by itself.
  */
 async function model(request, response) {
   let body = '';
@@ -63,6 +66,10 @@ async function model(request, response) {
   // A side question gets a distinct streamed answer, never a tool call even when the record mentions the scripted tasks.
   if (!tools?.length && asked.includes('Side question')) {
     say({ role: 'assistant', content: 'Beside ' });
+    if (!held && asked.includes('Side question 둘')) {
+      held = true;
+      return once(response, 'close');
+    }
     await new Promise((done) => setTimeout(done, 300));
     say({ content: 'the task.' });
     say({}, 'stop');

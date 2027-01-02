@@ -461,6 +461,8 @@ class RealCoreTest {
         val field = { app.drafts.message(ref) }
         val said = { app.cores.conversation(ref).value.rows.count { (it.content as? Content.Person)?.text == words } }
         writeAgain(words) { said() == 2 }
+        // The list of sessions knows of the end first. What still arrives in the conversation moves the message away from under the finger.
+        until("the last line of the turn") { (app.cores.conversation(ref).value.rows.lastOrNull()?.content as? Content.TurnEnd)?.changes != null }
         rule.onAllNodesWithText(words).onLast().performScrollTo().performClick()
         until("what can be done with it") { shows("메시지 수정") }
         rule.onNodeWithText("메시지 수정").performClick()
