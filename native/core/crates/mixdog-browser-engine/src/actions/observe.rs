@@ -495,6 +495,7 @@ pub async fn locate(input: LocateInput<'_>) -> Result<ToolReply, ActionError> {
         timing: None,
         file: None,
         grounding: Some(VisualGrounding::bind(ref_set, f64::from(capture.width), f64::from(capture.height), now)),
+        unchanged: false,
     })
 }
 

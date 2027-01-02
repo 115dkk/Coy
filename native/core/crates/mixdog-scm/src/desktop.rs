@@ -68,7 +68,9 @@ impl Scm {
     }
 
     pub async fn git_show_diff(self: &Arc<Self>, cwd: &Path, cancel: &CancellationToken, hash: &str, path: &str) -> Result<Value, ScmFailure> {
-        to_value(history::show_diff(&self.git, cancel, cwd, hash, path).await?)
+        // A commit names its files from the top of the repository, also for who stands in a folder of it.
+        let root = crate::inspect::status::cached_git_root(&self.git, cancel, cwd).await?;
+        to_value(history::show_diff(&self.git, cancel, Path::new(&root), hash, path).await?)
     }
 
     pub async fn git_show_file(self: &Arc<Self>, cwd: &Path, cancel: &CancellationToken, rev: &str, path: &str) -> Result<Value, ScmFailure> {

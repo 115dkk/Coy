@@ -15,6 +15,8 @@ use crate::proxy::Proxy;
 
 const LIMIT: usize = 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(10);
+/// What the start of Gecko may take. Windows looks through each new program before it lets it run.
+pub const START: Duration = Duration::from_secs(if cfg!(windows) { 45 } else { 20 });
 const QUEUED: usize = 16 * LIMIT;
 const SAFE: u64 = (1 << 53) - 1;
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -169,8 +171,13 @@ impl Shared {
         None
     }
 
+    /// Gecko's network thread connects while its first thread may still be starting, and only that one writes. To hang up on it ends Gecko.
+    fn first_line_within(&self) -> Duration {
+        if self.claimed.load(Ordering::Acquire) { WAIT } else { START }
+    }
+
     fn handle(self: &Arc<Self>, client: TcpStream, key: &str, proxy: &Proxy, send: &SyncSender<Message>) -> io::Result<()> {
-        client.set_read_timeout(Some(Duration::from_secs(10)))?;
+        client.set_read_timeout(Some(self.first_line_within()))?;
         client.set_write_timeout(Some(WAIT))?;
         let mut reader = BufReader::new(client);
         let mut line = Vec::new();
@@ -486,9 +493,11 @@ mod tests {
         };
         let mut bad = connect("not-the-key");
         assert_eq!(bad.read(&mut [0]).unwrap(), 0);
+        assert_eq!(link.shared.first_line_within(), START);
         let mut first = connect(&link.key);
         first.write_all(b"{\"type\":\"ready\",\"gecko\":\"153\"}\n").unwrap();
         assert!(matches!(link.heard.recv_timeout(Duration::from_secs(2)).unwrap().body, Body::Ready { .. }));
+        assert_eq!(link.shared.first_line_within(), WAIT);
         assert_eq!(connect(&link.key).read(&mut [0]).unwrap(), 0);
         first.write_all(&vec![b'x'; LIMIT + 1]).unwrap();
         assert_eq!(first.read(&mut [0]).unwrap(), 0);

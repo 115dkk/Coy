@@ -30,17 +30,22 @@ pub(super) const CRITICAL_KEYS: &[&str] = &[
     "args",
 ];
 
+/// `text` with no more than `longest` characters, half of them from each end, and a mark that says how many are gone.
+pub(super) fn without_middle(text: &str, longest: usize) -> String {
+    let count = text.chars().count();
+    if count <= longest {
+        return text.to_owned();
+    }
+    let half = longest / 2;
+    let start = text.char_indices().nth(half).unwrap().0;
+    let end = text.char_indices().rev().nth(half - 1).unwrap().0;
+    format!("{}[… {} characters omitted …]{}", &text[..start], count - longest, &text[end..])
+}
+
 /// Leave critical fields whole, including arrays and objects below them.
 pub(super) fn shorten(value: &mut Value) {
     match value {
-        Value::String(text) => {
-            let count = text.chars().count();
-            if count > 8000 {
-                let start = text.char_indices().nth(4000).unwrap().0;
-                let end = text.char_indices().rev().nth(3999).unwrap().0;
-                text.replace_range(start..end, &format!("[… {} characters omitted …]", count - 8000));
-            }
-        }
+        Value::String(text) => *text = without_middle(text, 8000),
         Value::Object(map) => {
             for (key, item) in map {
                 if !CRITICAL_KEYS.contains(&key.as_str()) {

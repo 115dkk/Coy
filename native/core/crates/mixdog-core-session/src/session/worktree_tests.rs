@@ -606,6 +606,72 @@ async fn entered_rig_over(committed: bool, shape: impl FnOnce(Worktrees) -> Work
 pub async fn run(rig: &Rig, op: SessionOp) -> Result<Value, ScmFailure> {
     rig.ws.run(op, "lead", &CancellationToken::new()).await
 }
+#[cfg(test)]
+pub(super) fn restart(rig: Rig) -> Rig {
+    let Rig { _dir, .. } = rig;
+    rig_in(_dir, |worktrees| worktrees)
+}
+
+#[cfg(test)]
+pub(super) async fn add_topic(rig: &Rig, repo: &Path, create: bool, tx: &str) -> Value {
+    let op = SessionOp::Add { branch: "topic".into(), create, start_point: None, confirm_large: false, tx_id: tx.into(), folder: Some(text(repo)) };
+    run(rig, op).await.unwrap()
+}
+
+#[tokio::test]
+async fn beside_project_claim_and_enter_follow_project_moves() {
+    let rig = rig();
+    let other = repo_with_one_commit(&rig._dir.path().join("other"));
+    let added = add_topic(&rig, &rig.repo, true, "create").await;
+    let id = added["worktreeId"].as_str().unwrap();
+    let cancel = CancellationToken::new();
+    rig.ws.switch_project("lead", other.to_str().unwrap(), None, false, &cancel).await.unwrap();
+    assert_eq!(code(&run(&rig, enter("mine", "old")).await), Some("WORKTREE_PROJECT_MISMATCH"));
+    let claimed = add_topic(&rig, &rig.repo, false, "claim").await;
+    assert_eq!(claimed["worktreeId"], id);
+    assert_eq!(rig.worktrees.registry().read().unwrap()[id].extra["besideProject"], true);
+    rig.ws.switch_project("lead", rig.repo.to_str().unwrap(), None, false, &cancel).await.unwrap();
+    let selected = SelectBranch { branch: "topic".into(), ..SelectBranch::default() };
+    let entered = rig.ws.select_branch("lead", selected, false, &cancel).await.unwrap();
+    assert_eq!(entered["workspace"]["worktreeId"], id);
+    assert!(!rig.worktrees.registry().read().unwrap()[id].extra.contains_key("besideProject"));
+}
+
+/// A repository beside the project goes with its folder. What the conversation has in the project is not held up by that.
+#[tokio::test]
+async fn beside_project_gone_repository_holds_nothing_up() {
+    let rig = rig();
+    let other = repo_with_one_commit(&rig._dir.path().join("other"));
+    let cancel = CancellationToken::new();
+    add_topic(&rig, &other, true, "beside").await;
+    let own = add_topic(&rig, &rig.repo, true, "own").await;
+    std::fs::remove_dir_all(&other).unwrap();
+    let remove = SessionOp::Remove { session_id: None, branch: Some("topic".into()), force: false, tx_id: "remove".into() };
+    run(&rig, remove).await.unwrap();
+    assert!(!Path::new(own["path"].as_str().unwrap()).exists());
+
+    let own = add_topic(&rig, &rig.repo, true, "again").await;
+    let archived = std::collections::HashSet::from(["lead".to_owned()]);
+    rig.worktrees.set_session_worktrees_disposable(&archived, true, &cancel).await.unwrap();
+    let deleted = rig.worktrees.cleanup_deleted_session_worktree("lead", &cancel).await;
+    assert!(deleted.is_err(), "{deleted:?}");
+    assert!(!Path::new(own["path"].as_str().unwrap()).exists());
+}
+
+#[tokio::test]
+async fn beside_project_delete_cleans_both_repositories() {
+    let rig = rig();
+    let other = repo_with_one_commit(&rig._dir.path().join("other"));
+    let own = add_topic(&rig, &rig.repo, true, "own").await;
+    let beside = add_topic(&rig, &other, true, "beside").await;
+    let cancel = CancellationToken::new();
+    let removed = rig.worktrees.cleanup_deleted_session_worktree("lead", &cancel).await.unwrap();
+    for added in [own, beside] {
+        assert!(!Path::new(added["path"].as_str().unwrap()).exists(), "{removed:?}");
+    }
+    assert!(rig.worktrees.registry().read().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_session_enters_returns_merges_and_removes_its_worktree() {
     let rig = rig();
@@ -1132,6 +1198,7 @@ mod raw_git_worktree_guard_tests {
         repo: PathBuf,
         state: Arc<Mutex<MultiSessionState>>,
         tool: WorktreeTool,
+        ws: SessionWorkspaces,
         processes: Arc<LocalProcessManager>,
     }
 
@@ -1157,8 +1224,8 @@ mod raw_git_worktree_guard_tests {
             Arc::new(MultiSessionHost { state: state.clone() }),
             AdmissionGate::new(),
         );
-        let services = Arc::new(WorktreeServices { worktrees: worktrees.clone(), stored, live, sessions: Arc::new(ws) });
-        MultiRig { _dir: dir, repo, state, tool: WorktreeTool::new().with_worktrees(services), processes }
+        let services = Arc::new(WorktreeServices { worktrees: worktrees.clone(), stored, live, sessions: Arc::new(ws.clone()) });
+        MultiRig { _dir: dir, repo, state, tool: WorktreeTool::new().with_worktrees(services), ws, processes }
     }
 
     async fn call_worktree(rig: &MultiRig, session: &str, cwd: &Path, call: &str, input: Value) -> String {
@@ -1188,6 +1255,110 @@ mod raw_git_worktree_guard_tests {
 
     fn parse(text: &str) -> Value {
         serde_json::from_str(text).unwrap_or_else(|e| panic!("not JSON ({e}): {text}"))
+    }
+
+    async fn lead(rig: &MultiRig, call: &str, input: Value) -> Value {
+        let result = parse(&call_worktree(rig, "lead", &rig.repo, call, input).await);
+        assert_eq!(result["ok"], true, "{result}");
+        result
+    }
+
+    #[tokio::test]
+    async fn beside_project_add_leaves_the_draft_and_enter_in_the_project() {
+        let rig = multi_rig(&["lead"]);
+        let other = repo_with_one_commit(&rig._dir.path().join("other"));
+        let sub = other.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let input = json!({"action":"add", "branch":"topic", "create":true, "repository":sub});
+        let added = lead(&rig, "a", input).await;
+        assert_eq!(added["repository"], json!(other));
+        assert!(added["note"].as_str().unwrap().contains("cannot move"));
+        let path = Path::new(added["path"].as_str().unwrap());
+        assert_eq!(git(path, &["branch", "--show-current"]), "topic");
+        assert_eq!(git(&rig.repo, &["branch", "--list", "topic"]), "");
+        assert_eq!(git(&other, &["rev-parse", "topic"]), git(path, &["rev-parse", "HEAD"]));
+        let records = rig.ws.inner.ops.wt.registry().read().unwrap();
+        let record = &records[added["worktreeId"].as_str().unwrap()];
+        assert_eq!(record.owner_session_id.as_deref(), Some("lead"));
+        assert_eq!(record.extra["besideProject"], true);
+        assert_eq!(record.project_path, other.to_string_lossy());
+        let draft = rig.ws.request_worktree("lead", RequestWorktree::default(), false, &CancellationToken::new()).await.unwrap();
+        assert_eq!(draft["pending"], true);
+        let entered = lead(&rig, "b", json!({"action":"enter", "name":"mine"})).await;
+        assert_eq!(entered["workspace"]["branch"], "mine");
+        assert_ne!(git(&rig.repo, &["branch", "--list", "mine"]), "");
+        assert!(path.exists());
+    }
+
+    #[tokio::test]
+    async fn beside_project_snapshot_uses_the_named_checkout() {
+        let rig = multi_rig(&["lead"]);
+        let other = repo_with_one_commit(&rig._dir.path().join("other"));
+        git(&other, &["commit", "--allow-empty", "-m", "other"]);
+        let snapshot = lead(&rig, "s", json!({"action":"snapshot", "repository":other})).await;
+        let path = Path::new(snapshot["path"].as_str().unwrap());
+        assert_eq!(git(path, &["rev-parse", "HEAD"]), git(&other, &["rev-parse", "HEAD"]));
+        assert_eq!(git(path, &["branch", "--show-current"]), "");
+        assert_eq!(rig.state.lock().unwrap().sessions["lead"].cwd, rig.repo.to_string_lossy());
+    }
+
+    #[tokio::test]
+    async fn beside_project_add_needs_no_project_repository_or_folder() {
+        let rig = multi_rig(&["lead"]);
+        let other = repo_with_one_commit(&rig._dir.path().join("other"));
+        std::fs::remove_dir_all(rig.repo.join(".git")).unwrap();
+        for branch in ["outside", "gone"] {
+            let input = json!({"action":"add", "branch":branch, "create":true, "repository":other});
+            let added = lead(&rig, branch, input).await;
+            assert_eq!(added["repository"], json!(other));
+            let path = Path::new(added["path"].as_str().unwrap());
+            assert_eq!(git(path, &["branch", "--show-current"]), branch);
+            lead(&rig, &format!("remove-{branch}"), json!({"action":"remove", "path":path})).await;
+            assert!(!path.exists());
+            if branch == "outside" {
+                std::fs::remove_dir_all(&rig.repo).unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn beside_project_aliases_keep_the_project_base_and_note() {
+        let rig = multi_rig(&["lead"]);
+        let link = rig._dir.path().join("link");
+        link_dir(&rig.repo, &link);
+        std::fs::create_dir(rig.repo.join("sub")).unwrap();
+        for (branch, folder) in [("linked", link), ("below", rig.repo.join("sub"))] {
+            let input = json!({"action":"add", "branch":branch, "create":true, "repository":folder});
+            let added = lead(&rig, branch, input).await;
+            assert!(added.get("repository").is_none());
+            assert!(added["note"].as_str().unwrap().contains("moves it there"));
+            let records = rig.ws.inner.ops.wt.registry().read().unwrap();
+            let record = &records[added["worktreeId"].as_str().unwrap()];
+            assert!(!record.extra.contains_key("besideProject"));
+            assert_eq!(record.project_path, rig.repo.to_string_lossy());
+        }
+    }
+
+    #[tokio::test]
+    async fn beside_project_remove_prefers_project_then_needs_a_unique_branch() {
+        let rig = multi_rig(&["lead"]);
+        let mut paths = Vec::new();
+        for name in ["first", "second", "project"] {
+            let folder = if name == "project" { rig.repo.clone() } else { repo_with_one_commit(&rig._dir.path().join(name)) };
+            let input = json!({"action":"add", "branch":"topic", "create":true, "repository":folder});
+            let added = lead(&rig, name, input).await;
+            paths.push(PathBuf::from(added["path"].as_str().unwrap()));
+        }
+        let remove = json!({"action":"remove", "branch":"topic"});
+        lead(&rig, "r1", remove.clone()).await;
+        assert!(!paths[2].exists());
+        let refused = call_worktree(&rig, "lead", &rig.repo, "r2", remove.clone()).await;
+        assert!(refused.contains("path"), "{refused}");
+        assert!(paths[0].exists() && paths[1].exists());
+        lead(&rig, "r3", json!({"action":"remove", "paths":[paths[0]]})).await;
+        assert!(!paths[0].exists());
+        lead(&rig, "r4", remove).await;
+        assert!(!paths[1].exists());
     }
 
     #[tokio::test]

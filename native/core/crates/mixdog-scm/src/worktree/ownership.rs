@@ -216,8 +216,7 @@ impl Worktrees {
             return Ok(json!({ "entry": entry_json(&current), "lease": lease, "referenceAdded": reference_added, "replaced": replaced }));
         }
         if current.owner_session_id.is_none() {
-            let other =
-                self.all_records(cancel).await?.into_iter().find(|r| r.owner_session_id.as_deref() == Some(owner.session_id.as_str()) && r.id != entry_id);
+            let other = self.all_records(cancel).await?.into_iter().find(|r| r.project_of(&owner.session_id) && r.id != entry_id);
             if let Some(other) = other {
                 return Err(errors::revision_conflict(Some(other.id)));
             }
@@ -230,6 +229,24 @@ impl Worktrees {
         on_lane(self.scm().lane, cancel, move || write_lease_file(&path, &written)).await??;
         let replaced = previous.filter(|p| !same_owner(&Some(p.owner.clone()), &owner));
         Ok(json!({ "entry": entry_json(&current), "lease": lease, "replaced": replaced }))
+    }
+
+    /// Only the owner can change which of its worktrees belongs to the Project.
+    pub async fn set_beside_project(&self, entry_id: &str, session: &str, beside: bool, cancel: &CancellationToken) -> Result<(), ScmFailure> {
+        let missing = || errors::missing(Some(entry_id.to_owned()), None, None);
+        let found = self.record(cancel, entry_id).await?.ok_or_else(missing)?;
+        let repo = self.scm().open(&repo_cwd(&found), cancel).await?;
+        let _lock = repo.lock_repository().await?;
+        let mut current = self.record(cancel, entry_id).await?.filter(|r| r.state == "ready").ok_or_else(missing)?;
+        if current.owner_session_id.as_deref() != Some(session) {
+            return Err(errors::revision_conflict(Some(current.id)));
+        }
+        if beside {
+            current.extra.insert("besideProject".into(), json!(true));
+        } else {
+            current.extra.remove("besideProject");
+        }
+        self.put_record(cancel, current).await
     }
 
     /// Removes a deleted session's shared references and their leases, never its neighbours'.

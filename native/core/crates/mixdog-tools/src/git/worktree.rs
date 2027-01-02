@@ -42,10 +42,10 @@ pub enum SessionOp {
     Remove { session_id: Option<String>, branch: Option<String>, force: bool, tx_id: String },
     /// Remove the managed worktree at `path` through the owning session's lane.
     RemovePath { path: String, force: bool },
-    /// A managed branch worktree resolved against the session's Project; the session stays where it is.
-    Add { branch: String, create: bool, start_point: Option<String>, confirm_large: bool, tx_id: String, repo_common_dir: Option<String> },
-    /// The Lead's read-only snapshot resolved against the session's Project.
-    Snapshot { commit: String, confirm_large: bool, tx_id: String, repo_common_dir: Option<String> },
+    /// A managed branch worktree in the requested repository; the session stays where it is.
+    Add { branch: String, create: bool, start_point: Option<String>, confirm_large: bool, tx_id: String, folder: Option<String> },
+    /// The Lead's read-only snapshot in the requested repository.
+    Snapshot { commit: String, confirm_large: bool, tx_id: String, folder: Option<String> },
 }
 
 /// The session runtime's workspace transitions (WP-SESSION). A result is the operation's own
@@ -528,7 +528,7 @@ async fn add(env: &Env<'_>, lead: &Arc<WorktreeServices>, input: &Object) -> Res
     let branch = text_arg(input, "branch").unwrap_or_default();
     let create = flag(input, "create");
     let dir = work_dir(env, input);
-    let repo = repository(env, "add", &dir).await?;
+    repository(env, "add", &dir).await?;
     let exists = local_branch_exists(env, &dir, &branch).await;
     let start_point = if create {
         if exists {
@@ -548,26 +548,30 @@ async fn add(env: &Env<'_>, lead: &Arc<WorktreeServices>, input: &Object) -> Res
         start_point,
         confirm_large: flag(input, "confirm_large"),
         tx_id: tx_id_of(env, "add"),
-        repo_common_dir: Some(repo),
+        folder: canonical_paths(env, vec![dir.to_string_lossy().into_owned()]).await.pop(),
     };
     let added = lead.sessions.run(op, &env.session_id, env.cancel).await?;
     let mut out = request(vec![("action", json!("add"))]);
     out.extend(object(added));
-    out.insert(
-        "note".into(),
-        json!(format!(
+    let note = if out.contains_key("repository") {
+        "Managed worktree at the path above in that repository. The session did not move and cannot move into it. \
+         Work there by path. Use action:\"remove\" with path to remove it."
+            .to_owned()
+    } else {
+        format!(
             "Managed worktree at the path above, retained by this session. The session did not move; action:\"enter\" with branch:\"{branch}\" moves it there."
-        )),
-    );
+        )
+    };
+    out.insert("note".into(), json!(note));
     Ok(ok_json(out))
 }
 
-/// A turn-scoped read-only snapshot of `commit` (default `HEAD`): the Lead's resolves the session's
-/// Project through the session runtime; a delegated worker's is held by its own session.
+/// A turn-scoped read-only snapshot of `commit` (default `HEAD`): the Lead's goes through the
+/// session runtime; a delegated worker's is held by its own session.
 async fn snapshot(env: &Env<'_>, input: &Object) -> Result<String, Failure> {
     let is_lead = env.is_lead().await;
     let dir = work_dir(env, input);
-    let repo = repository(env, "snapshot", &dir).await?;
+    repository(env, "snapshot", &dir).await?;
     let Some(services) = env.services else {
         return Err(plain("worktree snapshot: managed worktrees are unavailable in this runtime"));
     };
@@ -577,7 +581,7 @@ async fn snapshot(env: &Env<'_>, input: &Object) -> Result<String, Failure> {
     };
     let (tx_id, confirm_large) = (tx_id_of(env, "snapshot"), flag(input, "confirm_large"));
     let entry = if is_lead {
-        let op = SessionOp::Snapshot { commit, confirm_large, tx_id, repo_common_dir: Some(repo) };
+        let op = SessionOp::Snapshot { commit, confirm_large, tx_id, folder: canonical_paths(env, vec![dir.to_string_lossy().into_owned()]).await.pop() };
         services.sessions.run(op, &env.session_id, env.cancel).await?
     } else {
         services.worktrees.create_worker_snapshot(&env.session_id, &dir, &commit, &tx_id, confirm_large, env.cancel).await?

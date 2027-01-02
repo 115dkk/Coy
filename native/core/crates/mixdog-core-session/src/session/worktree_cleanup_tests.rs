@@ -60,6 +60,33 @@ async fn a_day_later(rig: &Rig) -> JsonValue {
     rig.worktrees.run_worktree_cleanup(&sessions, &options, &CancellationToken::new()).await.unwrap()["removed"].clone()
 }
 
+#[tokio::test]
+async fn beside_project_survives_restart_retirement_and_explicit_restore() {
+    let rig = worktree_tests::rig();
+    let other = worktree_tests::repo_with_one_commit(&rig._dir.path().join("other"));
+    let added = worktree_tests::add_topic(&rig, &other, true, "add").await;
+    let id = added["worktreeId"].as_str().unwrap();
+    let path = Path::new(added["path"].as_str().unwrap());
+    let rig = worktree_tests::restart(rig);
+    let cancel = CancellationToken::new();
+    assert_eq!(rig.worktrees.registry().read().unwrap()[id].extra["besideProject"], true);
+    let remove = || SessionOp::Remove { session_id: None, branch: None, force: false, tx_id: "remove".into() };
+    assert_eq!(run(&rig, remove()).await.unwrap()["removed"], JsonValue::Null);
+    assert!(path.exists());
+    assert_eq!(a_day_later(&rig).await, json!([id]));
+    assert!(!path.exists());
+    assert!(rig.worktrees.retired_of_session("lead", &cancel).await.unwrap().is_none());
+    assert_eq!(run(&rig, remove()).await.unwrap()["removed"], JsonValue::Null);
+    let taken = rig.worktrees.retired_entry_of(id, &cancel).await.unwrap().unwrap();
+    assert_eq!(taken.record.extra["besideProject"], true);
+    let entered = run(&rig, enter("mine", "enter")).await.unwrap();
+    assert_eq!(entered["workspace"]["branch"], "mine");
+    assert!(!path.exists());
+    let restored = rig.worktrees.restore_worktree(id, &cancel).await.unwrap();
+    assert_eq!(restored.extra["besideProject"], true);
+    assert!(path.exists());
+}
+
 async fn entered() -> (Rig, String, PathBuf) {
     let (rig, entered) = entered_rig(false).await;
     let workspace = &entered["workspace"];

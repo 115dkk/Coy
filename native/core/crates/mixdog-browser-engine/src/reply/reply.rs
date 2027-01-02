@@ -81,6 +81,8 @@ pub struct ToolReply {
     pub timing: Option<CommandTiming>,
     /// The screenshot the reply carries, as coordinate actions may be expressed in it; the runner keeps it with the page.
     pub grounding: Option<VisualGrounding>,
+    /// It says that the gesture has changed nothing.
+    pub unchanged: bool,
 }
 
 impl ToolReply {
@@ -317,7 +319,7 @@ fn completed_notes(effect: &ReplyEffect, opened: &[String]) -> Vec<String> {
 }
 
 /// What the reply says besides the snapshot: waits that completed, pages that opened, and a gesture the page visibly ignored.
-fn effect_notes(request: &ReplyRequest<'_>, page: &mut ReplyPage<'_>, capture: &SnapshotCapture<'_>, snapshot: &str) -> Vec<String> {
+fn effect_notes(request: &ReplyRequest<'_>, page: &mut ReplyPage<'_>, capture: &SnapshotCapture<'_>, snapshot: &str) -> (Vec<String>, bool) {
     let effect = &request.effect;
     let action = request.action;
     // A gesture the page ignored looks exactly like one that worked unless the reply says so; repeating it would not help, a
@@ -344,7 +346,7 @@ fn effect_notes(request: &ReplyRequest<'_>, page: &mut ReplyPage<'_>, capture: &
              Do not repeat the same gesture; check the element's states or covering elements, or choose another target."
         ));
     }
-    notes
+    (notes, unchanged)
 }
 
 /// The reply of a command that observed the page: the page report, what the gesture did, and the
@@ -361,6 +363,7 @@ pub async fn build_reply(
 ) -> Result<ToolReply, ReplyError> {
     page.state.observe_facts(page.facts);
     let effect = &request.effect;
+    let mut unchanged = false;
     let text = match snapshot {
         None => {
             let opened = page.state.take_new_popups(page.facts);
@@ -383,13 +386,15 @@ pub async fn build_reply(
                     effect.postcondition_elapsed_ms
                 )));
             }
-            let notes = effect_notes(request, page, &capture, &report);
+            let notes;
+            (notes, unchanged) = effect_notes(request, page, &capture, &report);
             if notes.is_empty() { report } else { format!("{}\n\n{report}", notes.join(" ")) }
         }
     };
     let mut reply = ToolReply {
         text,
         outcome: Some(if effect.expected.is_some() && effect.preexisting_postcondition { ReplyOutcome::Inconclusive } else { ReplyOutcome::Completed }),
+        unchanged,
         ..ToolReply::default()
     };
     if let Some(input) = screenshot {

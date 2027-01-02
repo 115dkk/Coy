@@ -16,7 +16,7 @@ use coy_engine_fence::Kind;
 use serde_json::{Value, json};
 
 use crate::gecko::Child;
-use crate::link::{Body, Link, Message};
+use crate::link::{Body, Link};
 use crate::proxy::Proxy;
 pub(crate) use files::Documents;
 
@@ -93,15 +93,7 @@ fn serve(gecko: &Path, profile: &Path) -> io::Result<()> {
             let _ = end.send(());
         })?;
     }
-    let until = Instant::now() + Duration::from_secs(25);
-    loop {
-        if ended.try_recv().is_ok() || link.closed() || child.ended() || Instant::now() > until {
-            return Err(io::Error::other("Gecko did not say it was ready"));
-        }
-        if let Ok(Message { body: Body::Ready { .. }, .. }) = link.heard.recv_timeout(Duration::from_millis(50)) {
-            break;
-        }
-    }
+    child.starts(&link, || ended.try_recv().is_ok()).map_err(io::Error::other)?;
     #[cfg(target_os = "linux")]
     link.say(json!({"type":"fonts", "directories":coy_engine_fence::fonts::directories()})).map_err(|e| io::Error::other(e.0))?;
     let listener = TcpListener::bind("127.0.0.1:0")?;

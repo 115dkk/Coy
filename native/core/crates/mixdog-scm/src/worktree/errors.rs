@@ -366,15 +366,6 @@ pub fn project_mismatch(worktree_id: String, worktree_project: String, project_p
     )
 }
 
-/// The command ran in a repository other than the session's Project repository (`session-view.mjs:94`).
-pub fn repo_project_mismatch(project_path: String, repo_common_dir: String) -> ScmFailure {
-    ScmFailure::coded_with_message(
-        "WORKTREE_PROJECT_MISMATCH",
-        DomainErrorDetail::WorktreeProjectMismatch { project_path, worktree_id: None, worktree_project: None, repo_common_dir: Some(repo_common_dir) },
-        "Managed worktrees belong to this session's Project repository; run the command there.",
-    )
-}
-
 /// Uncommitted work: the first fifty paths and the count.
 pub fn dirty_files(entry_id: String, files: Vec<String>) -> ScmFailure {
     DirtyDetail { entry_id: Some(entry_id), ..first_fifty(files) }.failure()

@@ -60,19 +60,20 @@ export const SOURCES = {
 // The names winuxcmd.exe answers to. Left out: `awk`, which it lists and does not have, and `wpm`, which installs packages.
 export const NAMES = `
 [ arch b2sum base32 base64 basename basenc cal cat chattr chcon chgrp chmod chown chroot cksum clear cmp col column comm cp cpio csplit cut
-cygpath d2u date dd df diff diff3 dir dircolors dirname dos2unix du echo env envsubst expand expr factor false file find fmt fold free
+cygpath d2u date dd df diff diff3 dir dircolors dirname dos2unix echo env envsubst expand expr factor false file find fmt fold free
 getconf getfacl getopt groups head hexdump hmac256 hostid hostname id infocmp install join kill killall ldd less ln locale locate logger
 logname look ls lsattr lsof man md5sum mkdir mkfifo mkgroup mknod mkpasswd mktemp more mpicalc mv namei nice nl nohup nproc numfmt od paste
 patch pathchk pgrep pidof pinky pkill pldd pr printenv printf ps ptx pwd readlink realpath regtool renice reset rev rm rmdir runcon sdiff
-seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf strings stty sum sync tac tail tee test tic
+seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stdbuf strings stty sum sync tac tail tee test tic
 timeout toe top touch tput tr tree true truncate tsort tty tzset u2d uname unexpand uniq unix2dos unlink updatedb uptime users vdir vmstat w
 watch wc whereis which who whoami xargs xxd yes
 `
   .trim()
   .split(/\s+/);
 
-// Built here from the source of the same WinuxCmd: in a file with Windows line ends its own `grep 'x$'` finds nothing, in silence.
-export const LINES = ['grep', 'egrep', 'fgrep', 'sed'];
+// Built here from the source of the same WinuxCmd. In a file with Windows line ends its own `grep 'x$'` finds nothing, in silence, and
+// its own `du` and `stat` open every file to read it, so that a virus scanner goes through each of them first.
+export const LINES = ['grep', 'egrep', 'fgrep', 'sed', 'du', 'stat'];
 const RUST = '1.100.1'; // native/desktop/rust-toolchain.toml
 const TARGET = 'x86_64-pc-windows-gnu';
 

@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation, 
 use windows_sys::Win32::Security::TOKEN_QUERY;
 use windows_sys::Win32::System::SystemServices::SECURITY_MANDATORY_LOW_RID;
 use windows_sys::Win32::System::Threading::{
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT, OpenProcessToken,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, OpenProcessToken,
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, PROCESS_INFORMATION, ResumeThread,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, SetThreadToken, TerminateProcess, WaitForSingleObject,
 };
@@ -33,6 +33,13 @@ impl Child {
     pub fn ended(&self) -> bool {
         // SAFETY: the child handle is held until this call returns.
         unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) != WAIT_TIMEOUT }
+    }
+
+    /// What it has ended with.
+    pub fn code(&self) -> Option<u32> {
+        let mut code = 0;
+        // SAFETY: the child handle is held until this call returns, which writes one number.
+        (self.ended() && unsafe { GetExitCodeProcess(self.process.as_raw_handle(), &raw mut code) } != 0).then_some(code)
     }
 }
 

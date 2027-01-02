@@ -11,7 +11,6 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::super::became::Became;
-use super::super::changes_view::git::literal;
 use super::super::changes_view::model::{Stash, ThisStash};
 use super::super::document::DiffOf;
 use super::super::folder::{FilePath, Folder};
@@ -286,7 +285,7 @@ impl Patches for Source {
                 }
                 ("review/diff/get", params)
             }
-            DiffOf::Commit { hash } => ("git/showDiff", json!({ "cwd": self.folder.path(), "hash": hash, "path": from_root(name) })),
+            DiffOf::Commit { hash } => ("git/showDiff", json!({ "cwd": self.folder.path(), "hash": hash, "path": name.unwrap_or(".") })),
             _ => unreachable!("the working tree is asked for by its files"),
         };
         let answer = self.disk.call(method, params);
@@ -350,12 +349,6 @@ fn binary(name: &str, version: &str) -> What {
     if is_picture(name) { What::Picture(version.into()) } else { What::Binary }
 }
 
-/// A file of a commit, or all of them. For this call alone the core does not begin at the root of the repository but in the folder, and a
-/// commit has files beside it too.
-fn from_root(name: Option<&str>) -> String {
-    name.map_or_else(|| ":(top)".to_owned(), |name| format!(":(top,literal){name}"))
-}
-
 /// What to ask Git about to hear of this file. Asked for the new name of a renamed one alone, Git calls it a new file; so it is asked about the
 /// folder that has both names.
 pub fn spec(file: &GitFile) -> String {
@@ -363,10 +356,10 @@ pub fn spec(file: &GitFile) -> String {
 }
 
 fn spec_of(name: &str, old: Option<&str>) -> String {
-    let Some(old) = old else { return literal(name) };
+    let Some(old) = old else { return name.to_owned() };
     let both = old.split('/').zip(name.split('/')).take_while(|(old, new)| old == new).map(|(part, _)| part);
     let common = both.collect::<Vec<_>>().join("/");
-    if common.is_empty() { ".".to_owned() } else { literal(&common) }
+    if common.is_empty() { ".".to_owned() } else { common }
 }
 
 fn of_section(section: Section) -> Change {
@@ -435,16 +428,11 @@ mod tests {
 
     #[test]
     fn a_renamed_file_is_asked_for_by_the_folder_of_both_names() {
-        assert_eq!(spec(&file("src/a.rs", None)), ":(literal)src/a.rs");
-        assert_eq!(spec(&file("src/new.rs", Some("src/old.rs"))), ":(literal)src");
-        assert_eq!(spec(&file("src/deep/new.rs", Some("src/old.rs"))), ":(literal)src");
+        assert_eq!(spec(&file("src/a.rs", None)), "src/a.rs");
+        assert_eq!(spec(&file("src/new.rs", Some("src/old.rs"))), "src");
+        assert_eq!(spec(&file("src/deep/new.rs", Some("src/old.rs"))), "src");
         assert_eq!(spec(&file("new.rs", Some("src/old.rs"))), ".");
         assert_eq!(spec(&file("srcs/a", Some("src/a"))), ".", "a name that only begins alike is another folder");
-    }
-
-    #[test]
-    fn a_commit_is_asked_for_from_the_root_on() {
-        assert_eq!((from_root(None).as_str(), from_root(Some("src/[id].rs")).as_str()), (":(top)", ":(top,literal)src/[id].rs"));
     }
 
     #[test]

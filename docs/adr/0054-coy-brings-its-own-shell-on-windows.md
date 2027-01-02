@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives), 2027-01-01 (the default, line ends, lists of paths)
+status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives), 2027-01-01 (the default, line ends, lists of paths), 2027-01-02 (cut characters, `du`, refusals)
 ---
 
 # Coy brings its own shell on Windows
@@ -64,6 +64,14 @@ With the default the owner handed over the log of an agent that had worked in th
 2. **The agent then put `MSYS_NO_PATHCONV=1` before everything,** and a program of Windows was given `/tmp/x` and made `C:\tmp\x` of it. The switch stays, because that is what it is for: a path that is meant for a container. What the model is told of this shell says that it is not needed.
 3. **`grep 'x$'` found nothing in a file with Windows line ends, and said nothing.** In Git Bash it finds the line, since its grep and sed leave out the CR, and Coy's awk does so as well. WinuxCmd's did not. Its Rust source is changed for that, and `grep` and `sed` are built here from it as a program of their own, 1.5 MB. Whoever names the CR gets the bytes, so `sed 's/\r$//'` does what it did. `sed -i` leaves each line the end that it had, where Git Bash writes LF.
 4. **Coy warned of a process that `gh api` had left running.** It was there: gh sends its telemetry from a process that it starts as it ends. A command that puts nothing into the background itself has two seconds for that before Coy warns.
+
+## What an agent found after a day of work (2027-01-02)
+
+The owner asked an agent that had worked in this shell for a whole day what had been in its way. Three things were.
+
+1. **A line of Korean came out as other characters.** `cut -c1-260` counts bytes and had cut the line inside of a character. That line was then no UTF-8, so it was read in the code page of the computer (decision 4 on agents' commands), and all of it was wrong and not its last character alone. A stream that began with such a line stayed so to its end. Where the code page is one of double bytes, a line is UTF-8 now too if it is so but for a character cut at either end, and has two whole characters of three bytes. An exhaustive search of the byte pairs found no text of everyday characters in the Korean, Japanese or Chinese pages that looks like that. In a page of single bytes there is some, such as "Ответов: 2" in CP866, and nothing has changed there.
+2. **`du` took 40 seconds for a folder that `find` went through in a tenth of one.** WinuxCmd's `du` opens each file for reading to learn whether it has met it under another name, and Microsoft Defender reads a file before it lets somebody open it so. To know a file takes no right to its contents. `du` is changed for that and is now in the program that has `grep` and `sed`: 12,000 files take half a second, and the numbers are the same. `stat` did the same and took 2.3 seconds for 400 files that had not been read yet, so it went the same way. For a file that another program had open for itself alone it answered one link and the number 0, and answers the right ones now.
+3. **A long script was refused and nothing said for what.** A command that is never run (`hard-block`) was refused with the name of the rule alone. The refusal names the part of the command that it is about, as those of the other rules do.
 
 ## Considered
 

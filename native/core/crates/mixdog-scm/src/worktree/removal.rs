@@ -24,6 +24,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::ScmFailure;
+use crate::error::answered;
 use crate::repo::on_lane;
 use crate::repo::operation_in_progress;
 use crate::worktree::activity::Grant;
@@ -1784,7 +1785,8 @@ impl Worktrees {
             if is_snapshot(&record) || !record.owner_session_id.as_ref().is_some_and(|id| session_ids.contains(id)) {
                 continue;
             }
-            let opened = self.scm().open(&repo_cwd(&record), cancel).await?;
+            // A session may have worktrees of several repositories. One whose folder is gone holds up none of the others.
+            let Some(opened) = answered(self.scm().open(&repo_cwd(&record), cancel).await)? else { continue };
             let _lock = opened.lock_repository().await?;
             let Some(mut current) = self.record(cancel, &record.id).await? else { continue };
             let still_owned = current.owner_session_id.as_ref().is_some_and(|id| session_ids.contains(id));

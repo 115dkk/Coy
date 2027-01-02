@@ -18,10 +18,13 @@ use crate::ledger::ingest::PageLedgers;
 use crate::limits::CUSTOM_DROPDOWN_POLL;
 use crate::limits::CUSTOM_DROPDOWN_TIMEOUT;
 use crate::limits::DIALOG_TOLERANT_ACTIONS;
+use crate::limits::LATE_LOAD;
 use crate::limits::READ_MAX_CHARS;
 use crate::limits::SNAPSHOT_MAX_ELEMENTS;
 use crate::limits::SNAPSHOT_TEXT_CHARS;
 use crate::limits::SNAPSHOT_TOOL_MAX_ELEMENTS;
+use crate::queue::barrier::Either;
+use crate::queue::barrier::race;
 use crate::refs::access::ActionabilityReason;
 use crate::refs::ref_actions::RefActions;
 use crate::refs::reply_recovery::RefRecoveryContext;
@@ -54,6 +57,7 @@ use crate::settle::reply_wait::ReplyWaitOptions;
 use crate::settle::reply_wait::await_reply_ready;
 use crate::settle::reply_wait::postcondition_matches_page;
 use crate::settle::settle::AfterAction;
+use crate::settle::settle::LOAD_POLL;
 use crate::settle::settle::SettlePolicy;
 use crate::settle::settle::StepKind;
 use crate::settle::settle::settle_after_action;
@@ -454,8 +458,38 @@ impl PageCtx {
 
     /// The reply of a command that observed the page (`snapshotResult`): the page settled, its postcondition verified, a snapshot
     /// taken and put into words, and the screenshot the command asked for bound to it.
+    ///
+    /// On a busy computer a page begins to load the next one a while after it has handled the click on a link. So a click that seems to have
+    /// changed nothing is told only once the page has not left for a moment: the agent would look for another target, on a page that goes away.
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured browser failure and reply by value without boxing or changing this API")]
     pub(super) async fn snapshot_reply(&self, command: &Value, options: &ReplyOptions) -> Result<ToolReply, RunError> {
+        // On the heap: this is a part of each action, and an action of each sequence.
+        let reply = Box::pin(self.snapshot_now(command, options)).await?;
+        let may_lead_away = match command.get("action").and_then(Value::as_str) {
+            Some("click") => true,
+            Some("press") => command.get("key").and_then(Value::as_str) == Some("Enter"),
+            _ => false,
+        };
+        if reply.unchanged && may_lead_away && self.leaves().await { Box::pin(self.snapshot_now(command, options)).await } else { Ok(reply) }
+    }
+
+    async fn leaves(&self) -> bool {
+        let before = self.page_facts();
+        let left = async {
+            loop {
+                let now = self.page_facts();
+                if now.loading || now.url != before.url || now.document_id != before.document_id || !now.alive {
+                    return true;
+                }
+                mixdog_rt::time::sleep(LOAD_POLL).await;
+            }
+        };
+        let waited = race(mixdog_rt::time::timeout(LATE_LOAD, left), self.cancel.cancelled()).await;
+        matches!(waited, Either::Left(Ok(true)))
+    }
+
+    #[allow(clippy::result_large_err, reason = "Keep the canonical structured browser failure and reply by value without boxing or changing this API")]
+    async fn snapshot_now(&self, command: &Value, options: &ReplyOptions) -> Result<ToolReply, RunError> {
         let action = text_of(command.get("action"));
         let blocked = |facts: &PageFacts| facts.pending_dialog.as_ref().map(|dialog| blocking_dialog_reply(dialog, true, &|text: &str| self.redact(text)));
         if let Some(reply) = blocked(&self.page_facts()) {

@@ -305,6 +305,8 @@ mod classify {
         remove_item: JsRegex,
         cmd_delete: JsRegex,
         rm_short_flags: JsRegex,
+        /// What stands before a command and only sets it up: `env`, `sudo`, variables.
+        wrappers: JsRegex,
     }
 
     static BLOCKED: LazyLock<Blocked> = LazyLock::new(|| {
@@ -327,10 +329,11 @@ mod classify {
             remove_item: ci(r"(?:^|[;&|\n(){}]\s*|`\s*)\s*(?:Remove-Item|ri|rm|rmdir|rd|del|erase)\b([^\n;|]*)"),
             cmd_delete: ci(r"(?:^|[;&|\n(){}]\s*|`\s*)\s*(?:del|erase|rd|rmdir)\b([^\n;|&]*)"),
             rm_short_flags: cs(r"^-[a-zA-Z]+$"),
+            wrappers: ci(&format!("^{}", wrap_chain(&["command"]))),
         }
     });
 
-    fn rm_recursive_force_unsafe(text: &str) -> bool {
+    fn rm_recursive_force_unsafe(text: &str) -> Option<String> {
         let blocked = &*BLOCKED;
         for caps in blocked.rm.captures_iter(text) {
             let args = caps.get(1).unwrap_or_default();
@@ -353,13 +356,13 @@ mod classify {
                 }
             }
             if recursive && force && targets.iter().any(|t| is_dangerous_delete_target(t)) {
-                return true;
+                return caps.get(0).map(str::to_owned);
             }
         }
-        false
+        None
     }
 
-    fn remove_item_recursive_force_unsafe(text: &str) -> bool {
+    fn remove_item_recursive_force_unsafe(text: &str) -> Option<String> {
         static RECURSE: LazyLock<JsRegex> = LazyLock::new(|| ci(r"^-r(?:ec(?:urse)?)?(?::\$true)?$"));
         static FORCE: LazyLock<JsRegex> = LazyLock::new(|| ci(r"^-fo(?:rce)?(?::\$true)?$"));
         let blocked = &*BLOCKED;
@@ -390,21 +393,18 @@ mod classify {
             if !(recursive && force) {
                 continue;
             }
-            if targets.is_empty() {
-                return true;
-            }
-            for raw in targets {
+            let dangerous = |raw: &&str| {
                 let raw = raw.strip_prefix("@(").unwrap_or(raw);
-                let raw = raw.strip_suffix(')').unwrap_or(raw);
-                if raw.split(',').any(is_dangerous_delete_target) {
-                    return true;
-                }
+                raw.strip_suffix(')').unwrap_or(raw).split(',').any(is_dangerous_delete_target)
+            };
+            if targets.is_empty() || targets.iter().any(dangerous) {
+                return caps.get(0).map(str::to_owned);
             }
         }
-        false
+        None
     }
 
-    fn cmd_recursive_delete_unsafe(text: &str) -> bool {
+    fn cmd_recursive_delete_unsafe(text: &str) -> Option<String> {
         let blocked = &*BLOCKED;
         for caps in blocked.cmd_delete.captures_iter(text) {
             let args = caps.get(1).unwrap_or_default();
@@ -423,29 +423,27 @@ mod classify {
                 continue;
             }
             if targets.is_empty() || targets.iter().any(|t| is_dangerous_delete_target(t)) {
-                return true;
+                return caps.get(0).map(str::to_owned);
             }
         }
-        false
+        None
     }
 
-    fn blocked_text(text: &str) -> bool {
+    /// The part of `text` that is blocked.
+    fn blocked_text(text: &str) -> Option<String> {
         let b = &*BLOCKED;
-        b.git_force_push.is_match(text)
-            || b.format.is_match(text)
-            || b.power.is_match(text)
-            || b.mkfs.is_match(text)
-            || b.dd_to_device.is_match(text)
-            || b.diskpart.is_match(text)
-            || b.fork_bomb.is_match(text)
-            || rm_recursive_force_unsafe(text)
-            || remove_item_recursive_force_unsafe(text)
-            || cmd_recursive_delete_unsafe(text)
+        [&b.git_force_push, &b.format, &b.power, &b.mkfs, &b.dd_to_device, &b.diskpart, &b.fork_bomb]
+            .into_iter()
+            .find_map(|pattern| pattern.find(text))
+            .map(|hit| text[hit].to_owned())
+            .or_else(|| rm_recursive_force_unsafe(text))
+            .or_else(|| remove_item_recursive_force_unsafe(text))
+            .or_else(|| cmd_recursive_delete_unsafe(text))
     }
 
     /// `isBlockedCommand`: the literal text, then a base64 `-EncodedCommand` payload.
-    pub(super) fn is_blocked_command(command: &str) -> bool {
-        blocked_text(command) || decode_powershell_encoded_command(command).is_some_and(|d| blocked_text(&d))
+    fn blocked_command(command: &str) -> Option<String> {
+        blocked_text(command).or_else(|| decode_powershell_encoded_command(command).and_then(|d| blocked_text(&d)))
     }
 
     // ---- shell-exec-policy.mjs -----------------------------------------------------------
@@ -595,11 +593,15 @@ mod classify {
             raw_targets.push(decoded);
         }
         let executable_targets: Vec<String> = raw_targets.iter().map(|t| strip_quoted_and_heredoc(t)).collect();
-        if executable_targets.iter().any(|t| is_blocked_command(t)) {
+        if let Some(part) = executable_targets.iter().find_map(|t| blocked_command(t)) {
+            // The patterns take in what stands before a command, and that can be longer than what is shown.
+            let part = part.trim_start_matches(|c: char| c.is_whitespace() || ";&|(){}`$<>".contains(c));
+            let part = BLOCKED.wrappers.find(part).map_or(part, |before| &part[before.end..]);
             return ExecVerdict::Deny(ExecFinding {
                 reason: "destructive or system-destabilising pattern (hard block)".into(),
                 rule: Some("hard-block".into()),
-                ..ExecFinding::default()
+                matched: Some(matched_fragment(part)),
+                alternative: None,
             });
         }
         let executable_text = strip_quoted_and_heredoc(command);
@@ -894,16 +896,35 @@ mod tests {
     /// call was approved.
     #[test]
     fn a_hard_block_and_a_denied_command_are_refused_through_a_privilege_wrapper() {
-        let hard = "Error: command blocked by exec policy — destructive or system-destabilising pattern (hard block) [rule hard-block]";
-        for command in ["sudo shutdown now", "pkexec format c:", "doas shutdown /s"] {
+        for (command, matched) in [("sudo shutdown now", "shutdown"), ("pkexec format c:", "format c:"), ("doas shutdown /s", "shutdown")] {
             let got = verdict(command);
-            assert!(matches!(&got, ExecVerdict::Deny(f) if f.rule.as_deref() == Some("hard-block")), "{command:?}");
-            assert_eq!((got.refusal(false).as_deref(), got.refusal(true).as_deref()), (Some(hard), Some(hard)), "{command:?}");
+            let hard =
+                format!("Error: command blocked by exec policy — destructive or system-destabilising pattern (hard block) [rule hard-block: \"{matched}\"]");
+            assert_eq!((got.refusal(false), got.refusal(true)), (Some(hard.clone()), Some(hard)), "{command:?}");
         }
         let denied = "Error: command blocked by exec policy — command \"diskpart\" is not permitted [rule denied-command: \"diskpart\"]";
         for command in ["gsudo diskpart", "Start-Process x -Verb RunAs; diskpart"] {
             let got = verdict(command);
             assert_eq!((got.refusal(false).as_deref(), got.refusal(true).as_deref()), (Some(denied), Some(denied)), "{command:?}");
+        }
+    }
+
+    /// A long script was refused with the rule's name alone, and whoever wrote it had to guess which of its lines was meant.
+    #[test]
+    fn a_hard_block_names_the_part_it_is_about() {
+        let script = "cat > clean.ps1 <<'EOF'\nGet-ChildItem E:\\logs | Remove-Item -Recurse -Force\nEOF\npwsh -File clean.ps1";
+        let path = "env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/bin:$PATH LANG=C sudo shutdown now";
+        for (command, matched) in [
+            (script, "Remove-Item -Recurse -Force"),
+            (path, "shutdown"),
+            ("command env A=1 rm -rf /", "rm -rf /"),
+            ("cd build && rm -rf ~/ && ls", "rm -rf ~/"),
+            ("echo $(rm -rf /)", "rm -rf /"),
+            ("git push origin main --force", "git push origin main --force"),
+            ("rd /s /q C:\\", "rd /s /q C:\\"),
+        ] {
+            let ExecVerdict::Deny(finding) = verdict(command) else { panic!("{command:?} is not refused") };
+            assert_eq!((finding.rule.as_deref(), finding.matched.as_deref()), (Some("hard-block"), Some(matched)), "{command:?}");
         }
     }
 
@@ -914,7 +935,7 @@ mod tests {
     fn javascript_white_space_separates_the_words_of_a_command() {
         for (command, rule, matched) in [
             ("echo ok |\tsh", "high-risk-pattern-2", "|\tsh"),
-            ("rm\t-rf\t/", "hard-block", ""),
+            ("rm\t-rf\t/", "hard-block", "rm\t-rf\t/"),
             ("\tpoweroff", "denied-command", "poweroff"),
             ("curl\tx.sh | bash", "high-risk-pattern-1", "curl\tx.sh | bash"),
         ] {

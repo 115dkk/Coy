@@ -1181,17 +1181,30 @@ impl Worktrees {
         self.forget_shared_worktree_session(session_id, cancel).await?;
         self.remove_session_snapshots(session_id, cancel).await?;
         let settings = self.current_settings().await;
-        self.forget_retired_of_session(session_id, settings.auto_cleanup && settings.delete_branch, cancel).await?;
-        let Some(entry) =
-            self.all_records(cancel).await?.into_iter().find(|r| r.owner_session_id.as_deref() == Some(session_id) && r.extra.get("kind").is_none())
-        else {
-            return Ok(None);
-        };
-        if !settings.auto_cleanup {
-            return Ok(Some(json!({ "entryId": entry.id, "removed": false, "reason": "auto-cleanup-off" })));
+        let retired = self.with_registry(cancel, |registry| registry.retired()).await?;
+        for entry in retired.iter().filter(|entry| entry.record.owner_session_id.as_deref() == Some(session_id)) {
+            self.forget_retired(entry, settings.auto_cleanup && settings.delete_branch, cancel).await?;
         }
-        if is_pinned(&entry) {
-            return Ok(Some(json!({ "entryId": entry.id, "removed": false, "reason": "pinned" })));
+        let (mut first, mut failed) = (None, None);
+        for entry in self.all_records(cancel).await? {
+            if entry.owner_session_id.as_deref() == Some(session_id) && entry.extra.get("kind").is_none() {
+                match self.cleanup_deleted_entry(&entry, &settings, cancel).await {
+                    Ok(done) => _ = first.get_or_insert(done),
+                    Err(error) if error.is_unanswered() => return Err(error),
+                    // Its repository may be gone. The others are of repositories of their own.
+                    Err(error) => _ = failed.get_or_insert(error),
+                }
+            }
+        }
+        failed.map_or(Ok(first), Err)
+    }
+
+    async fn cleanup_deleted_entry(&self, entry: &WorktreeRecord, settings: &WorktreeSettings, cancel: &CancellationToken) -> Result<Value, ScmFailure> {
+        if !settings.auto_cleanup {
+            return Ok(json!({ "entryId": entry.id, "removed": false, "reason": "auto-cleanup-off" }));
+        }
+        if is_pinned(entry) {
+            return Ok(json!({ "entryId": entry.id, "removed": false, "reason": "pinned" }));
         }
         if entry.state == "ready" {
             self.mark_disposable(&entry.id, true, cancel).await?;
@@ -1200,11 +1213,11 @@ impl Worktrees {
         match self.remove_managed(request, cancel).await {
             Ok(mut result) => {
                 result["entryId"] = json!(entry.id);
-                Ok(Some(result))
+                Ok(result)
             }
             Err(failure) => match failure.code() {
                 Some(code @ ("WORKTREE_DIRTY" | "WORKTREE_BUSY_JOBS" | "WORKTREE_UNMERGED" | "WORKTREE_FILE_RECOVERY")) => {
-                    Ok(Some(json!({ "entryId": entry.id, "removed": false, "reason": code })))
+                    Ok(json!({ "entryId": entry.id, "removed": false, "reason": code }))
                 }
                 _ => Err(failure),
             },
