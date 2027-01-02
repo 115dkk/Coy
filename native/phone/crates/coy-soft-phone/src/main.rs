@@ -57,6 +57,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   versions [check | update | restart | restart-now | stop]
                           the versions of the Coy on the computer, or each step until that is done
 
+  page <port>             the proxy of a page on the host, until stdin ends
   files                   the files between this phone and the host, the newest first
   send-file <path>        sends a file and ends when the host has it: [--session <session>] [--note <text>] [--transfer <id>]
   receive <folder>        takes every file that is offered and ends when one has landed, or [--count <files>]
@@ -98,6 +99,7 @@ enum Command {
     Clear(String),
     Cache(String, Option<bool>),
     Versions(Option<UpdateAct>),
+    Page(u16),
     Files(files::Command),
 }
 
@@ -220,6 +222,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
                 _ => return None,
             })),
             _ if host.is_none() => return None,
+            ["page", port] => Command::Page(port.parse::<std::num::NonZeroU16>().ok()?.get()),
             ["files"] => Command::Files(files::Command::List),
             ["send-file", path] => Command::Files(files::Command::Send { path: path.into(), session, note, transfer }),
             ["receive", folder] => {
@@ -262,6 +265,15 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let (phone, updates) = if let Some(id) = host {
         let (phone, updates) = direct::connect(&store()?, &id, device)?;
         phone.set_own_networks(own);
+        if let Command::Page(port) = command {
+            let way = phone.open_page(port).await.map_err(|why| format!("{why:?}"))?;
+            println!("proxy 127.0.0.1:{} {} {}", way.port(), way.user(), way.password());
+            let mut lines = stdin();
+            while lines.recv().await.is_some() {}
+            drop(way);
+            phone.close().await;
+            return Ok(());
+        }
         if let Command::Files(command) = command {
             return files::run(command, phone, updates, store()?).await;
         }
@@ -399,7 +411,7 @@ impl Screen {
                 Ok(())
             }
             // They need no conversation, and never come here.
-            Command::Files(_) => Ok(()),
+            Command::Page(_) | Command::Files(_) => Ok(()),
             Command::Archive(session, true) => self.phone.archive(&session).await,
             Command::Archive(session, false) => self.phone.unarchive(&session).await,
             Command::Show(session) => {
@@ -791,6 +803,7 @@ mod tests {
             "versions restart-now",
             "runs a",
             "stop-run a r",
+            "page 5173",
             "files",
             "send-file a.bin --session s --note text --transfer id",
             "receive folder --count 3",
@@ -805,6 +818,9 @@ mod tests {
             assert!(matches!(options.action, Action::Use(_)));
         }
         assert!(args("--host one --core file list").is_none());
+        for bad in ["page 5173", "page --host one", "page 0 --host one", "page 65536 --host one", "page xyz --host one"] {
+            assert!(args(bad).is_none(), "{bad}");
+        }
         for bad in ["files", "send-file a.bin", "receive a --host one --count many", "receive a --host one --note text", "list --count 2"] {
             assert!(args(bad).is_none(), "{bad}");
         }

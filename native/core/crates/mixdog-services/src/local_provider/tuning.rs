@@ -2,11 +2,13 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mixdog_protocol::{LocalSpeeds, LocalTuning};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::assets::probe;
@@ -17,12 +19,20 @@ use super::hardware::{Gpu, Hardware, select_gpu};
 use super::installations::{BeginCommit, Progress};
 use super::provider::{LocalProvider, ProviderError};
 
-/// With loading. A processor alone reads the text for minutes, and a large model comes from the disk for as long.
-const FIRST_TRIAL: Duration = Duration::from_secs(600);
+/// When a trial is given up.
+#[derive(Debug, PartialEq, Eq)]
+enum Patience {
+    InAll(Duration),
+    Silent(Duration),
+}
+
+/// Nobody knows yet how long a trial takes here. A processor alone reads the text for minutes, and a large model comes from the disk for as
+/// long, so only one that says nothing more is given up.
+const FIRST_TRIAL: Patience = Patience::Silent(Duration::from_secs(600));
 
 /// What takes longer than this has lost against a trial that took `fastest`.
-fn limit(fastest: Duration) -> Duration {
-    (fastest * 2 + Duration::from_secs(30)).min(FIRST_TRIAL)
+fn limit(fastest: Duration) -> Patience {
+    Patience::InAll(fastest * 2 + Duration::from_secs(30))
 }
 
 mod measurement;
@@ -194,14 +204,37 @@ impl Record {
     }
 }
 
-fn progress(publish: &Progress, done: usize, total: usize, candidate: &str) {
-    publish(serde_json::Map::from_iter([
-        ("stage".into(), json!("tuning")),
-        ("done".into(), json!(done)),
-        ("total".into(), json!(total)),
-        ("candidate".into(), json!(candidate)),
-        ("percent".into(), json!(100 * done / total)),
-    ]));
+/// How far the job is, in trials and within the one that runs.
+struct Steps {
+    publish: Progress,
+    total: usize,
+    done: usize,
+    percent: AtomicUsize,
+}
+
+impl Steps {
+    fn begin(&mut self, done: usize, candidate: &str) {
+        self.done = done;
+        let percent = 100 * done / self.total;
+        self.percent = AtomicUsize::new(percent);
+        (self.publish)(serde_json::Map::from_iter([
+            ("stage".into(), json!("tuning")),
+            ("done".into(), json!(done)),
+            ("total".into(), json!(self.total)),
+            ("candidate".into(), json!(candidate)),
+            ("percent".into(), json!(percent)),
+        ]));
+    }
+
+    /// `part` of the trial is over. Every token says so, and people see whole percents.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "from 0 to 100")]
+    fn hear(&self, part: f64) {
+        let trials = self.done as f64 + part.clamp(0.0, 1.0);
+        let percent = (100.0 * trials / self.total as f64) as usize;
+        if self.percent.fetch_max(percent, Ordering::Relaxed) < percent {
+            (self.publish)(serde_json::Map::from_iter([("percent".into(), json!(percent))]));
+        }
+    }
 }
 
 impl LocalProvider {
@@ -228,9 +261,9 @@ impl LocalProvider {
         let target = Target { version: slot.version, card: card.as_ref().map(Card::from), window };
         let choices = candidates(card.as_ref(), bytes, features);
         let mut trial = Trial { target, hardware, card, settings: Vec::new() };
-        let total = choices.len() + 2;
-        progress(&publish, 0, total, "default");
-        let (before, mut fastest) = self.measure(id, &trial, &cancel, FIRST_TRIAL).await?;
+        let mut steps = Steps { publish, total: choices.len() + 2, done: 0, percent: AtomicUsize::new(0) };
+        steps.begin(0, "default");
+        let (before, mut fastest) = self.measure(id, &trial, &cancel, FIRST_TRIAL, &steps).await?;
         let before = before?;
         let mut record = Record {
             at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
@@ -241,9 +274,9 @@ impl LocalProvider {
             attempts: vec![Attempt { settings: Vec::new(), speeds: Some(before) }],
         };
         for setting in choices {
-            progress(&publish, record.attempts.len(), total, &setting.name());
+            steps.begin(record.attempts.len(), &setting.name());
             trial.settings = setting.add_to(&record.settings);
-            let (speeds, took) = self.measure(id, &trial, &cancel, limit(fastest)).await?;
+            let (speeds, took) = self.measure(id, &trial, &cancel, limit(fastest), &steps).await?;
             let speeds = speeds.ok();
             if speeds.is_some() {
                 fastest = fastest.min(took);
@@ -252,9 +285,9 @@ impl LocalProvider {
         }
         // Other work on the computer slows one run and not the next: where only the first was slow, everything after it looks faster.
         if !record.settings.is_empty() {
-            progress(&publish, record.attempts.len(), total, "default");
+            steps.begin(record.attempts.len(), "default");
             trial.settings.clear();
-            let (again, _) = self.measure(id, &trial, &cancel, limit(fastest)).await?;
+            let (again, _) = self.measure(id, &trial, &cancel, limit(fastest), &steps).await?;
             record.defend(again.ok());
         }
         if cancel.is_cancelled() || !commit() {
@@ -264,7 +297,7 @@ impl LocalProvider {
         let bytes = serde_json::to_vec(&record).map_err(|e| ProviderError::Failed(e.to_string()))?;
         probe(self.catalog.lane(), move || write_settings(&file, &bytes)).await?.map_err(|e| ProviderError::Failed(e.to_string()))?;
         self.server.clear_last_error();
-        publish(serde_json::Map::from_iter([("done".into(), json!(total))]));
+        (steps.publish)(serde_json::Map::from_iter([("done".into(), json!(steps.total))]));
         Ok(json!({"modelId": id, "tuning": record.summary(true)}))
     }
 
@@ -274,18 +307,29 @@ impl LocalProvider {
         id: &str,
         trial: &Trial,
         cancel: &CancellationToken,
-        limit: Duration,
+        patience: Patience,
+        steps: &Steps,
     ) -> Result<(Result<LocalSpeeds, ProviderError>, Duration), ProviderError> {
         let started = mixdog_rt::time::Instant::now();
+        let news = Notify::new();
         let run = async {
             let ready = self.launch_model(id, Some(cancel.clone()), Some(trial.clone()), &|| {}).await?;
-            measurement::run(&ready).await.map_err(ProviderError::Failed)
+            let heard = |part| {
+                news.notify_one();
+                steps.hear(part);
+            };
+            measurement::run(&ready, &heard).await.map_err(ProviderError::Failed)
+        };
+        let over = async {
+            match patience {
+                Patience::InAll(limit) => mixdog_rt::time::sleep(limit).await,
+                Patience::Silent(limit) => while mixdog_rt::time::timeout(limit, news.notified()).await.is_ok() {},
+            }
         };
         let outcome = tokio::select! {
             _ = cancel.cancelled() => Err(ProviderError::Failed("aborted".into())),
-            result = mixdog_rt::time::timeout(limit, run) => {
-                result.unwrap_or_else(|_| Err(ProviderError::Failed(format!("[local-provider] measurement exceeded {} seconds", limit.as_secs()))))
-            }
+            result = run => result,
+            () = over => Err(ProviderError::Failed(format!("[local-provider] measurement given up: {patience:?}"))),
         };
         let took = started.elapsed();
         self.server.stop().await.map_err(ProviderError::Failed)?;

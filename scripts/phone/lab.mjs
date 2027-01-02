@@ -5,7 +5,8 @@
 //   1. The core opens the pairing screen, the phone reads the code from it and shows six digits. Others get it nowhere, its own let it in.
 //   2. A task starts from the phone, and its answer grows there and is whole.
 //   3. A command waits for leave. The phone gives it, and the command runs once. With the app the message that asks for it has a picture,
-//      pasted from the phone's clipboard, and the model gets that.
+//      pasted from the phone's clipboard, and the model gets that. Then a page that a program on the PC serves to itself alone opens on
+//      the phone, with a line to its server that stays. The app gets there by its address in an answer.
 //   4. The core stops and starts again, with a file on its way in each direction: the phone finds it, has the conversation, and both files
 //      arrive whole. The app has one shared by another app of the phone, is asked about one on mobile data, and says something about them.
 //      Then the agent sends one with its own tool, and the conversation has a card for it.
@@ -22,7 +23,7 @@
 //   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
 //   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
   closeSync,
@@ -56,6 +57,7 @@ const MODEL = 'scripted';
 const COUNT = '하나부터 여섯까지 세어 주세요';
 const BUILD = '빈 파일을 하나 만들어 주세요';
 const SEND = '결과 파일을 휴대폰으로 보내 주세요';
+const PAGE = '미리 볼 주소를 알려 주세요';
 const FIRST_HALF = '하나, 둘, 셋, ';
 const SECOND_HALF = '넷, 다섯, 여섯.';
 const BUILT = '파일을 **만들었습니다**.';
@@ -63,8 +65,11 @@ const SENT = '파일을 **보냈습니다**.';
 
 const say = (text) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${text}`);
 
-/** The model. A reply to COUNT stops in its middle until `go()`; BUILD calls the shell, and SEND the tool that sends files to the phone. */
-async function playModel() {
+/**
+ * The model. A reply to COUNT stops in its middle until `go()`; BUILD calls the shell, and SEND the tool that sends files to the phone. Who asks
+ * for the PAGE gets `address`.
+ */
+async function playModel(address) {
   let go;
   const held = new Promise((done) => (go = done));
   const asked = [];
@@ -102,7 +107,7 @@ async function playModel() {
       speak(SECOND_HALF);
     } else if (last.includes(BUILD) && !answersTool) return use('shell', { command: 'echo made >> made.txt' });
     else if (last.includes(SEND) && !answersTool) return use('send_to_phone', { paths: ['result.txt'] });
-    else speak(last.includes(SEND) ? SENT : BUILT);
+    else speak(last.includes(PAGE) ? address : last.includes(SEND) ? SENT : BUILT);
     end('stop');
   });
   server.listen(0, '127.0.0.1');
@@ -112,6 +117,45 @@ async function playModel() {
     server.close();
   };
   return { baseURL: `http://127.0.0.1:${server.address().port}`, asked, go, close };
+}
+
+/**
+ * What a person builds and wants to see: a page that only this computer can reach. Its title comes over a WebSocket of another port, as the
+ * pages of development servers hear of changes.
+ */
+async function playPage() {
+  const title = '서버가 보낸 제목';
+  const lines = [];
+  const line = createHttpServer().on('upgrade', (request, socket) => {
+    const proof = createHash('sha1').update(
+      `${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`
+    );
+    const words = Buffer.from(title);
+    lines.push(socket.on('error', () => {}));
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${proof.digest('base64')}\r\n\r\n`
+    );
+    socket.write(Buffer.concat([Buffer.from([0x81, words.length]), words]));
+  });
+  const page = createHttpServer((_, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(`<!doctype html><meta name="viewport" content="width=device-width"><title>…</title><h1>…</h1><script>
+      new WebSocket('ws://localhost:${line.address().port}/').onmessage = ({ data }) => {
+        document.title = document.querySelector('h1').textContent = data;
+      };</script>`);
+  });
+  for (const server of [line, page]) {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+  }
+  const close = () => {
+    for (const socket of lines) socket.destroy();
+    for (const server of [line, page]) {
+      server.closeAllConnections();
+      server.close();
+    }
+  };
+  return { address: `http://localhost:${page.address().port}/`, title, close };
 }
 
 /** A hook that has the person asked before every command: the plain calls of a task ask nobody otherwise. */
@@ -319,7 +363,7 @@ async function holdWithTheApp({ core, phone, folder, root, model }) {
       say('   on mobile data the phone asked first');
 
       await phone.saysOfFiles(['recording.wav', 'note.txt'], '이 녹음을 글로 옮겨 주세요', BUILT);
-      await until('the word about the files', () => model.asked.length === 4);
+      await until('the word about the files', () => model.asked.length === 5);
       assert.match(model.asked.at(-1).last, /\.\/recording\.wav.*\.\/note\.txt/, 'the agent hears where the files lie');
       say('   and a message spoke of the files where they lie');
 
@@ -338,7 +382,8 @@ async function lab(options) {
   mkdirSync(evidence, { recursive: true });
   // Windows names the folder of a runner by its short name, `RUNNER~1`, and the core tells of folders by their long ones.
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'coy-phone-lab-')));
-  const model = await playModel();
+  const page = await playPage();
+  const model = await playModel(page.address);
   const screen = await pcScreen(evidence).open();
   const phone = phoneOf(options, evidence, root);
   const installed = options.installed && Installed.of(realpathSync(options.bundle));
@@ -432,6 +477,8 @@ async function lab(options) {
       assert.match(last, /data:image\//, 'the model sees the picture that was pasted into the message');
       say('   and the picture in the message reached the model');
     }
+    await phone.opensPage(PAGE, page);
+    say(`   and ${page.address} opened on the phone`);
 
     say('4. the core stops and starts again');
     const hold = phone.files ? holdOneEachWay : holdWithTheApp;
@@ -464,7 +511,7 @@ async function lab(options) {
       }
     );
     // Twice for a step that calls a tool.
-    assert.equal(model.asked.length, phone.files ? 3 : 6, 'the model was asked once for each step');
+    assert.equal(model.asked.length, phone.files ? 3 : 7, 'the model was asked once for each step');
 
     if (options.newer && !unheard) {
       say('6. the app renews itself');
@@ -500,6 +547,7 @@ async function lab(options) {
       if (!failure) throw error;
     });
     model.close();
+    page.close();
     await phone.close();
     await screen.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });

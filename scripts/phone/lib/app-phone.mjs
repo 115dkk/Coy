@@ -128,6 +128,28 @@ export class AppPhone {
     this.said.push(answer);
   }
 
+  /** Asks where the page is, and touches the address in the answer. The title is the page's own, which its server has sent to it. */
+  async opensPage(text, { address, title }) {
+    const { emulator } = this;
+    await emulator.type(text);
+    await emulator.tap(word('보내기'));
+    await emulator.see(word(address));
+    this.said.push(address);
+    // The end of the turn is there as well, after which nothing moves.
+    await delay(3000);
+    for (let more = 2; ; more -= 1) {
+      const { box } = await emulator.see(word(address));
+      // The line may be as wide as the screen. The address stands at its beginning.
+      await emulator.ask({ do: 'tap', x: box[0] + 60, y: (box[1] + box[3]) / 2 });
+      const opened = await emulator.see(word(title), { seconds: 20 }).catch((error) => error);
+      if (!(opened instanceof Error)) break;
+      await emulator.picture('no-page');
+      if (more === 0 || emulator.lost) throw opened;
+    }
+    await emulator.painted(word('닫기'), 'page');
+    await emulator.tapTo(word('닫기'), word(address));
+  }
+
   /** Shares a file of another app with the computer, as it stands: into the conversation of a moment ago. */
   async share(file, type) {
     const { emulator } = this;

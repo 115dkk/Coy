@@ -51,6 +51,9 @@ sealed interface Place {
     /** Where a folder of a computer is looked for, for the next task. */
     data class Folders(val computer: String) : Place
 
+    /** A page that a program on the computer serves to itself. */
+    data class Page(val computer: String, val address: String) : Place
+
     /** How files are received, in the settings. */
     data object Receiving : Place
 
@@ -131,6 +134,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             Place.About -> listOf("about")
             is Place.Files -> listOf("files", place.computer)
             is Place.Folders -> listOf("folders", place.computer)
+            is Place.Page -> listOf("page", place.computer, place.address)
             Place.Receiving -> listOf("receiving")
             is Place.License -> listOf("licence", place.which.name)
             is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
@@ -179,6 +183,10 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
             "folders" -> {
                 Place.Folders(words[1])
+            }
+
+            "page" -> {
+                Place.Page(words[1], words[2])
             }
 
             "receiving" -> {

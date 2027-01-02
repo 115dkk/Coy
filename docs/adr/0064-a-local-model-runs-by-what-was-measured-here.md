@@ -18,4 +18,4 @@ Looking into it showed a fault of Coy's own. Decision 3 of [ADR 0062](0062-local
 
 ## What it costs
 
-A measurement keeps the local models busy for some minutes on a card, and for up to half an hour on a processor alone: the first run may take ten minutes, and one that falls far behind the fastest is cut short. It can be stopped, and messages wait for it. A conversation says so while it waits, and also when it waits for another answer of the local model or for the model to be loaded.
+A measurement keeps the local models busy for some minutes on a card, and for up to half an hour on a processor alone: the first run goes on for as long as the server reads and writes, and is given up after ten minutes without a word from it. A later one that falls far behind the fastest is cut short. It can be stopped, and messages wait for it. A conversation says so while it waits, and also when it waits for another answer of the local model or for the model to be loaded.

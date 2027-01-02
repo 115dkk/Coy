@@ -30,6 +30,7 @@ pub(crate) type Slot = Arc<OnceLock<Weak<Gateway>>>;
 pub(crate) struct Reach {
     pub gateway: Slot,
     files: OnceLock<Arc<Book>>,
+    guard: Arc<dyn mixdog_remote::web_page::PageGuard>,
     data: PathBuf,
     io: DurabilityIo,
     secrets: Arc<dyn SecretStore>,
@@ -38,11 +39,12 @@ pub(crate) struct Reach {
 }
 
 impl Reach {
-    pub fn new(data: PathBuf, io: DurabilityIo, secrets: Arc<dyn SecretStore>) -> Self {
+    pub fn new(data: PathBuf, io: DurabilityIo, secrets: Arc<dyn SecretStore>, guard: Arc<dyn mixdog_remote::web_page::PageGuard>) -> Self {
         Self {
             data,
             io,
             secrets,
+            guard,
             gateway: Arc::default(),
             files: OnceLock::new(),
             #[cfg(test)]
@@ -92,6 +94,9 @@ impl mixdog_reach::Core for Host {
     }
     fn serve(&self, accepted: AcceptedConnection) {
         crate::server::spawn_gateway_drive(self.server.clone(), accepted);
+    }
+    fn serve_page(&self, _: &str, stream: mixdog_reach::PageStream) {
+        mixdog_rt::spawn("reach.page", TaskClass::Work, crate::phone_page::serve(stream, self.reach.guard.clone()));
     }
     fn serve_files(&self, association: &str, stream: FilesStream) {
         if let Some(files) = self.reach.files() {

@@ -14,6 +14,7 @@ pub mod contract;
 pub mod invitation;
 pub mod key;
 mod name;
+pub mod page;
 pub mod pairing;
 pub mod tls;
 

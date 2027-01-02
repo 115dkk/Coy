@@ -523,7 +523,8 @@ mod tests {
         waiting().await;
         open.add_permits(1);
         took.notified().await;
-        assert!(handle.cell.queue.load().is_empty(), "the completion is taken");
+        // The turn hears of what it takes before the step that gave it is shown.
+        eventually_on!(&[&handle.cell.stepped], || handle.cell.queue.load().is_empty().then_some(())).await;
         assert_eq!(chain(), (5, vec!["peer".to_owned()]), "a completion never lowers the count");
 
         for (id, hop, counted) in [("send_2", 2, 2), ("send_3", 0, 1)] {
@@ -532,9 +533,11 @@ mod tests {
             open.add_permits(1);
             took.notified().await;
             assert_eq!(chain(), (counted, Vec::new()), "{id}");
-            eventually_on!(&[&handle.cell.stepped], || (handle.cell.unacked.load(SeqCst) == 0).then_some(())).await;
-            let header = handle.cell.header.load_full();
-            assert_eq!((header.get("turnHop"), header.get("turnBotChain")), (Some(&json!(counted)), Some(&json!([]))), "{id}");
+            eventually_on!(&[&handle.cell.stepped], || {
+                let header = handle.cell.header.load_full();
+                (header.get("turnHop") == Some(&json!(counted)) && header.get("turnBotChain") == Some(&json!([]))).then_some(())
+            })
+            .await;
         }
         open.add_permits(1);
         eventually_on!(&[&handle.cell.stepped], || idle(&handle).then_some(())).await;

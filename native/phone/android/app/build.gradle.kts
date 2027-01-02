@@ -256,6 +256,7 @@ dependencies {
     implementation(libs.camera.camera2)
     implementation(libs.camera.compose)
     implementation(libs.camera.lifecycle)
+    implementation(libs.webkit)
     implementation(libs.zxing)
     implementation(libs.commonmark)
     implementation(libs.commonmark.autolink)

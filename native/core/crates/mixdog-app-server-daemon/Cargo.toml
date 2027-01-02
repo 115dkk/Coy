@@ -58,6 +58,7 @@ mixdog-js = { workspace = true }
 mixdog-ledger = { workspace = true }
 mixdog-remote = { workspace = true }
 mixdog-reach = { workspace = true }
+mixdog-reach-wire = { workspace = true }
 mixdog-parcel-book = { workspace = true }
 mixdog-tools = { workspace = true }
 # The code graph helper's host: the composition's one, shared by the tool, the prewarm, the worktree cleanup and the stop.
@@ -133,7 +134,6 @@ windows-sys = { workspace = true, features = [
 
 [dev-dependencies]
 mixdog-reach = { workspace = true, features = ["test-support"] }
-mixdog-reach-wire = { workspace = true }
 mixdog-parcel = { workspace = true, features = ["test-support"] }
 tokio-rustls = { workspace = true, features = ["ring"] }
 mixdog-daemon-lifecycle = { workspace = true, features = ["test-support"] }

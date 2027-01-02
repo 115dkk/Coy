@@ -2626,7 +2626,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The desktop's screen reports (a display changed, the pill's Stop), bound to the phone's screen sessions once they are composed (below).
     let screen_events = Arc::new(crate::compose_screen::ScreenEventsCell::default());
     let connections_power: Arc<crate::compose_connections::LateConnectionsPower> = Arc::default();
-    let reach = Arc::new(crate::reach::Reach::new(b.data_dir.clone(), b.tokens.durability_io, keychain_store.clone()));
+    let page_guard = Arc::new(crate::compose_web_page::Guard::new(&b.core_program, b.js_runtime.as_ref(), &b.data_dir, b.tokens.interactive_io));
+    let reach = Arc::new(crate::reach::Reach::new(b.data_dir.clone(), b.tokens.durability_io, keychain_store.clone(), page_guard.clone()));
     let seams = DomainSeams {
         reach: reach.gateway.clone(),
         provider_roster: provider_admin.clone(),
@@ -5181,12 +5182,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The relay media lane's sources: the gallery, a phone's download leases and its project-file preview leases.
     built_remote.runtime.set_media_sources(Arc::new(crate::compose_media_lease::WorkspaceMediaSources::new(workspace.clone(), media_service.clone())));
     // Whose the listener behind a localhost page is, before a phone is shown it.
-    built_remote.runtime.set_page_guard(Arc::new(crate::compose_web_page::Guard::new(
-        &b.core_program,
-        b.js_runtime.as_ref(),
-        &b.data_dir,
-        b.tokens.interactive_io,
-    )));
+    built_remote.runtime.set_page_guard(page_guard);
     // s1-ws-wire: the desktop file grants and the core page server (`projectFs/grant/*`, `projectFs/localPage/*`).
     crate::compose_desktop_files::compose_desktop_files(&workspace, &b.data_dir);
     // An unpair ends the device's grants, transfers and browser streams at once and, once the relay confirmed it, its notification

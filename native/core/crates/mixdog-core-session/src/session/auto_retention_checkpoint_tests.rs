@@ -722,8 +722,10 @@ async fn checkpoint_delivery_pauses_on_disabled_policy_or_flag_and_retries_busy_
     {
         write_config(&config_path, default_config_doc(30, true));
         let world = RealWorld::open(data_dir.clone(), config_path, review.clone(), held).await;
+        // CI saw sess_ok here once more, in January 2027: whether the start or the pass brings it back is not known.
+        assert_eq!(world.pending_markers().await, ["sess_busy"], "what the start found");
         world.run_pass().await.expect("retry pass");
-        assert_eq!(review.take_purged(), ["sess_busy"]);
+        assert_eq!(review.take_purged(), ["sess_busy"], "what the pass found: {:?}", lock(&world.logs));
         assert!(world.pending_markers().await.is_empty());
 
         world.run_pass().await.expect("quiet pass");

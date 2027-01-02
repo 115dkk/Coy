@@ -2,6 +2,7 @@
 
 mod invitation;
 mod keys;
+mod page;
 mod pairing;
 mod support;
 mod tls;

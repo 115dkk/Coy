@@ -28,6 +28,10 @@ impl<S> Cut<S> {
         Self { stream, reader: Box::pin(cut.clone().cancelled_owned()), writer: Box::pin(cut.clone().cancelled_owned()), cut }
     }
 
+    pub(crate) fn stream(&self) -> &S {
+        &self.stream
+    }
+
     /// `write`, unless the socket is cut now or while it waits.
     fn write<T>(self: Pin<&mut Self>, cx: &mut Context<'_>, write: impl FnOnce(Pin<&mut S>, &mut Context<'_>) -> Poll<io::Result<T>>) -> Poll<io::Result<T>>
     where

@@ -22,6 +22,7 @@ import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.ModelName
 import dev.dkk115.coy.model.Named
 import dev.dkk115.coy.model.Option
+import dev.dkk115.coy.model.PageTrouble
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.Progress
@@ -118,6 +119,14 @@ import dev.dkk115.coy.model.WentBack as ModelWentBack
 internal fun ModelHookTarget.toCore(): HookTarget = when (this) {
     is ModelHookTarget.Page -> HookTarget.Page(project)
     is ModelHookTarget.Card -> HookTarget.Card(here.toCore())
+}
+
+internal fun PageRefusal.toModel(): PageTrouble = when (this) {
+    is PageRefusal.Nobody -> PageTrouble.Nobody
+    is PageRefusal.Own -> PageTrouble.Own
+    is PageRefusal.TooOld -> PageTrouble.OldComputer
+    is PageRefusal.Unreachable -> PageTrouble.Away
+    is PageRefusal.Failed -> PageTrouble.Failed
 }
 
 internal fun HookFailure.toModel(): ModelHookFailure = when (this) {

@@ -296,6 +296,36 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
     );
 }
 
+/// The composed guard sees the process behind this listener even when a paired phone asks through the real gateway.
+#[test]
+#[ignore = "integration: the composed core needs MIXDOG_PG_RUNTIME"]
+fn a_phone_cannot_open_the_cores_own_page() {
+    crate::compose_test_support::in_child(
+        module_path!(),
+        "a_phone_cannot_open_the_cores_own_page",
+        tokio::runtime::Builder::new_multi_thread(),
+        |dir| async move {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let world = world(&dir).await;
+            let port = world.invitation.endpoints().next().unwrap().port();
+            let stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let config = tls::client_config(world.key.clone(), world.invitation.host(), Alpn::Page).unwrap();
+            let mut line = TlsConnector::from(Arc::new(config)).connect(tls::server_name(), stream).await.unwrap();
+            tls::peer(line.get_ref().1, Alpn::Page).unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let request = mixdog_reach_wire::page::request(listener.local_addr().unwrap().port()).unwrap();
+            line.write_all(request.as_bytes()).await.unwrap();
+            line.flush().await.unwrap();
+            let _accepted = listener.accept().await.unwrap();
+            let mut answer = [0; 13];
+            line.read_exact(&mut answer).await.unwrap();
+            assert_eq!(&answer, b"{\"no\":\"own\"}\n");
+            world.serving.lifecycle.stop(crate::lifecycle::StopMode::Force, crate::lifecycle::StopReason::Quit, None).unwrap();
+            world.serving.lifecycle.state().wait_for(|s| matches!(s, mixdog_core_api::CoreState::Stopped)).await.unwrap();
+        },
+    );
+}
+
 /// Whoever is asked: a phone has its own files alone and hears no path, a desktop has both sides' news and no stamp, and nobody
 /// speaks for the other. The bytes go through the gateway of this very core.
 #[test]
