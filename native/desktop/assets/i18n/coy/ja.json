@@ -1946,6 +1946,7 @@
   "Check the internet connection, then try again.": "インターネット接続を確認してから、もう一度お試しください。",
   "Could not be checked": "確認できませんでした",
   "Detected as soon as llama.cpp is installed": "llama.cpp のインストール後に自動検出されます",
+  "Documents": "ドキュメント",
   "Downloaded with the first model": "最初のモデルと一緒にダウンロードされます",
   "Downloading…": "ダウンロード中…",
   "Find on Hugging Face": "Hugging Face で検索",

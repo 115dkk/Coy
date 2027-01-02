@@ -1944,6 +1944,7 @@
   "Check the internet connection, then try again.": "请检查网络连接，然后重试。",
   "Could not be checked": "检测失败",
   "Detected as soon as llama.cpp is installed": "安装 llama.cpp 后将自动检测",
+  "Documents": "文档",
   "Downloaded with the first model": "随第一个模型一起下载",
   "Downloading…": "正在下载…",
   "Find on Hugging Face": "在 Hugging Face 上搜索",

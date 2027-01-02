@@ -1955,6 +1955,7 @@
   "Check the internet connection, then try again.": "Controllare la connessione a Internet e riprovare.",
   "Could not be checked": "Verifica non riuscita",
   "Detected as soon as llama.cpp is installed": "Verrà rilevata appena sarà installato llama.cpp",
+  "Documents": "Documenti",
   "Downloaded with the first model": "Viene scaricato con il primo modello",
   "Downloading…": "Download…",
   "Find on Hugging Face": "Cerca su Hugging Face",

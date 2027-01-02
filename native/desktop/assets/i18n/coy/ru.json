@@ -1959,6 +1959,7 @@
   "Check the internet connection, then try again.": "Проверьте подключение к интернету и повторите попытку.",
   "Could not be checked": "Не удалось проверить",
   "Detected as soon as llama.cpp is installed": "Определится сразу после установки llama.cpp",
+  "Documents": "Документы",
   "Downloaded with the first model": "Скачивается вместе с первой моделью",
   "Downloading…": "Скачивание…",
   "Find on Hugging Face": "Поиск на Hugging Face",

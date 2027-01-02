@@ -1,6 +1,6 @@
 use super::extensions::{self, text};
 use super::words;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 /// What Coy's own skills do, mostly in Mixdog's words (skill-presentation.ts): their files say it in English, for the model.
 pub const DESCRIPTIONS: [(&str, &str); 18] = [
@@ -42,6 +42,52 @@ impl Source {
         }
     }
 }
+/// A built-in feature that the person switches, and every skill of Coy's that needs it with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feature {
+    Documents,
+    Pictures,
+    Tidy,
+}
+
+impl Feature {
+    const ALL: [Feature; 3] = [Feature::Documents, Feature::Pictures, Feature::Tidy];
+    /// Those that several skills go with, each a list of its own with one switch.
+    pub const SHARED: [Feature; 2] = [Feature::Documents, Feature::Pictures];
+
+    /// What the core calls it, and its tool.
+    pub fn id(self) -> &'static str {
+        match self {
+            Feature::Documents => "office",
+            Feature::Pictures => "media",
+            Feature::Tidy => "tidy",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Feature::Documents => words::DOCUMENTS,
+            Feature::Pictures => words::IMAGES_AND_VIDEO,
+            Feature::Tidy => words::FORMAT_LINT_AND_TIDY_CODE_AND_CLEAR_OUT,
+        }
+    }
+
+    pub fn is_shared(self) -> bool {
+        Feature::SHARED.contains(&self)
+    }
+
+    /// How the core turns it on or off. Documents and the tidying of code are fetched first, which the core does only when it is asked to.
+    pub fn switch(self, on: bool) -> (&'static str, Value) {
+        match self {
+            Feature::Documents | Feature::Tidy if on => ("config/installBuiltinFeature", json!({ "name": self.id() })),
+            _ => ("config/setBuiltinToolEnabled", json!({ "name": self.id(), "enabled": on })),
+        }
+    }
+}
+
+/// Skills for what Coy does not have yet: no switch anywhere brings them.
+const NOT_YET: [&str; 2] = ["computer-use", "visualize"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     InUse,
@@ -63,6 +109,8 @@ pub struct Skill {
     pub state: State,
     /// It can be switched. One that goes with a built-in feature cannot.
     pub switchable: bool,
+    /// The feature that it goes with, where that has a switch.
+    pub feature: Option<Feature>,
     /// The person's own, to be changed and deleted.
     pub editable: bool,
     /// It is in use in place of Coy's skill of that name.
@@ -85,14 +133,19 @@ impl Skill {
         let name = text(row, "name");
         let own = text(row, "description");
         let source = Source::read(row["sourceKey"].as_str()?);
+        let switchable = row["switchable"] == true;
+        let tools: Vec<String> =
+            row["toolDependencies"].as_array().into_iter().flatten().map(|tool| text(tool, "value")).filter(|tool| !tool.is_empty()).collect();
+        let needs = |feature: &Feature| tools.iter().any(|tool| tool == feature.id());
         Some(Skill {
+            feature: Feature::ALL.into_iter().find(needs).filter(|_| source == Source::Coy && !switchable),
             key: row["key"].as_str().filter(|_| !name.is_empty())?.to_owned(),
             state: match row["state"].as_str() {
                 Some("off") => State::Off { for_feature: row["offBy"] == "feature" },
                 Some("hidden") => State::Hidden(Source::read(row["hiddenBy"].as_str().unwrap_or_default())),
                 _ => State::InUse,
             },
-            switchable: row["switchable"] == true,
+            switchable,
             editable: row["editable"] == true,
             replaces: row["replacesBuiltin"] == true,
             only_asked: row["userOnly"] == true,
@@ -101,7 +154,7 @@ impl Skill {
             description: DESCRIPTIONS.iter().find(|(skill, _)| source == Source::Coy && *skill == name).map_or(own, |(_, words)| (*words).to_owned()),
             trigger: text(row, "whenToUse"),
             file: text(row, "filePath").into(),
-            tools: row["toolDependencies"].as_array().into_iter().flatten().map(|tool| text(tool, "value")).filter(|tool| !tool.is_empty()).collect(),
+            tools,
             issues: row["dependencyIssues"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
             projects: extensions::projects(row),
             source,
@@ -110,12 +163,16 @@ impl Skill {
     }
 
     pub fn list(answer: &Value) -> Vec<Skill> {
-        answer["skills"].as_array().into_iter().flatten().filter_map(Skill::read).collect()
+        answer["skills"].as_array().into_iter().flatten().filter_map(Skill::read).filter(|skill| !skill.is_not_yet()).collect()
     }
 
     /// A command that a plugin brings. The core lists it among the skills, by the plugin's name and its own.
     pub fn is_command(&self) -> bool {
         matches!(self.source, Source::Plugin(_)) && self.name.contains(':')
+    }
+
+    fn is_not_yet(&self) -> bool {
+        self.source == Source::Coy && self.state == State::Off { for_feature: true } && NOT_YET.contains(&self.name.as_str())
     }
 
     pub fn is_on(&self) -> bool {

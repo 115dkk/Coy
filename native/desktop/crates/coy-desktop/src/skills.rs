@@ -509,6 +509,12 @@ impl SkillsPanel {
         self.lists.update(cx, |lists, cx| lists.switch(key, on, "skills/setSkillEnabled", json!({ "key": key, "enabled": on }), cx));
     }
 
+    /// Every skill that goes with `feature` follows.
+    fn switch_feature(&mut self, feature: Feature, on: bool, cx: &mut Context<Self>) {
+        let (method, params) = feature.switch(on);
+        self.lists.update(cx, |lists, cx| lists.switch(&feature_key(feature), on, method, params, cx));
+    }
+
     /// Hides the skill from the model, or not. A choice that is also the file's own is not kept beside it.
     fn only_when_asked(&mut self, skill: &Skill, on: bool, cx: &mut Context<Self>) {
         let chosen = (on != skill.only_asked_by_file).then_some(on);
@@ -534,13 +540,20 @@ impl SkillsPanel {
             if found.is_empty() && (source != Source::Own || !typed.is_empty()) {
                 continue;
             }
+            let (shared, found): (Vec<&Skill>, Vec<&Skill>) = found.into_iter().partition(|skill| skill.feature.is_some_and(Feature::is_shared));
+            let shared: Vec<Div> = Feature::SHARED.into_iter().filter_map(|feature| self.feature(feature, &shared, &plugins, app, cx)).collect();
             let mut rows: Vec<_> = found.iter().enumerate().map(|(at, skill)| self.row(skill, &plugins, at + 1 == found.len(), app, cx)).collect();
-            if rows.is_empty() {
+            if rows.is_empty() && source == Source::Own {
                 rows.push(div().py(px(16.)).child(widgets::muted(t(cx, "No skills."), app)).into_any_element());
+            }
+            if rows.is_empty() {
+                groups.extend(shared);
+                continue;
             }
             let of = matches!(source, Source::Plugin(_)).then(|| widgets::muted(t(cx, "Plugin"), app));
             let heading = h_flex().w_full().gap(widgets::BETWEEN).child(widgets::heading(name, app).min_w_0().truncate()).children(of);
             groups.push(widgets::group_under(heading, rows, app).gap(px(10.)));
+            groups.extend(shared);
         }
         if let Some(unreadable) = self.unreadable(&lists_unreadable, &plugins, &typed, app, cx) {
             groups.insert(groups.len().min(1), unreadable);
@@ -553,6 +566,37 @@ impl SkillsPanel {
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.write(None, Draft::default(), window, cx))));
         let search = search_field(&self.filter, app).flex_1().min_w_0();
         v_flex().w_full().gap(px(24.)).child(h_flex().w_full().gap(px(12.)).child(search).child(add)).children(groups).into_any_element()
+    }
+
+    /// The skills in `found` that go with `feature`, under one switch for all of them.
+    fn feature(&self, feature: Feature, found: &[&Skill], plugins: &[Plugin], app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let mine: Vec<&Skill> = found.iter().copied().filter(|skill| skill.feature == Some(feature)).collect();
+        let is_on = mine.first()?.is_on();
+        let rows = mine.iter().enumerate().map(|(at, skill)| self.row(skill, plugins, at + 1 == mine.len(), app, cx)).collect();
+        let title = t(cx, feature.title());
+        let heading = h_flex()
+            .w_full()
+            .gap(px(12.))
+            .child(widgets::heading(title.clone(), app).flex_1().min_w_0().truncate())
+            .children(self.installing(feature, app, cx))
+            // In line with the switches on the cards.
+            .child(div().flex_none().pr(px(21.)).child(self.feature_switch(feature, is_on, &title, cx)));
+        Some(widgets::group_under(heading, rows, app).gap(px(10.)))
+    }
+
+    /// Said while the core fetches what the feature needs, which takes a while.
+    fn installing(&self, feature: Feature, app: &AppTheme, cx: &App) -> Option<Div> {
+        let (lists, key) = (self.lists.read(cx), feature_key(feature));
+        (lists.changing(&key) && lists.on(&key, false)).then(|| widgets::muted(t(cx, "Installing…"), app).flex_none())
+    }
+
+    fn feature_switch(&self, feature: Feature, is_on: bool, title: &str, cx: &mut Context<Self>) -> Switch {
+        let (lists, key) = (self.lists.read(cx), feature_key(feature));
+        Switch::new(SharedString::from(key.clone()))
+            .checked(lists.on(&key, is_on))
+            .accessibility_label(title.to_owned())
+            .disabled(lists.core().is_none() || lists.changing(&key))
+            .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch_feature(feature, *on, cx)))
     }
 
     /// The folders that are no skill, with what has to be put right in each; `None` without one that matches what is `typed`.
@@ -585,7 +629,7 @@ impl SkillsPanel {
         let mut notes = Vec::new();
         match &skill.state {
             State::Hidden(by) => notes.push(t_with(cx, "In use: {{source}}", &[("source", Arg::Str(&by.title(plugins, cx)))])),
-            State::Off { for_feature: true } => notes.push(t(cx, "It needs a built-in feature that is off or not installed.")),
+            State::Off { for_feature: true } if skill.feature.is_none() => notes.push(t(cx, "It needs a built-in feature that is off or not installed.")),
             State::InUse if skill.replaces => notes.push(t(cx, "Replaces the built-in skill")),
             _ => {}
         }
@@ -607,7 +651,7 @@ impl SkillsPanel {
     }
 
     fn row(&self, skill: &Skill, plugins: &[Plugin], last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.lists.read(cx).on(&skill.key, skill.is_on());
+        let on = self.lists.read(cx).on(&switch_key(skill), skill.is_on());
         let name = title(&skill.name, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
         let key = skill.key.clone();
         let opens = opener(SharedString::from(format!("skill-{key}")), app)
@@ -615,19 +659,24 @@ impl SkillsPanel {
             .child(widgets::muted(skill.about(cx), app).truncate())
             .children(self.notes(skill, plugins, cx).into_iter().map(|note| widgets::muted(note, app)))
             .on_click(cx.listener(move |this, _, _, cx| this.open(&key, cx)));
-        line(opens, Some(self.on_switch(skill, cx).into_any_element()), last, app).into_any_element()
+        line(opens, self.on_switch(skill, cx).map(IntoElement::into_any_element), last, app).into_any_element()
     }
 
-    fn on_switch(&self, skill: &Skill, cx: &mut Context<Self>) -> Switch {
+    /// `None` for a skill whose switch is that of several.
+    fn on_switch(&self, skill: &Skill, cx: &mut Context<Self>) -> Option<Switch> {
+        if let Some(feature) = skill.feature {
+            return (!feature.is_shared()).then(|| self.feature_switch(feature, skill.is_on(), &skill.name, cx));
+        }
         let lists = self.lists.read(cx);
         let idle = lists.core().is_some() && !lists.changing(&skill.key);
         let key = skill.key.clone();
-        Switch::new(SharedString::from(format!("skill-on-{key}")))
+        let switch = Switch::new(SharedString::from(format!("skill-on-{key}")))
             .checked(lists.on(&skill.key, skill.is_on()))
             .accessibility_label(&skill.name)
             .disabled(!idle || !skill.switchable)
             .when(!skill.switchable, |switch| switch.tooltip(t(cx, "It goes on and off with a built-in feature.")))
-            .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch(&key, *on, cx)))
+            .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch(&key, *on, cx)));
+        Some(switch)
     }
 
     /// The way back, the name of what is open, and what can be done with it.
@@ -653,7 +702,7 @@ impl SkillsPanel {
             .child(back_button(cx.listener(|this, _, window, cx| this.back(window, cx)), app, cx))
             .child(h_flex().flex_1().min_w_0().gap(px(8.)).child(head(&skill.name, app)).children(self.pills(skill, app, cx)))
             .children(actions)
-            .child(self.on_switch(skill, cx));
+            .children(self.on_switch(skill, cx));
         let notes = self.notes(skill, &plugins, cx).into_iter().map(|note| widgets::muted(note, app));
         let mut facts = vec![fact(t(cx, "Description"), skill.about(cx), app)];
         if !skill.trigger.is_empty() {
@@ -733,6 +782,15 @@ impl SkillsPanel {
 }
 
 /// The key of the change that hides a skill from the model, apart from that of its switch.
+fn feature_key(feature: Feature) -> String {
+    format!("feature {}", feature.id())
+}
+
+/// Under which a change of whether `skill` is on is on its way.
+fn switch_key(skill: &Skill) -> String {
+    skill.feature.map_or_else(|| skill.key.clone(), feature_key)
+}
+
 fn asked_key(key: &str) -> String {
     format!("{key} when asked")
 }
@@ -793,7 +851,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{DESCRIPTIONS, Draft, FAULTS, Opened, Skill, SkillWords, Source, State, Unreadable, by_source, in_the_way, nameable, refusal};
+    use super::{DESCRIPTIONS, Draft, FAULTS, Feature, Opened, Skill, SkillWords, Source, State, Unreadable, by_source, in_the_way, nameable, refusal};
 
     fn row(key: &str, more: Value) -> Value {
         let (source, name) = key.rsplit_once(':').unwrap();
@@ -818,11 +876,19 @@ mod tests {
         assert_eq!((hidden.source.clone(), hidden.state.clone()), (Source::Plugin("team-1a2b".into()), State::Hidden(Source::Own)));
         assert!(hidden.is_on() && !hidden.editable, "one that gives way to another is not switched off");
 
+        let tool = |name: &str| json!({ "state": "off", "offBy": "feature", "switchable": false, "toolDependencies": [{ "type": "tool", "value": name }] });
+        assert_eq!(skill("builtin:code-tidy", tool("tidy")).feature, Some(Feature::Tidy));
+        assert_eq!((skill("builtin:browser-use", tool("browser")).feature, skill("global:pdf", tool("office")).feature), (None, None));
+        let rows = [row("builtin:computer-use", tool("computer")), row("builtin:visualize", tool("visualize")), row("builtin:image", tool("media"))];
+        let listed = Skill::list(&json!({ "skills": rows }));
+        assert_eq!(listed.iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>(), ["image"], "what Coy has no switch for is not shown");
+
         let off = skill(
             "builtin:pdf",
             json!({ "state": "off", "offBy": "feature", "switchable": false, "toolDependencies": [{ "type": "tool", "value": "office" }] }),
         );
         assert_eq!((off.source.clone(), off.state.clone(), off.is_on()), (Source::Coy, State::Off { for_feature: true }, false));
+        assert_eq!(off.feature, Some(Feature::Documents));
         assert_eq!((off.description.as_str(), off.tools.as_slice()), ("Read, create, and edit PDF documents.", ["office".to_owned()].as_slice()));
         let theirs = skill("global:pdf", json!({}));
         assert_eq!(theirs.description, "Writes notes.", "a skill of the person's own with the name of Coy's keeps its own words");

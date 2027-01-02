@@ -115,6 +115,7 @@ keys! {
     DEVELOPMENT_EXPERIENCE => "Development experience",
     DIRECTIVES => "Directives",
     DISABLED => "Disabled",
+    DOCUMENTS => "Documents",
     DOWNLOAD_AND_RUN_AI_MODELS_ON_THIS => "Download and run AI models on this device.",
     EARLIER_CONVERSATIONS => "Earlier conversations",
     EDIT_DIRECTIVE => "Edit directive",

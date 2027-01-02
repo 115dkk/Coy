@@ -1946,6 +1946,7 @@
   "Check the internet connection, then try again.": "請檢查網路連線，然後再試一次。",
   "Could not be checked": "偵測失敗",
   "Detected as soon as llama.cpp is installed": "安裝 llama.cpp 後會自動偵測",
+  "Documents": "文件",
   "Downloaded with the first model": "隨第一個模型一起下載",
   "Downloading…": "正在下載…",
   "Find on Hugging Face": "在 Hugging Face 上搜尋",

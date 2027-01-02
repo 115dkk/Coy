@@ -1950,6 +1950,7 @@
   "Check the internet connection, then try again.": "Prüfen Sie die Internetverbindung und versuchen Sie es erneut.",
   "Could not be checked": "Prüfung fehlgeschlagen",
   "Detected as soon as llama.cpp is installed": "Wird erkannt, sobald llama.cpp installiert ist",
+  "Documents": "Dokumente",
   "Downloaded with the first model": "Wird mit dem ersten Modell heruntergeladen",
   "Downloading…": "Wird heruntergeladen…",
   "Find on Hugging Face": "Auf Hugging Face suchen",

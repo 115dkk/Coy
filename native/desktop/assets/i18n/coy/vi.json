@@ -1945,6 +1945,7 @@
   "Check the internet connection, then try again.": "Vui lòng kiểm tra kết nối Internet rồi thử lại.",
   "Could not be checked": "Không thể kiểm tra",
   "Detected as soon as llama.cpp is installed": "Sẽ được phát hiện ngay sau khi cài đặt llama.cpp",
+  "Documents": "Tài liệu",
   "Downloaded with the first model": "Được tải xuống cùng với mô hình đầu tiên",
   "Downloading…": "Đang tải xuống…",
   "Find on Hugging Face": "Tìm trên Hugging Face",
