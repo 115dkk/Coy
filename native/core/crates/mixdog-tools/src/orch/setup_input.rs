@@ -145,6 +145,12 @@ pub fn validate(args: &Value, schema: &Value) -> Result<(), ToolError> {
     if let Some(missing) = fields.iter().find(|f| !f.ends_with('?') && !object.contains_key(**f)) {
         return Err(tagged(format!("{missing} is required for setup.{action}")));
     }
+    if action == "inspect_hf_model"
+        && (object.contains_key("secondShard") || object.contains_key("adapter"))
+        && args["filename"].as_str().is_none_or(|s| mixdog_js::js_trim(s).is_empty())
+    {
+        return Err(tagged("filename is required with secondShard or adapter for setup.inspect_hf_model".to_owned()));
+    }
     if let Some(route) = object.get("route").and_then(Value::as_object) {
         check_route(action, route)?;
     }
@@ -198,6 +204,24 @@ mod tests {
             ),
         ] {
             assert_eq!(refusal(args.clone()), want, "{args}");
+        }
+    }
+
+    #[test]
+    fn inspecting_hf_companions_requires_a_base_file_and_explicit_file_references() {
+        let schema = input_schema();
+        let args = json!({
+            "action": "inspect_hf_model", "repository": "owner/model", "filename": "model-00001-of-00002.gguf",
+            "secondShard": {"repository": "owner/model", "filename": "model-00002-of-00002.gguf"},
+            "adapter": {"repository": "owner/tuning", "filename": "lora.gguf"}
+        });
+        validate(&args, &schema).unwrap();
+        for (key, missing) in [("secondShard", "filename"), ("adapter", "repository")] {
+            let mut incomplete = args.clone();
+            incomplete[key].as_object_mut().unwrap().remove(missing);
+            assert_eq!(refusal(incomplete), format!("[tool-input-validation] setup.{key} requires field(s): {missing}"));
+            let listing = json!({"action": "inspect_hf_model", "repository": "owner/model", (key): args[key]});
+            assert_eq!(refusal(listing), "[tool-input-validation] filename is required with secondShard or adapter for setup.inspect_hf_model");
         }
     }
 

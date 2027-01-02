@@ -9,7 +9,10 @@ use tokio::sync::Notify;
 
 use super::*;
 use crate::local_provider::installations::wait;
-use crate::local_provider::provider::{Parts, tests::NoNet};
+use crate::local_provider::provider::{
+    Parts,
+    tests::{NoNet, install_fake_bundle},
+};
 use crate::local_provider::server_process::{ExitInfo, Health, Launcher, LogSink, RunningProcess, Timing};
 #[cfg(target_os = "linux")]
 use crate::local_provider::server_process::{LoopbackHealth, SystemLauncher};
@@ -201,7 +204,7 @@ async fn scripted(dir: &Path, script: Arc<Script>) -> Arc<LocalProvider> {
     entry["size"] = json!(contents.len());
     let p = LocalProvider::new_with_manifest(parts(dir, Processes::for_tests(), script.clone(), script), Some(manifest));
     p.wait_startup_ready().await;
-    let runtime = p.catalog.runtime_directory().join("llama-b12977");
+    let runtime = p.catalog.runtime_directory().join(format!("llama-{}", p.catalog.runtime_version()));
     fs::create_dir_all(&runtime).unwrap();
     fs::write(runtime.join("llama-server"), "fake").unwrap();
     assert!(p.start_maintenance(ID, "tune").await.is_err());
@@ -213,6 +216,34 @@ async fn start(p: &Arc<LocalProvider>) -> (String, crate::local_provider::instal
     let job = p.start_maintenance(ID, "tune").await.unwrap();
     let (_, _, done) = p.installs.active_job("tune", Some(ID)).unwrap();
     (job["jobId"].as_str().unwrap().to_owned(), done)
+}
+
+#[tokio::test]
+async fn requests_and_trials_load_the_same_bundle_and_a_missing_companion_prevents_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = Arc::new(Script::default());
+    let p = scripted(dir.path(), script.clone()).await;
+    let (id, [weights, shard, adapter]) = install_fake_bundle(&p).await;
+    fs::write(&shard, b"x").unwrap();
+    assert!(p.start_maintenance(&id, "tune").await.is_err());
+    assert!(p.ensure_server(&id, None).await.is_err());
+    fs::write(shard, b"ngram").unwrap();
+    p.ensure_server(&id, None).await.unwrap();
+
+    script.responses.lock().unwrap().push_back(Response::Wait);
+    p.start_maintenance(&id, "tune").await.unwrap();
+    let (_, _, done) = p.installs.active_job("tune", Some(&id)).unwrap();
+    script.entered.notified().await;
+    fs::remove_file(&adapter).unwrap();
+    script.release.notify_one();
+    assert!(wait(done).await.unwrap_err().message.contains("model files changed"));
+    assert!(!path(dir.path(), &id).exists());
+    let starts = script.starts.lock().unwrap();
+    assert_eq!(starts.len(), 2);
+    for args in starts.iter() {
+        assert!(args.windows(2).any(|pair| pair == ["--model", weights.to_str().unwrap()]));
+        assert!(args.windows(2).any(|pair| pair == ["--lora", adapter.to_str().unwrap()]));
+    }
 }
 
 #[tokio::test]
@@ -361,7 +392,7 @@ async fn only_a_failed_baseline_fails_the_job() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs COY_TUNE_RUNTIME (llama-b12977 folder) and COY_TUNE_MODEL (GGUF)"]
+#[ignore = "needs COY_TUNE_RUNTIME (pinned llama runtime folder) and COY_TUNE_MODEL (GGUF)"]
 async fn measure_pinned_cpu() {
     let dir = tempfile::tempdir().unwrap();
     let processes = Processes::for_tests();
@@ -370,7 +401,7 @@ async fn measure_pinned_cpu() {
     p.wait_startup_ready().await;
     let rt = p.catalog.runtime_directory();
     fs::create_dir_all(&rt).unwrap();
-    std::os::unix::fs::symlink(std::env::var_os("COY_TUNE_RUNTIME").unwrap(), rt.join("llama-b12977")).unwrap();
+    std::os::unix::fs::symlink(std::env::var_os("COY_TUNE_RUNTIME").unwrap(), rt.join(format!("llama-{}", p.catalog.runtime_version()))).unwrap();
     std::os::unix::fs::symlink(std::env::var_os("COY_TUNE_MODEL").unwrap(), model(&p)).unwrap();
     wait(start(&p).await.1).await.unwrap();
     let record = Record::read(dir.path(), ID).unwrap();

@@ -290,6 +290,9 @@ impl LocalProvider {
             let (again, _) = self.measure(id, &trial, &cancel, limit(fastest), &steps).await?;
             record.defend(again.ok());
         }
+        if !self.model_installed(entry).await? {
+            return Err(ProviderError::Failed("[local-provider] model files changed during tuning".into()));
+        }
         if cancel.is_cancelled() || !commit() {
             return Err(ProviderError::Failed("aborted".into()));
         }

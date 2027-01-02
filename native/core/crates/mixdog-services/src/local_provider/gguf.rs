@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::context::{LOCAL_CONTEXT_DEFAULT_TOKENS, LOCAL_CONTEXT_MIN_TOKENS};
 
 const GIB: i64 = 1024 * 1024 * 1024;
+pub(super) const MAX_HEADER_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum GgufError {
@@ -30,6 +31,9 @@ pub struct GgufHeader {
     /// Retained numeric keys: `general.architecture` is `architecture`; the rest are numbers.
     pub metadata: HashMap<String, f64>,
     layers: HashMap<String, Vec<f64>>,
+    tensor_count: usize,
+    file_type: Option<String>,
+    adapter_type: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,7 +53,7 @@ impl GgufHeader {
 pub(super) fn installed_features(weights: &std::path::Path) -> Option<Features> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(weights).ok()?.take(64 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    std::fs::File::open(weights).ok()?.take(MAX_HEADER_BYTES).read_to_end(&mut bytes).ok()?;
     Some(parse_gguf_header(&bytes).ok()?.features())
 }
 
@@ -137,6 +141,7 @@ impl Reader<'_> {
             Item::None
         } else {
             match kind {
+                2 => Item::Number(u16::from_le_bytes(b.try_into().unwrap()) as f64),
                 4 => Item::Number(u32::from_le_bytes(b.try_into().unwrap()) as f64),
                 5 => Item::Number(i32::from_le_bytes(b.try_into().unwrap()) as f64),
                 10 => Item::Number(u64::from_le_bytes(b.try_into().unwrap()) as f64),
@@ -157,7 +162,7 @@ enum Item {
 }
 
 fn retained(key: &str) -> bool {
-    key == "general.architecture"
+    matches!(key, "general.architecture" | "general.type" | "adapter.type" | "split.no" | "split.count" | "split.tensors.count")
         || [
             "context_length",
             "block_count",
@@ -174,6 +179,12 @@ fn retained(key: &str) -> bool {
 }
 
 pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
+    let header = parse_metadata(buffer)?;
+    header.require_model()?;
+    Ok(header)
+}
+
+pub(super) fn parse_metadata(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
     let mut r = Reader { buf: buffer, at: 0 };
     r.need(4)?;
     if &buffer[..4] != b"GGUF" {
@@ -191,6 +202,8 @@ pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
     }
     let mut numbers = HashMap::new();
     let mut architecture = None;
+    let mut file_type = None;
+    let mut adapter_type = None;
     let mut layers = HashMap::new();
     for _ in 0..count {
         let key = r.str(true)?.unwrap_or_default();
@@ -207,6 +220,8 @@ pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
                 numbers.insert(key, n);
             }
             Item::Text(t) if keep && key == "general.architecture" => architecture = Some(t),
+            Item::Text(t) if key == "general.type" => file_type = Some(t),
+            Item::Text(t) if key == "adapter.type" => adapter_type = Some(t),
             // Node keeps a string as the value: truthy (so `|| fallback` does not apply) and not a
             // number. Infinity is neither finite nor a valid dimension, which is the same verdict.
             Item::Text(t) if keep && !t.is_empty() => {
@@ -215,12 +230,50 @@ pub fn parse_gguf_header(buffer: &[u8]) -> Result<GgufHeader, GgufError> {
             _ => {}
         }
     }
-    let Some(architecture) = architecture else { return unsupported() };
-    let ok = ["context_length", "block_count", "embedding_length", "attention.head_count", "attention.head_count_kv"].iter().all(|name| {
-        let key = format!("{architecture}.{name}");
-        numbers.get(&key).is_some_and(|n| n.is_finite()) || layers.contains_key(&key)
-    });
-    if ok { Ok(GgufHeader { version, architecture, metadata: numbers, layers }) } else { unsupported() }
+    Ok(GgufHeader { version, architecture: architecture.unwrap_or_default(), metadata: numbers, layers, tensor_count, file_type, adapter_type })
+}
+
+impl GgufHeader {
+    pub(super) fn require_model(&self) -> Result<(), GgufError> {
+        let ok = ["context_length", "block_count", "embedding_length", "attention.head_count", "attention.head_count_kv"].iter().all(|name| {
+            let key = format!("{}.{name}", self.architecture);
+            self.metadata.get(&key).is_some_and(|n| n.is_finite()) || self.layers.contains_key(&key)
+        });
+        if !ok || self.architecture.is_empty() || self.file_type.as_deref() == Some("adapter") || self.adapter_type.is_some() {
+            return unsupported();
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_split(&self, second: Option<&Self>) -> Result<(), GgufError> {
+        let number = |header: &Self, k: &str| header.metadata.get(k).copied();
+        let Some(second) = second else {
+            if number(self, "split.count").unwrap_or(1.0) != 1.0 || number(self, "split.no").unwrap_or_default() != 0.0 {
+                return bad("Select the first GGUF shard and specify its secondShard.");
+            }
+            return Ok(());
+        };
+        let total = (self.tensor_count + second.tensor_count) as f64;
+        if number(self, "split.count") != Some(2.0)
+            || number(self, "split.no") != Some(0.0)
+            || number(second, "split.count") != Some(2.0)
+            || number(second, "split.no") != Some(1.0)
+            || number(self, "split.tensors.count") != Some(total)
+            || number(second, "split.tensors.count").is_some_and(|n| n != total)
+            || (!second.architecture.is_empty() && second.architecture != self.architecture)
+            || second.file_type.as_deref() == Some("adapter")
+        {
+            return bad("The GGUF files do not form a complete two-shard model.");
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_adapter(&self, adapter: &Self) -> Result<(), GgufError> {
+        if adapter.file_type.as_deref() != Some("adapter") || adapter.adapter_type.as_deref() != Some("lora") || adapter.architecture != self.architecture {
+            return bad("Select a GGUF LoRA adapter for the model's architecture.");
+        }
+        adapter.validate_split(None)
+    }
 }
 
 fn unsupported<T>() -> Result<T, GgufError> {
@@ -286,7 +339,7 @@ pub fn default_gguf_memory_plan(header: &GgufHeader, file_size: i64, max_gpu_mem
 pub(crate) mod tests {
     use super::*;
 
-    fn kv_str(out: &mut Vec<u8>, key: &str, value: &str) {
+    pub(crate) fn kv_str(out: &mut Vec<u8>, key: &str, value: &str) {
         out.extend((key.len() as u64).to_le_bytes());
         out.extend(key.as_bytes());
         out.extend(8u32.to_le_bytes());
@@ -294,7 +347,7 @@ pub(crate) mod tests {
         out.extend(value.as_bytes());
     }
 
-    fn kv_u32(out: &mut Vec<u8>, key: &str, value: u32) {
+    pub(crate) fn kv_u32(out: &mut Vec<u8>, key: &str, value: u32) {
         out.extend((key.len() as u64).to_le_bytes());
         out.extend(key.as_bytes());
         out.extend(4u32.to_le_bytes());

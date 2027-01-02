@@ -1,66 +1,66 @@
 {
   "schema": 1,
   "runtime": {
-    "version": "b12977",
-    "release": "v1.1.1",
+    "version": "b13865",
+    "release": "v1.3.0",
     "source": "https://github.com/ggml-org/llama.cpp",
     "license": "MIT",
     "platforms": {
       "win32-x64-nvidia": {
         "executable": "llama-server.exe",
         "backend": "CUDA 12.4",
-        "downloadBytes": 766991130,
+        "downloadBytes": 785308099,
         "assets": [
           {
-            "name": "llama-b12977-bin-win-cuda-12.4-x64.zip",
-            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cuda-12.4-x64.zip",
-            "size": 375547503,
-            "sha256": "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591"
+            "name": "llama-b13865-bin-win-cuda-12.4-x64.zip",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13865/llama-b13865-bin-win-cuda-12.4-x64.zip",
+            "size": 393864472,
+            "sha256": "3aafce6a54b226d1d18394cd64364290f9bfc57cc403dfb3ba39723dd3e45630"
           },
           {
             "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
-            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-bin-win-cuda-12.4-x64.zip",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13865/cudart-llama-bin-win-cuda-12.4-x64.zip",
             "size": 391443627,
             "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"
           }
         ]
       },
       "darwin-arm64-metal": {
-        "executable": "llama-b12977/llama-server",
+        "executable": "llama-b13865/llama-server",
         "backend": "Metal",
-        "downloadBytes": 17066377,
+        "downloadBytes": 17997488,
         "assets": [
           {
-            "name": "llama-b12977-bin-macos-arm64.tar.gz",
-            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-arm64.tar.gz",
-            "size": 17066377,
-            "sha256": "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9"
+            "name": "llama-b13865-bin-macos-arm64.tar.gz",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13865/llama-b13865-bin-macos-arm64.tar.gz",
+            "size": 17997488,
+            "sha256": "3c66f81d553a1727965b95798ad859924db0d38866ffb41ff2f146b4b2aee408"
           }
         ]
       },
       "win32-x64-vulkan": {
         "executable": "llama-server.exe",
         "backend": "Vulkan",
-        "downloadBytes": 38599391,
+        "downloadBytes": 31264196,
         "assets": [
           {
-            "name": "llama-b12977-bin-win-vulkan-x64.zip",
-            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-vulkan-x64.zip",
-            "size": 38599391,
-            "sha256": "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f"
+            "name": "llama-b13865-bin-win-vulkan-x64.zip",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13865/llama-b13865-bin-win-vulkan-x64.zip",
+            "size": 31264196,
+            "sha256": "de6308c8e95f087e4cd9189b1e26eb731738677f6e312f9fbd008eed10121305"
           }
         ]
       },
       "linux-x64-vulkan": {
-        "executable": "llama-b12977/llama-server",
+        "executable": "llama-b13865/llama-server",
         "backend": "Vulkan",
-        "downloadBytes": 36505403,
+        "downloadBytes": 33135057,
         "assets": [
           {
-            "name": "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
-            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
-            "size": 36505403,
-            "sha256": "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
+            "name": "llama-b13865-bin-ubuntu-vulkan-x64.tar.gz",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13865/llama-b13865-bin-ubuntu-vulkan-x64.tar.gz",
+            "size": 33135057,
+            "sha256": "f7a269cdb5ebce4780ca1aa2476ed32c47b20f2d360201d2f47cdd076cc4e19f"
           }
         ]
       }

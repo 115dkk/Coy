@@ -43,7 +43,7 @@ pub enum RegistryError {
 
 /// `owner/name` of a Hugging Face model: `/^[\w.-]+\/[\w.-]+$/`, where `\w` is ASCII only.
 pub fn is_repository_id(value: &str) -> bool {
-    let valid = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    let valid = |s: &str| !matches!(s, "" | "." | "..") && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
     value.split_once('/').is_some_and(|(owner, name)| valid(owner) && valid(name) && !name.contains('/'))
 }
 
@@ -70,29 +70,69 @@ fn hex(value: &str, len: usize) -> bool {
     value.len() == len && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+pub(crate) fn model_files(entry: &Value) -> &[Value] {
+    entry.get("files").and_then(Value::as_array).map_or_else(|| std::slice::from_ref(entry), Vec::as_slice)
+}
+
+pub(super) fn bundle_filename(id: &str, role: &str, split: bool) -> String {
+    match role {
+        "model" if split => format!("{id}-00001-of-00002.gguf"),
+        "model" => format!("{id}-base.gguf"),
+        "shard" => format!("{id}-00002-of-00002.gguf"),
+        "adapter" => format!("{id}-lora.gguf"),
+        _ => unreachable!("validated model file role"),
+    }
+}
+
+pub(super) fn safe_filename(remote: &str) -> bool {
+    !remote.split('/').any(|p| matches!(p, "" | "." | "..")) && !remote.chars().any(|c| c == '\\' || (c as u32) < 0x20)
+}
+
+fn validate_file(entry: &Value) -> Result<i64, RegistryError> {
+    let text = |k: &str| entry.get(k).and_then(Value::as_str).unwrap_or("");
+    let remote = text("remoteFilename");
+    let size = entry["size"].as_i64().filter(|s| *s > 0).ok_or(RegistryError::InvalidModel)?;
+    if !hex(text("sha256"), 64) || !hex(text("revision"), 40) || !is_repository_id(text("repository")) || !safe_filename(remote) {
+        return Err(RegistryError::InvalidModel);
+    }
+    if text("url") != hugging_face_file_url(text("repository"), text("revision"), remote) {
+        return Err(RegistryError::UrlMismatch);
+    }
+    Ok(size)
+}
+
 pub fn validate_model(entry: &Value) -> Result<(), RegistryError> {
     let text = |k: &str| entry.get(k).and_then(Value::as_str).unwrap_or("");
     let int = |k: &str| entry.get(k).and_then(Value::as_i64);
     let id = text("id");
     let id_ok = id.strip_prefix("hf-").is_some_and(|h| hex(h, 24));
-    let remote = text("remoteFilename");
-    let (size, window, vram) = (int("size"), int("contextWindow"), int("estimatedVramBytes"));
+    let size = validate_file(entry)?;
     let ok = id_ok
         && text("filename") == format!("{id}.gguf")
-        && hex(text("sha256"), 64)
-        && size.is_some_and(|s| s > 0)
-        && window.is_some_and(|w| (512..=32768).contains(&w))
-        && vram.is_some_and(|v| v >= size.unwrap_or(i64::MAX))
-        && hex(text("revision"), 40)
-        && is_repository_id(text("repository"))
-        && !remote.is_empty()
-        && !remote.split('/').any(|p| p.is_empty() || p == "." || p == "..")
-        && !remote.chars().any(|c| c == '\\' || (c as u32) < 0x20);
+        && int("contextWindow").is_some_and(|w| (512..=32768).contains(&w))
+        && int("estimatedVramBytes").is_some_and(|v| v >= size);
     if !ok {
         return Err(RegistryError::InvalidModel);
     }
-    if text("url") != hugging_face_file_url(text("repository"), text("revision"), remote) {
-        return Err(RegistryError::UrlMismatch);
+    if let Some(files) = entry.get("files") {
+        let files = files.as_array().ok_or(RegistryError::InvalidModel)?;
+        let roles: Vec<_> = files.iter().map(|f| f["role"].as_str().unwrap_or("")).collect();
+        if !matches!(roles.as_slice(), ["model", "shard"] | ["model", "adapter"] | ["model", "shard", "adapter"])
+            || files[0]["url"] != entry["url"]
+            || files[0]["sha256"] != entry["sha256"]
+        {
+            return Err(RegistryError::InvalidModel);
+        }
+        let mut total = 0i64;
+        for (file, role) in files.iter().zip(&roles) {
+            if file["filename"] != bundle_filename(id, role, roles[1] == "shard") || file.get("files").is_some() {
+                return Err(RegistryError::InvalidModel);
+            }
+            total = total.checked_add(validate_file(file)?).ok_or(RegistryError::InvalidModel)?;
+        }
+        if total != size {
+            return Err(RegistryError::InvalidModel);
+        }
     }
     Ok(())
 }
@@ -203,6 +243,9 @@ fn write_blocking(path: &Path, models: &[Value]) -> Result<(), RegistryError> {
         return Err(RegistryError::NewerSchema(schema));
     }
     let bytes = serde_json::to_vec(&json!({"schema": 1, "models": models})).map_err(|e| RegistryError::Io(e.to_string()))?;
+    if bytes.len() as u64 > MAX_REGISTRY_BYTES {
+        return Err(RegistryError::TooLarge);
+    }
     write_atomic(path, &bytes, true).map_err(|e| RegistryError::Io(e.to_string()))
 }
 fn register_blocking(path: &Path, entry: &Value) -> Result<(Value, Vec<Value>), RegistryError> {

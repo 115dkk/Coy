@@ -20,7 +20,7 @@
  "cancel_local_installation": "jobId",
  "set_local_idle_ttl": "idleTtlSeconds?",
  "search_local_models": "query",
- "inspect_hf_model": "repository filename? contextWindow?",
+ "inspect_hf_model": "repository filename? secondShard? adapter? contextWindow?",
  "register_hf_model": "previewId licenseAccepted",
  "local_model_details": "modelId",
  "maintain_local_model": "modelId operation",
