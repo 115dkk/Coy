@@ -95,7 +95,7 @@ impl Ops {
     }
 
     /// The checkout's own branch (a `git branch -m` or switch inside it) in place of the recorded.
-    async fn with_branch(&self, mut record: WorktreeRecord, cancel: &CancellationToken) -> Result<WorktreeRecord, ScmFailure> {
+    pub(super) async fn with_branch(&self, mut record: WorktreeRecord, cancel: &CancellationToken) -> Result<WorktreeRecord, ScmFailure> {
         if record.branch.is_some() && record.state == "ready" && record.extra.get("kind").is_none() {
             record.branch = self.wt.checked_out_branch_of(&record, cancel).await?;
         }
@@ -107,7 +107,7 @@ impl Ops {
         if session.is_empty() {
             return Ok(None);
         }
-        let owned: Vec<WorktreeRecord> = self.records(cancel).await?.into_iter().filter(|r| r.owner_session_id.as_deref() == Some(session)).collect();
+        let owned: Vec<WorktreeRecord> = self.records(cancel).await?.into_iter().filter(|r| r.project_of(session)).collect();
         let found = owned.iter().find(|r| r.state == "ready").or(owned.first()).cloned();
         match found {
             Some(record) => Ok(Some(self.with_branch(record, cancel).await?)),
@@ -184,11 +184,11 @@ impl Ops {
             return Err(plain("txId must be a non-empty string."));
         }
         let common = text(&project.common_dir);
-        let retried = self.records(cancel).await?.into_iter().find(|r| {
-            r.extra.get("txId").and_then(Value::as_str) == Some(tx_id)
-                && r.owner_session_id.as_deref() == Some(session)
-                && same_path(&r.repo_common_dir, &common)
-        });
+        let retried = self
+            .records(cancel)
+            .await?
+            .into_iter()
+            .find(|r| r.extra.get("txId").and_then(Value::as_str) == Some(tx_id) && r.project_of(session) && same_path(&r.repo_common_dir, &common));
         if let Some(record) = retried {
             return Ok(Created { record, changes: None });
         }
@@ -319,6 +319,21 @@ impl Ops {
         confirm_large: bool,
         cancel: &CancellationToken,
     ) -> Result<Resolved, ScmFailure> {
+        self.resolve_branch_in(project_path, false, branch, create, start_point, scope, confirm_large, cancel).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn resolve_branch_in(
+        &self,
+        project_path: &str,
+        beside_project: bool,
+        branch: &str,
+        create: bool,
+        start_point: Option<&str>,
+        scope: TxScope<'_>,
+        confirm_large: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Resolved, ScmFailure> {
         let TxScope { session, tx_id } = scope;
         if mixdog_js::js_trim(branch).is_empty() {
             return Err(plain("branch must be a non-empty string."));
@@ -372,6 +387,7 @@ impl Ops {
                     base_branch: if create { repo.current_branch.clone() } else { Some(branch.to_owned()) },
                     branch: Some(branch.to_owned()),
                     existing_branch: !create,
+                    beside_project,
                     start_commit: if create { start_point.map(str::to_owned) } else { None },
                     confirm_large,
                     ..CreateRequest::default()

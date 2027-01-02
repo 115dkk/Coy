@@ -62,6 +62,16 @@ pub struct WorktreeRecord {
     pub extra: Map<String, Value>,
 }
 
+impl WorktreeRecord {
+    pub fn beside_project(&self) -> bool {
+        self.extra.get("besideProject") == Some(&Value::Bool(true))
+    }
+
+    pub fn project_of(&self, session: &str) -> bool {
+        self.owner_session_id.as_deref() == Some(session) && !self.beside_project()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Document {
     version: u64,

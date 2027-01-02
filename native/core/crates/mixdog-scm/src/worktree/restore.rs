@@ -315,7 +315,7 @@ impl Worktrees {
     /// The worktree the idle cleanup last took from the session.
     pub async fn retired_of_session(&self, session_id: &str, cancel: &CancellationToken) -> Result<Option<Retired>, ScmFailure> {
         let all = self.with_registry(cancel, |registry| registry.retired()).await?;
-        Ok(all.into_iter().filter(|entry| entry.record.owner_session_id.as_deref() == Some(session_id)).max_by_key(|entry| entry.retired_at))
+        Ok(all.into_iter().filter(|entry| entry.record.project_of(session_id)).max_by_key(|entry| entry.retired_at))
     }
 
     async fn record_containing(&self, cwd: &Path, cancel: &CancellationToken) -> Result<Option<WorktreeRecord>, ScmFailure> {

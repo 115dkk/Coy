@@ -161,7 +161,7 @@ impl Worktrees {
             .collect();
         let committed_at: serde_json::Map<String, Value> =
             commits.iter().filter(|(_, at)| !at.is_empty()).map(|(name, at)| (name.clone(), json!(at))).collect();
-        let retained = session_id.and_then(|id| managed.iter().find(|r| r.owner_session_id.as_deref() == Some(id) && r.state == "ready"));
+        let retained = session_id.and_then(|id| managed.iter().find(|r| r.project_of(id) && r.state == "ready"));
         Ok(json!({
             "branches": commits.iter().map(|(name, _)| name).collect::<Vec<_>>(),
             "occupancy": occupancy,

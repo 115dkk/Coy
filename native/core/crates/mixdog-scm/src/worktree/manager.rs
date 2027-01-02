@@ -105,6 +105,7 @@ pub struct CreateRequest {
     /// An exact branch name (`create` makes it; otherwise it must exist).
     pub branch: Option<String>,
     pub existing_branch: bool,
+    pub beside_project: bool,
     pub start_commit: Option<String>,
     /// The user confirmed a repository over the size threshold.
     pub confirm_large: bool,
@@ -254,6 +255,9 @@ fn creating_record(
         shared_session_ids: Vec::new(),
         extra: Default::default(),
     };
+    if request.beside_project {
+        record.extra.insert("besideProject".into(), json!(true));
+    }
     record.extra.insert("txId".into(), json!(request.tx_id));
     record.extra.insert("existingBranch".into(), json!(request.existing_branch));
     record.extra.insert("exactBranch".into(), json!(request.branch.is_some()));
@@ -464,11 +468,7 @@ impl Worktrees {
 
     /// Opens and canonicalizes the checkout at `project` without spawning git subprocesses,
     /// returning `(project_path, top_level, common_dir, repo)`.
-    pub(crate) async fn open_checkout_repo(
-        &self,
-        project: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<(PathBuf, PathBuf, PathBuf, crate::engine::Repo), ScmFailure> {
+    pub async fn open_checkout_repo(&self, project: &Path, cancel: &CancellationToken) -> Result<(PathBuf, PathBuf, PathBuf, crate::engine::Repo), ScmFailure> {
         let project = self.canonical_paths(vec![project.to_path_buf()], cancel).await?.into_iter().next().expect("one path in, one out");
         let project_text = path_text(&project);
         if !project.is_dir() {
@@ -713,7 +713,10 @@ impl Worktrees {
         let tx = request.tx_id.as_str();
         let session = request.session_id.as_str();
         let tx_of = |record: &WorktreeRecord| record.extra.get("txId").and_then(Value::as_str).map(str::to_owned);
-        let all = self.all(cancel).await?;
+        let mut all = self.all(cancel).await?;
+        if request.branch.is_none() {
+            all.retain(|record| !record.beside_project());
+        }
         if let Some(prior) = all.iter().find(|r| tx_of(r).as_deref() == Some(tx))
             && prior.state == "ready"
         {

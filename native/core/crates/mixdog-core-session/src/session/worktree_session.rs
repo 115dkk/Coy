@@ -76,17 +76,19 @@ impl Inner {
         self.merge_workspace(target, input, own_turn, false, cancel).await
     }
 
-    /// `WORKTREE_PROJECT_MISMATCH` unless `repo_common_dir` (when given) is the session Project's
-    /// repository (`session-view.mjs:90-97`).
-    async fn session_project(&self, session: &str, repo_common_dir: Option<&str>, cancel: &CancellationToken) -> Result<(Workspace, RepoFacts), ScmFailure> {
+    /// Compare checkout identities only. A different Project need not even have a HEAD.
+    async fn checkout_base(&self, session: &str, folder: Option<&str>, cancel: &CancellationToken) -> Result<(String, bool), ScmFailure> {
         let workspace = self.workspace(session)?;
-        let project = self.ops.inspect(&workspace.project_path, cancel).await?;
-        if let Some(repo_dir) = repo_common_dir
-            && !same_path(repo_dir, &text(&project.common_dir))
-        {
-            return Err(errors::repo_project_mismatch(workspace.project_path.clone(), repo_dir.to_owned()));
+        let folder = folder.unwrap_or(&workspace.cwd);
+        if same_path(folder, &workspace.project_path) {
+            return Ok((workspace.project_path, false));
         }
-        Ok((workspace, project))
+        let (_, top, common, _) = self.ops.wt.open_checkout_repo(folder.as_ref(), cancel).await?;
+        match self.ops.wt.open_checkout_repo(workspace.project_path.as_ref(), cancel).await {
+            Ok((_, _, project, _)) if same_path(&text(&common), &text(&project)) => Ok((workspace.project_path, false)),
+            Err(ScmFailure::Cancelled) => Err(ScmFailure::Cancelled),
+            _ => Ok((text(&top), true)),
+        }
     }
 
     /// `worktree add`: a branch worktree the session does not move into (`side-checkouts.mjs:21-58`).
@@ -99,11 +101,11 @@ impl Inner {
         start_point: Option<&str>,
         confirm_large: bool,
         tx_id: &str,
-        repo_common_dir: Option<&str>,
+        folder: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<JsonValue, ScmFailure> {
-        let (workspace, _) = self.session_project(caller, repo_common_dir, cancel).await?;
-        let menu = self.ops.wt.branch_occupancy(std::path::Path::new(&workspace.project_path), Some(caller), cancel).await?;
+        let (base, beside) = self.checkout_base(caller, folder, cancel).await?;
+        let menu = self.ops.wt.branch_occupancy(std::path::Path::new(&base), Some(caller), cancel).await?;
         let held =
             menu["occupancy"].as_array().into_iter().flatten().find(|row| row["branch"].as_str() == Some(branch) && row["kind"].as_str() != Some("free"));
         if let Some(held) = held {
@@ -120,34 +122,39 @@ impl Inner {
             }
         }
         let tx = tx_or_new(tx_id);
-        self.restore_branch(&workspace.project_path, branch, cancel).await?;
-        let resolved = self
-            .ops
-            .resolve_branch(&workspace.project_path, branch, create, start_point, TxScope { session: caller, tx_id: &tx }, confirm_large, cancel)
-            .await?;
-        Ok(json!({
+        self.restore_branch(&base, branch, cancel).await?;
+        let resolved =
+            self.ops.resolve_branch_in(&base, beside, branch, create, start_point, TxScope { session: caller, tx_id: &tx }, confirm_large, cancel).await?;
+        if beside && let Some(entry) = resolved.entry.as_ref().filter(|entry| !entry.beside_project()) {
+            self.ops.wt.set_beside_project(&entry.id, caller, true, cancel).await?;
+        }
+        let mut added = json!({
             "path": resolved.path,
             "branch": branch,
             "worktreeId": resolved.entry.as_ref().map(|e| e.id.as_str()),
             "created": resolved.created,
             "baseCommit": resolved.entry.as_ref().and_then(|e| e.base_commit.as_deref()),
             "mergeTarget": resolved.entry.as_ref().and_then(|e| e.merge_target.as_deref()),
-        }))
+        });
+        if beside {
+            added["repository"] = json!(base);
+        }
+        Ok(added)
     }
 
-    /// The Lead's `worktree snapshot`: a read-only snapshot resolved against the session's Project.
+    /// The Lead's `worktree snapshot`: a read-only snapshot in the requested repository.
     async fn create_snapshot(
         self: &Arc<Self>,
         caller: &str,
         commit: &str,
         confirm_large: bool,
         tx_id: &str,
-        repo_common_dir: Option<&str>,
+        folder: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<JsonValue, ScmFailure> {
-        let (workspace, _) = self.session_project(caller, repo_common_dir, cancel).await?;
+        let (base, _) = self.checkout_base(caller, folder, cancel).await?;
         let tx = tx_or_new(tx_id);
-        self.ops.wt.create_turn_snapshot(&self.ops.owner(caller), std::path::Path::new(&workspace.project_path), commit, &tx, confirm_large, cancel).await
+        self.ops.wt.create_turn_snapshot(&self.ops.owner(caller), std::path::Path::new(&base), commit, &tx, confirm_large, cancel).await
     }
 
     /// `worktree remove` by path: the removal of the worktree at `path`, whichever owner
@@ -169,6 +176,9 @@ impl Inner {
             return Err(plain(format!("worktree remove: no session retains {}; worktree prune removes it once it is clean and merged", entry.path)));
         };
         let own = owner == caller;
+        if own && entry.beside_project() {
+            return self.remove_owned(&owner, &entry.id, force, cancel).await;
+        }
         let workspace = self.workspace_view(&owner, cancel).await?;
         // This session's worktree that it does not work in: removed where it is, without
         // entering it (its own running workers elsewhere never block that).
@@ -199,17 +209,29 @@ impl Inner {
         cancel: &CancellationToken,
     ) -> Result<JsonValue, ScmFailure> {
         if let Some(branch) = branch {
-            // By branch: the managed worktree of that branch this session owns.
-            let rows = self.list_rows(cancel).await?;
-            let row = rows
-                .iter()
-                .find(|row| row["branch"] == branch.as_str() && row["ownerSessionId"] == caller)
-                .ok_or_else(|| plain(format!("worktree remove: this session owns no managed worktree of branch {branch}; worktree list shows them")))?;
-            let path = row["path"].as_str().unwrap_or_default().to_owned();
+            let mut side = None;
+            let mut ambiguous = false;
+            for entry in self.ops.records(cancel).await?.into_iter().filter(|r| r.owner_session_id.as_deref() == Some(caller)) {
+                let entry = self.ops.with_branch(entry, cancel).await?;
+                if entry.branch.as_deref() != Some(branch.as_str()) {
+                    continue;
+                }
+                if !entry.beside_project() {
+                    return self.remove_path(&entry.path, force, caller, cancel).await;
+                }
+                ambiguous |= side.replace(entry.path).is_some();
+            }
+            if ambiguous {
+                return Err(plain(format!("worktree remove: more than one repository has a worktree of branch {branch}; specify path")));
+            }
+            let Some(path) = side else {
+                return Err(plain(format!("worktree remove: this session owns no managed worktree of branch {branch}; worktree list shows them")));
+            };
             return self.remove_path(&path, force, caller, cancel).await;
         }
         if target != caller
-            && let Some(gone) = self.orphan(cancel, |row| row["ownerSessionId"] == target).await?
+            && let Some(entry) = self.ops.session_worktree(target, cancel).await?
+            && let Some(gone) = self.orphan(cancel, |row| row["id"] == entry.id).await?
         {
             return self.remove_orphan(&gone, force, cancel).await;
         }
@@ -269,11 +291,11 @@ impl SessionWorktrees for SessionWorkspaces {
             SessionOp::Merge { .. } => inner.merge(&target, own_turn, cancel).await,
             SessionOp::Remove { branch, force, .. } => inner.remove(&target, caller, branch, force, cancel).await,
             SessionOp::RemovePath { path, force } => inner.remove_path(&path, force, caller, cancel).await,
-            SessionOp::Add { branch, create, start_point, confirm_large, repo_common_dir, .. } => {
-                inner.add_branch_worktree(caller, &branch, create, start_point.as_deref(), confirm_large, &tx_id, repo_common_dir.as_deref(), cancel).await
+            SessionOp::Add { branch, create, start_point, confirm_large, folder, .. } => {
+                inner.add_branch_worktree(caller, &branch, create, start_point.as_deref(), confirm_large, &tx_id, folder.as_deref(), cancel).await
             }
-            SessionOp::Snapshot { commit, confirm_large, repo_common_dir, .. } => {
-                inner.create_snapshot(caller, &commit, confirm_large, &tx_id, repo_common_dir.as_deref(), cancel).await
+            SessionOp::Snapshot { commit, confirm_large, folder, .. } => {
+                inner.create_snapshot(caller, &commit, confirm_large, &tx_id, folder.as_deref(), cancel).await
             }
         }
     }

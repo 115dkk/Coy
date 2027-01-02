@@ -349,6 +349,9 @@ impl Inner {
             journal.push(self.claim_undo(left, session));
             self.ops.release(left, session, true, cancel).await?;
         }
+        if let Some(entry) = entry.filter(|e| e.beside_project() && e.owner_session_id.as_deref() == Some(session)) {
+            self.ops.wt.set_beside_project(&entry.id, session, false, cancel).await?;
+        }
         Ok(result)
     }
 

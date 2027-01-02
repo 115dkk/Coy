@@ -131,7 +131,7 @@ fn node_request(op: &SessionOp) -> Value {
             put("path", json!(path));
             put("force", json!(force));
         }
-        SessionOp::Add { branch, create, start_point, confirm_large, tx_id, repo_common_dir } => {
+        SessionOp::Add { branch, create, start_point, confirm_large, tx_id, folder } => {
             put("op", json!("add"));
             put("branch", json!(branch));
             put("create", json!(create));
@@ -140,17 +140,17 @@ fn node_request(op: &SessionOp) -> Value {
             }
             put("confirmLarge", json!(confirm_large));
             put("txId", json!(tx_id));
-            if let Some(dir) = repo_common_dir {
-                put("repoCommonDir", json!(dir));
+            if let Some(dir) = folder {
+                put("folder", json!(dir));
             }
         }
-        SessionOp::Snapshot { commit, confirm_large, tx_id, repo_common_dir } => {
+        SessionOp::Snapshot { commit, confirm_large, tx_id, folder } => {
             put("op", json!("snapshot"));
             put("commit", json!(commit));
             put("confirmLarge", json!(confirm_large));
             put("txId", json!(tx_id));
-            if let Some(dir) = repo_common_dir {
-                put("repoCommonDir", json!(dir));
+            if let Some(dir) = folder {
+                put("folder", json!(dir));
             }
         }
     }
@@ -221,7 +221,7 @@ impl SessionWorktrees for LocalSessions {
                             start_commit: start_point,
                             confirm_large,
                             carry: None,
-                            runtime_token: String::new(),
+                            ..Default::default()
                         },
                         cancel,
                     )
@@ -549,15 +549,16 @@ async fn add_snapshot_and_remove_by_path_route_through_session_worktrees() {
     let sessions = Arc::new(ScriptSessions {
         session: "lead".into(),
         script: json!({
-            "add": {"error": {"code": "WORKTREE_PROJECT_MISMATCH", "message": "Managed worktrees belong to this session's Project repository; run the command there.", "details": {"projectPath": "/other", "repoCommonDir": "/ws/.git"}}},
+            "add": {"repository": "/other", "path": "/side"},
             "snapshot": {"error": {"code": "WORKTREE_LARGE_REPO_CONFIRM", "message": "The repository is large; confirm before creating a worktree.", "details": {"estimateBytes": 5368709120u64, "thresholdBytes": 2147483648u64}}},
             "remove-path": {"error": {"code": "WORKTREE_BUSY_JOBS", "message": "This snapshot belongs to another session's turn; it is removed when that turn ends, or by a prune.", "details": {"reason": "snapshot-held", "sessionId": "other", "entryId": "snapshot-1"}}},
         }),
         requests: Mutex::new(Vec::new()),
     });
     let tool = WorktreeTool::new().with_worktrees(services(sessions.clone(), "lead", work.join("data")));
-    let mismatch = parsed(&text_of_future(&tool, &ws, json!({"action": "add", "branch": "feat", "create": true})).await);
-    assert_eq!((&mismatch["ok"], &mismatch["code"]), (&json!(false), &json!("WORKTREE_PROJECT_MISMATCH")));
+    let added = parsed(&text_of_future(&tool, &ws, json!({"action": "add", "branch": "feat", "create": true})).await);
+    assert_eq!(added["repository"], "/other");
+    assert!(added["note"].as_str().unwrap().contains("cannot move"));
     let large = parsed(&text_of_future(&tool, &ws, json!({"action": "snapshot", "confirm_large": true})).await);
     assert_eq!((&large["ok"], &large["code"]), (&json!(false), &json!("WORKTREE_LARGE_REPO_CONFIRM")));
     assert!(large["next"].as_str().unwrap().contains("confirm_large:true"), "{large}");
@@ -569,9 +570,9 @@ async fn add_snapshot_and_remove_by_path_route_through_session_worktrees() {
     assert_eq!(seen.iter().map(|r| r["op"].as_str().unwrap()).collect::<Vec<_>>(), ["add", "snapshot", "remove-path"]);
     assert_eq!((&seen[0]["branch"], &seen[0]["create"]), (&json!("feat"), &json!(true)));
     assert!(seen[0]["startPoint"].as_str().is_some_and(|commit| commit.len() == 40), "{}", seen[0]);
-    assert!(seen[0]["repoCommonDir"].as_str().is_some());
+    assert_eq!(seen[0]["folder"], json!(ws));
     assert_eq!((&seen[1]["confirmLarge"], &seen[1]["commit"]), (&json!(true), &seen[0]["startPoint"]));
-    assert!(seen[1]["repoCommonDir"].as_str().is_some());
+    assert_eq!(seen[1]["folder"], json!(ws));
     assert_eq!(seen[2]["path"], json!(work.join("s").to_string_lossy()));
     assert_eq!(seen[2]["force"], true);
 }
