@@ -510,6 +510,7 @@
     <string name="core_disabled">비활성화</string>
     <string name="core_document_reading">문서 읽기</string>
     <string name="core_document_work">문서 작업</string>
+    <string name="core_documents">문서</string>
     <string name="core_download_and_run_ai_models_on_this_device">이 기기에 AI 모델을 다운로드하여 실행합니다.</string>
     <string name="core_downloading_the_memory_database_for_the_first_time_this">메모리 데이터베이스를 처음 다운로드하는 중입니다. 몇 분 정도 걸릴 수 있습니다.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">검사할 때마다 선택한 모델의 프로바이더에 요청을 한 번 더 보냅니다. 이 요청에는 호출 인수와 최근에 보낸 메시지가 포함됩니다.</string>
@@ -694,6 +695,8 @@
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s 지침이 기본 제공 내용으로 돌아갑니다. 수정한 내용은 삭제됩니다.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s” 지침이 Coy의 기본 내용으로 돌아갑니다. 직접 수정한 내용은 삭제됩니다.</string>
     <string name="core_name_will_be_removed">%1$s이(가) 제거됩니다.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_install_it">문서를 페이지 모양으로 확인하는 데 필요합니다. 배포판의 패키지 관리자로 설치하세요.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_where_microsoft">Microsoft Office가 설치되지 않은 컴퓨터에서 문서를 페이지 모양으로 확인하는 데 필요합니다.</string>
     <string name="core_network">네트워크</string>
     <string name="core_never">사용 안 함</string>
     <string name="core_new_tasks_start_with_ultracode">새 작업을 시작할 때 울트라코드 켜기</string>

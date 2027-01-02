@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::Disableable;
-use mixdog_protocol::item::{TurnEndChangeFile, TurnEndChangeState};
+use mixdog_protocol::item::{TurnEndChangeFile, TurnEndChangeState, TurnEndChangeStatus};
 
 use super::*;
 use crate::rows::ChangeSum;
@@ -130,6 +130,7 @@ impl RowView {
             Some(root) if !file.path.starts_with('/') => format!("{}/{}", root.trim_end_matches(['/', '\\']), file.path),
             _ => file.path.clone(),
         };
+        let is_document = workbench::file::has_pages(name) && !undone && file.status != TurnEndChangeStatus::D;
         let (transcript, checkpoint) = (self.transcript.clone(), checkpoint.map(|checkpoint| SharedString::from(checkpoint.to_owned())));
         h_flex()
             .id(("changed-file", at))
@@ -144,8 +145,8 @@ impl RowView {
                 let Some(here) = workbench::here(cx) else { return };
                 let path = FilePath::new(&here, &path);
                 let thread = transcript.read_with(cx, |transcript, _| SharedString::from(transcript.thread_id().to_owned())).ok();
-                // Without a checkpoint nothing says what the turn did, and the file is what there is to be seen.
-                let (key, spot) = match thread.zip(checkpoint.clone()) {
+                // Without a checkpoint nothing says what the turn did, and the file is what there is to be seen. So it is with a document.
+                let (key, spot) = match thread.zip(checkpoint.clone()).filter(|_| !is_document) {
                     Some((thread, checkpoint)) => (DocumentKey::Diff { of: DiffOf::Turn { thread, checkpoint } }, Some(Spot::file(path))),
                     None => (DocumentKey::file(path), None),
                 };

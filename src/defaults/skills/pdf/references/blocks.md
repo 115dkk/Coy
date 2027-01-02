@@ -1,6 +1,6 @@
 # Blocks route (create)
 
-Read before building a PDF from `blocks` or declaring form fields at `create`: a fillable form, a small document generated from data, or the fallback when no local browser exists.
+Read before building a PDF from `blocks` or declaring form fields at `create`: a new document of any kind, or a fillable form.
 
 ## 1. The call
 

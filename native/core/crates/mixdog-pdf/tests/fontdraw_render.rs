@@ -15,7 +15,7 @@ const HEIGHT: usize = 100;
 
 fn standard_font(file: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/standard_fonts").join(file);
-    std::fs::read(path).expect("bundled font file")
+    mixdog_fsio::read(&mixdog_fsio::Unlaned, path).expect("bundled font file")
 }
 
 fn stream(dict: &str, bytes: &[u8]) -> Vec<u8> {

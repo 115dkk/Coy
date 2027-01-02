@@ -510,6 +510,7 @@
     <string name="core_disabled">Đã tắt</string>
     <string name="core_document_reading">Đọc tài liệu</string>
     <string name="core_document_work">Xử lý tài liệu</string>
+    <string name="core_documents">Tài liệu</string>
     <string name="core_download_and_run_ai_models_on_this_device">Tải và chạy mô hình AI trên thiết bị này.</string>
     <string name="core_downloading_the_memory_database_for_the_first_time_this">Đang tải cơ sở dữ liệu bộ nhớ lần đầu. Việc này có thể mất vài phút.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">Mỗi lần kiểm tra sẽ gửi thêm một yêu cầu đến nhà cung cấp mô hình bạn chọn, kèm theo các đối số của lần gọi và những tin nhắn gần nhất của bạn.</string>
@@ -694,6 +695,8 @@
     <string name="core_name_instructions_return_to_the_built_in_text_your">Chỉ dẫn %1$s trở về nội dung tích hợp. Các chỉnh sửa của bạn sẽ bị xóa.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">Chỉ dẫn “%1$s” sẽ trở về nội dung mặc định của Coy. Các thay đổi của bạn sẽ bị xóa.</string>
     <string name="core_name_will_be_removed">%1$s sẽ bị gỡ bỏ.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_install_it">Cần thiết để xem các trang của tài liệu. Hãy cài đặt bằng trình quản lý gói của bản phân phối.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_where_microsoft">Cần thiết để xem các trang của tài liệu khi chưa cài đặt Microsoft Office.</string>
     <string name="core_network">Mạng</string>
     <string name="core_never">Không bao giờ</string>
     <string name="core_new_tasks_start_with_ultracode">Bật Ultracode khi bắt đầu tác vụ mới</string>

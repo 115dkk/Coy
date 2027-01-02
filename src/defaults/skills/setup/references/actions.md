@@ -138,9 +138,9 @@
   handle their install or toggle requests. `COY_FEATURE_*` overrides are
   diagnostics, not user settings.
 - Git, Office, Memory and Local Provider need preparation. Core activation
-  does not install system Git or LibreOffice; Office prepares fonts. If Memory
-  needs an embedding model, a failed download fails installation. Visualize
-  (on by default) and Media generation are toggle-only.
+  does not install system Git, LibreOffice or the Gecko engine; Office prepares
+  fonts. If Memory needs an embedding model, a failed download fails
+  installation. Visualize (on by default) and Media generation are toggle-only.
 - Voice needs no window. Enabling downloads missing components first, which
   can take minutes. Check `installing` before retrying. Disabling keeps them.
   `set_dictation_vocabulary` replaces the list without enabling voice. The

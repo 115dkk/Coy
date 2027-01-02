@@ -4,7 +4,7 @@ use agents::{Agent, EXPLORE, MAINTAINER, Told};
 use mixdog_app_protocol::v2::stopped::{StoppedBy, WhenStoppedSettings};
 use plugins::Plugin;
 use servers::Server;
-use skills::{Skill, Source};
+use skills::{Feature, Skill, Source};
 
 fn agents(c: Client<'_>) -> Result<Vec<Agent>> {
     let section = c.store().section(mixdog_protocol::SectionName::Agents, None).ok_or(Refused::OldComputer)?;
@@ -178,9 +178,21 @@ pub(super) async fn plugins(c: Client<'_>) -> Result<Vec<Plugin>> {
 fn description(s: &Skill) -> Say {
     if s.source == Source::Coy { words::known(s.description.clone()) } else { own(&s.description) }
 }
+fn skill_line(s: &Skill) -> Setting {
+    further(&format!("skills/{}", s.key), own(&s.name), Some(enabled(s.is_on()))).help(description(s))
+}
+/// The skills that go with `feature`, below the one switch for all of them.
+fn feature_list(all: &[Skill], feature: Feature) -> Option<SettingsGroup> {
+    let mut mine = all.iter().filter(|s| s.feature == Some(feature)).peekable();
+    let on = mine.peek()?.is_on();
+    Some(group(feature.title(), std::iter::once(switch(feature.id(), words::ENABLED, on)).chain(mine.map(skill_line)).collect()))
+}
 fn skill_list(all: &[Skill], plugins: &[Plugin]) -> Vec<SettingsGroup> {
+    let alone = |i: &usize| !all[*i].feature.is_some_and(Feature::is_shared);
+    let of_features = Feature::SHARED.into_iter().filter_map(|feature| feature_list(all, feature));
     skills::by_source(all)
         .into_iter()
+        .map(|(source, indices)| (source, indices.into_iter().filter(alone).collect::<Vec<_>>()))
         .filter(|(_, indices)| !indices.is_empty())
         .map(|(source, indices)| {
             let title = match source {
@@ -188,20 +200,16 @@ fn skill_list(all: &[Skill], plugins: &[Plugin]) -> Vec<SettingsGroup> {
                 Source::Coy => say(words::BUILT_IN),
                 Source::Plugin(id) => own(plugins.iter().find(|p| p.id == id).map_or(id, |p| p.title.clone())),
             };
-            let items = indices
-                .into_iter()
-                .map(|i| {
-                    let s = &all[i];
-                    further(&format!("skills/{}", s.key), own(&s.name), Some(enabled(s.is_on()))).help(description(s))
-                })
-                .collect();
-            SettingsGroup { title: Some(title), items, under: None }
+            SettingsGroup { title: Some(title), items: indices.into_iter().map(|i| skill_line(&all[i])).collect(), under: None }
         })
+        .chain(of_features)
         .collect()
 }
 async fn skill_page(c: Client<'_>, id: &str, s: Skill) -> Result<SettingsPage> {
+    // The switch of several says what it is for.
+    let title = s.feature.filter(|feature| feature.is_shared()).map_or(words::ENABLED, Feature::title);
     let mut items = vec![
-        switch("enabled", words::ENABLED, s.is_on()).enabled(s.switchable).help(description(&s)),
+        switch("enabled", title, s.is_on()).enabled(s.switchable || s.feature.is_some()).help(description(&s)),
         switch("userOnly", words::ONLY_WHEN_I_ASK, s.only_asked).help(words::THE_SKILL_IS_READ_ONLY_WHEN_YOU_WRITE),
     ];
     if s.source == Source::Own
@@ -322,6 +330,7 @@ async fn skill_call(c: Client<'_>, id: &str, key: &str, change: SettingChange, s
     let s = skills(c).await?.into_iter().find(|s| s.key == id).ok_or(Refused::Gone)?;
     Ok(match (key, change) {
         ("enabled", On(on)) if s.switchable => ("skills/setSkillEnabled", json!({"key":id,"enabled":on})),
+        ("enabled", On(on)) => s.feature.ok_or_else(invalid)?.switch(on),
         ("userOnly", On(on)) => ("skills/saveSkill", json!({"input":{"originalName":id,"userOnly":(on!=s.only_asked_by_file).then_some(on)}})),
         ("body", Text(text)) if s.source == Source::Own && s.editable => {
             as_seen(seen, key, &skills::body(&call(c, "skills/skillContent", json!({"name":id})).await?))?;
@@ -331,13 +340,17 @@ async fn skill_call(c: Client<'_>, id: &str, key: &str, change: SettingChange, s
     })
 }
 pub(super) async fn write(c: Client<'_>, category: &str, id: &str, key: &str, change: SettingChange, seen: Option<&SettingsPage>) -> Result<bool> {
-    if id.is_empty() && category != "agents" {
+    if id.is_empty() && !matches!(category, "agents" | "skills") {
         return Err(Refused::Gone);
     }
     let (method, params) = match category {
         "agents" if id.is_empty() => stopped_call(key, change)?,
         "agents" => agent_call(c, id, key, change, seen).await?,
         "mcp" => server_call(c, id, key, change).await?,
+        "skills" if id.is_empty() => match (Feature::SHARED.into_iter().find(|feature| feature.id() == key), change) {
+            (Some(feature), On(on)) => feature.switch(on),
+            _ => return Err(invalid()),
+        },
         "skills" => skill_call(c, id, key, change, seen).await?,
         "plugins" => {
             let p = plugins(c).await?.into_iter().find(|p| p.id == id).ok_or(Refused::Gone)?;

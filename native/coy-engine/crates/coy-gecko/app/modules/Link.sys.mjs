@@ -63,7 +63,9 @@ export function start(win) {
     if (socket.readyState !== 'open' || socket.bufferedAmount > 8 * limit) return end();
     socket.send(line.buffer);
   }
-  const pages = new Pages(win, send);
+  const layout = Services.env.get('COY_GECKO_LAYOUT') === '1';
+  const Handler = layout ? ChromeUtils.importESModule('resource://coy/modules/Layout.sys.mjs').Layout : Pages;
+  const pages = new Handler(win, send);
   const signIns = new SignIns();
   function end() {
     if (ended) return;

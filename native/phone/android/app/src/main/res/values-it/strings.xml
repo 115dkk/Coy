@@ -566,6 +566,7 @@
     <string name="core_disabled">Disabilitato</string>
     <string name="core_document_reading">Lettura documento</string>
     <string name="core_document_work">Lavoro sui documenti</string>
+    <string name="core_documents">Documenti</string>
     <string name="core_download_and_run_ai_models_on_this_device">Scarica ed esegui modelli di IA su questo dispositivo.</string>
     <string name="core_downloading_the_memory_database_for_the_first_time_this">Download del database della memoria per la prima volta. Possono servire alcuni minuti.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">Ogni controllo invia al provider del modello che scegli una richiesta in più con gli argomenti della chiamata e i tuoi ultimi messaggi.</string>
@@ -752,6 +753,8 @@
     <string name="core_name_instructions_return_to_the_built_in_text_your">Le istruzioni di %1$s tornano al testo integrato. Le tue modifiche vengono rimosse.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s” torna al testo predefinito di Coy. Le tue modifiche vengono eliminate.</string>
     <string name="core_name_will_be_removed">%1$s sarà rimosso.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_install_it">Serve per vedere le pagine dei documenti. Installarlo con il gestore di pacchetti della distribuzione.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_where_microsoft">Serve per vedere le pagine dei documenti se Microsoft Office non è installato.</string>
     <string name="core_network">Rete</string>
     <string name="core_never">Mai</string>
     <string name="core_new_tasks_start_with_ultracode">Avvia le nuove attività con Ultracode</string>

@@ -400,7 +400,7 @@ impl FilesView {
         let menu = match is_folder {
             true => menu,
             false => menu
-                .item(item("Open", |this, path, window, cx| this.open(path, Open::keep, window, cx)))
+                .item(item("Open file", |this, path, window, cx| this.open(path, Open::keep, window, cx)))
                 .item(item("Open beside", |this, path, window, cx| this.open(path, |key| Open::keep(key).beside(), window, cx)))
                 .separator(),
         };

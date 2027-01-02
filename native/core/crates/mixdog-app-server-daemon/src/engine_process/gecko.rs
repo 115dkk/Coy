@@ -7,15 +7,17 @@ mod unpack;
 mod walk;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use mixdog_ai::netproxy::clients::RoutedClients;
 use mixdog_app_protocol::v2::browser_surface::{GeckoState, GeckoStatus};
 use mixdog_app_server::Outgoing;
+use mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
 use mixdog_core_api::ids::Method;
 use mixdog_core_base::support::on_lane_wait;
 use mixdog_fsio as fs;
@@ -25,7 +27,7 @@ use mixdog_services::model_install::{fsio, sha256_file};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Inner, NoPage, locked};
+use super::{EngineSupervisor, Inner, NoPage, locked};
 
 pub(super) const READ: &str = "browser/gecko/read";
 pub(super) const INSTALL: &str = "browser/gecko/install";
@@ -59,6 +61,57 @@ fn manifest() -> Manifest {
 
 fn release() -> Option<Release> {
     manifest().platforms.remove(&format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH))
+}
+
+const ABSENT: &str = "Authoring from HTML needs the Gecko engine, which is not installed on this computer. \
+    The person can install it in Coy's Settings → Skills and plugins → Documents. Build the document with native operations for now, and say so.";
+const INSTALLING: &str = "Authoring from HTML needs the Gecko engine, which is being installed. \
+    Try again in a moment, or build the document with native operations.";
+
+/// The extension host comes first. A weak link keeps the browser from owning its own sender.
+#[derive(Default)]
+pub(crate) struct DocumentEngine(OnceLock<Weak<EngineSupervisor>>);
+
+impl DocumentEngine {
+    pub(crate) fn bind(&self, supervisor: &Arc<EngineSupervisor>, browser: mixdog_exthost::RenderBrowser) {
+        supervisor.documents.get_or_init(|| browser);
+        self.0.get_or_init(|| Arc::downgrade(supervisor));
+    }
+}
+
+#[async_trait::async_trait]
+impl mixdog_exthost::RenderEngine for DocumentEngine {
+    async fn command(&self) -> Result<(PathBuf, Vec<OsString>), String> {
+        let supervisor = self.0.get().and_then(Weak::upgrade).ok_or(BROWSER_ENGINE_UNAVAILABLE)?;
+        let program = supervisor.gecko.launcher.find_gecko().await.ok_or(BROWSER_ENGINE_UNAVAILABLE)?;
+        let installer = supervisor.installer.as_ref().ok_or(BROWSER_ENGINE_UNAVAILABLE)?;
+        let folder = installer.document_folder().await?;
+        Ok((program, vec!["--layout".into(), folder.into_os_string()]))
+    }
+}
+
+/// All three users of the one program have to let go before it can be changed.
+#[derive(Clone)]
+pub(super) struct Engines {
+    pages: Arc<Inner>,
+    agents: Arc<Inner>,
+    documents: Option<mixdog_exthost::RenderBrowser>,
+}
+
+impl Engines {
+    pub(super) fn of(supervisor: &EngineSupervisor) -> Self {
+        Self { pages: supervisor.gecko.clone(), agents: supervisor.agent_gecko.clone(), documents: supervisor.documents.get().cloned() }
+    }
+
+    async fn hold(&self) -> Result<(super::Hold<'_>, super::Hold<'_>, Option<mixdog_exthost::RenderPause>), NoPage> {
+        let pages = self.pages.hold().await?;
+        let agents = self.agents.hold().await?;
+        let documents = match &self.documents {
+            Some(browser) => Some(browser.pause().await),
+            None => None,
+        };
+        Ok((pages, agents, documents))
+    }
 }
 
 struct Transfer {
@@ -111,8 +164,16 @@ impl Installer {
         // A core owns this data folder exclusively. No engine has been started yet.
         {
             let root = root.clone();
+            let profiles = data.join("render-browser");
             let version = version.clone();
-            if let Err(error) = on_lane_wait(writes, stop, move |lane| collect(lane, &root, &version)).await {
+            if let Err(error) = on_lane_wait(writes, stop, move |lane| {
+                if let Err(error) = discard(lane, &profiles) {
+                    tracing::warn!(%error, "could not remove previous document profiles");
+                }
+                collect(lane, &root, &version);
+            })
+            .await
+            {
                 tracing::warn!(%error, "could not clean up previous Gecko versions");
             }
         }
@@ -190,6 +251,19 @@ impl Installer {
         Ok(folder)
     }
 
+    async fn document_folder(&self) -> Result<PathBuf, String> {
+        match locked(&self.progress).status.state {
+            GeckoState::Downloading | GeckoState::Unpacking => return Err(INSTALLING.into()),
+            GeckoState::Failed | GeckoState::Absent => return Err(ABSENT.into()),
+            GeckoState::Unsupported => return Err(BROWSER_ENGINE_UNAVAILABLE.into()),
+            GeckoState::Ready => {}
+        }
+        self.folder().await.map_err(|error| match error {
+            NoPage::FailedToStart(reason) => reason,
+            _ => ABSENT.into(),
+        })
+    }
+
     pub(super) fn supported(&self) -> bool {
         self.pin.is_some()
     }
@@ -214,7 +288,7 @@ impl Installer {
         self.notify(status);
     }
 
-    pub(super) async fn call(self: &Arc<Self>, method: &str, engine: &Arc<Inner>) -> Result<GeckoStatus, NoPage> {
+    pub(super) async fn call(self: &Arc<Self>, method: &str, engines: &Engines) -> Result<GeckoStatus, NoPage> {
         {
             let progress = locked(&self.progress);
             if self.pin.is_none() || (method == READ && progress.status.state != GeckoState::Ready) {
@@ -238,8 +312,9 @@ impl Installer {
                 progress.transfer = Some(Transfer { cancel: cancel.clone(), finished: finished.clone() });
                 self.set(&mut progress, GeckoState::Downloading, None);
                 let this = self.clone();
+                let engines = engines.clone();
                 mixdog_rt::spawn("gecko-install", TaskClass::Work, async move {
-                    let outcome = this.install(&cancel).await;
+                    let outcome = this.install(&cancel, &engines).await;
                     let mut progress = locked(&this.progress);
                     progress.transfer = None;
                     match outcome {
@@ -260,7 +335,7 @@ impl Installer {
             done.cancelled().await;
         }
         if method == REMOVE {
-            let _hold = engine.hold().await?;
+            let _hold = engines.hold().await?;
             let target = self.target();
             let removed = once_let_go(|| {
                 let target = target.clone();
@@ -272,7 +347,7 @@ impl Installer {
         Ok(locked(&self.progress).status.clone())
     }
 
-    async fn install(&self, cancel: &CancellationToken) -> Result<(), String> {
+    async fn install(&self, cancel: &CancellationToken, engines: &Engines) -> Result<(), String> {
         #[cfg(windows)]
         self.protect().await?;
         let pin = self.pin.as_ref().ok_or("No Gecko for this system.")?;
@@ -286,12 +361,12 @@ impl Installer {
         .await
         .map_err(text)?
         .map_err(text)?;
-        let result = self.fill(pin, &scratch, cancel).await;
+        let result = self.fill(pin, &scratch, cancel, engines).await;
         let _ = fsio::remove_dir_all(self.writes, &scratch).await;
         result
     }
 
-    async fn fill(&self, pin: &Release, scratch: &Path, cancel: &CancellationToken) -> Result<(), String> {
+    async fn fill(&self, pin: &Release, scratch: &Path, cancel: &CancellationToken, engines: &Engines) -> Result<(), String> {
         let downloads = scratch.join("download");
         let stage = scratch.join("stage");
         fsio::create_dir_all(self.writes, &downloads).await.map_err(text)?;
@@ -319,8 +394,8 @@ impl Installer {
         if cancel.is_cancelled() {
             return Err("Cancelled".into());
         }
-        let target = self.target();
         let marker = self.marker();
+        let source = folder.clone();
         on_lane_wait(self.writes, cancel, move |lane| {
             if !fs::is_file(lane, folder.join(PROGRAM)) {
                 return Err(io::Error::other("Gecko's program is missing."));
@@ -328,11 +403,25 @@ impl Installer {
             // Never follow an archive link when writing Coy's own marker.
             use std::io::Write;
             fs::File::create_new(lane, folder.join(MARKER))?.write_all(marker.as_bytes())?;
-            discard(lane, &target)?;
-            fs::rename(lane, folder, target)
+            Ok::<_, io::Error>(())
         })
         .await
         .map_err(text)?
+        .map_err(text)?;
+        let _hold = engines.hold().await.map_err(|_| "The core is stopping.")?;
+        once_let_go(|| {
+            let target = self.target();
+            let folder = source.clone();
+            async {
+                on_lane_wait(self.writes, cancel, move |lane| {
+                    discard(lane, &target)?;
+                    fs::rename(lane, folder, target)
+                })
+                .await
+                .map_err(io::Error::other)?
+            }
+        })
+        .await
         .map_err(text)
     }
 }

@@ -411,7 +411,10 @@ struct Inner {
     installed: Arc<AtomicBool>,
 }
 
+pub(crate) use gecko::DocumentEngine;
+
 pub struct EngineSupervisor {
+    documents: std::sync::OnceLock<mixdog_exthost::RenderBrowser>,
     here: Arc<Inner>,
     web: Arc<Inner>,
     gecko: Arc<Inner>,
@@ -475,7 +478,17 @@ impl EngineSupervisor {
         let gecko = one(BrowserSurfaceEngine::Gecko, folder.join("gecko").join("profile"));
         let agent = one(BrowserSurfaceEngine::Agent, folder.join("agent/profile"));
         let agent_gecko = one(BrowserSurfaceEngine::AgentGecko, folder.join("agent-gecko/profile"));
-        Arc::new(Self { here, web, gecko, agent, agent_gecko, installer, directory: Default::default(), sign_ins: Default::default() })
+        Arc::new(Self {
+            here,
+            web,
+            gecko,
+            agent,
+            agent_gecko,
+            installer,
+            documents: Default::default(),
+            directory: Default::default(),
+            sign_ins: Default::default(),
+        })
     }
 
     /// The runs there are now.
@@ -982,12 +995,12 @@ impl DomainService for EngineSupervisor {
             let installer = self.installer.as_ref().ok_or(NoPage::NotServing)?;
             // Removal holds the engine until its files are gone, even if the connection closes during the deletion.
             let status = if method == gecko::REMOVE {
-                let (installer, engine) = (installer.clone(), self.gecko.clone());
-                mixdog_rt::spawn("gecko-remove", TaskClass::Work, async move { installer.call(gecko::REMOVE, &engine).await })
+                let (installer, engines) = (installer.clone(), gecko::Engines::of(self));
+                mixdog_rt::spawn("gecko-remove", TaskClass::Work, async move { installer.call(gecko::REMOVE, &engines).await })
                     .await
                     .map_err(|_| NoPage::NotServing)??
             } else {
-                installer.call(method, &self.gecko).await?
+                installer.call(method, &gecko::Engines::of(self)).await?
             };
             return Ok(Reply::Value(json!(status)));
         }

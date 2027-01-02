@@ -73,6 +73,19 @@ pub enum Trouble {
     TooLarge,
     /// The shell that was asked for is not installed.
     NoShell,
+    /// Neither Microsoft Office nor LibreOffice is there to make pages of a document.
+    NoOffice,
+    /// The document opens with a password, and none was given.
+    Protected,
+    WrongPassword,
+    /// The document has a password, and no page can be made of it with one either.
+    Locked,
+    /// Microsoft Office alone opens a document that is protected in this way.
+    NeedsOffice,
+    /// What the document is protected with is damaged.
+    Broken,
+    /// No page could be made of the document, in the core's own words, which are English.
+    NoPages(SharedString),
     /// The core did not take it, and gave no reason that a person could do something with. The log has it.
     Refused,
     /// The system refused in a way that has no name here, in its own words, which are English.
@@ -112,7 +125,10 @@ impl Trouble {
     /// By the code of a `domainError` and what stands with it.
     fn told(data: &Value) -> Option<Trouble> {
         let message = data["message"].as_str().unwrap_or_default();
-        let trouble = Trouble::coded(data["code"].as_str()?, message)?;
+        let code = data["code"].as_str()?;
+        // Of a kind of file that the core makes no pages of there is nothing more to say.
+        let is_of_pages = data["domain"] == "document" && code != "NO_PREVIEW_FOR_TYPE";
+        let trouble = Trouble::coded(code, message).or_else(|| is_of_pages.then(|| Trouble::NoPages(message.trim().to_owned().into())))?;
         // That it was not brought back has no code of its own.
         let listed = message.split_once("Not restored: ").map(|(_, files)| files.trim_end_matches('.'));
         if listed.is_none() && !message.trim_end_matches('.').ends_with("could not be restored") {
@@ -147,6 +163,14 @@ impl Trouble {
             "OUTPUT_TOO_LARGE" => Trouble::TooMuch,
             "FILE_TOO_LARGE" => Trouble::TooLarge,
             "UNKNOWN_PROFILE" => Trouble::NoShell,
+            "OFFICE_PREVIEW_UNAVAILABLE" => Trouble::NoOffice,
+            "OFFICE_PREVIEW_PASSWORD_PROTECTED" => Trouble::Protected,
+            "OFFICE_PREVIEW_WRONG_PASSWORD" => Trouble::WrongPassword,
+            "OFFICE_PREVIEW_PASSWORD_UNSUPPORTED" => Trouble::Locked,
+            // A PDF with a password has no code of its own, and the core takes none for it.
+            "FAILED" if message == "No password given" => Trouble::Locked,
+            "OFFICE_PREVIEW_PASSWORD_NEEDS_OFFICE" => Trouble::NeedsOffice,
+            "OFFICE_PREVIEW_PASSWORD_CORRUPT" => Trouble::Broken,
             "COMMAND_FAILED" => Trouble::Git(said()),
             "io" | "IO_ERROR" => Trouble::System(said()),
             // The system has more names than those that say something to a person.
@@ -161,10 +185,10 @@ impl Trouble {
         t(cx, self.key())
     }
 
-    /// What the system or Git said, in English, where that says more than the sentence.
+    /// What the system, Git or the core said, in English, where that says more than the sentence.
     pub fn detail(&self) -> Option<SharedString> {
         match self {
-            Trouble::System(said) | Trouble::Git(said) => Some(said.clone()).filter(|said| !said.is_empty()),
+            Trouble::System(said) | Trouble::Git(said) | Trouble::NoPages(said) => Some(said.clone()).filter(|said| !said.is_empty()),
             Trouble::Damaged { because, .. } => because.detail(),
             _ => None,
         }
@@ -198,6 +222,13 @@ impl Trouble {
             Trouble::TooMuch => "This change is too large to display here.",
             Trouble::TooLarge => "This file is larger than 20 MB, so it is not shown here.",
             Trouble::NoShell => "This shell is not installed on this computer.",
+            Trouble::NoOffice => "Microsoft Office or LibreOffice is needed to show this file.",
+            Trouble::Protected => "This document is protected with a password.",
+            Trouble::WrongPassword => "The password is not correct.",
+            Trouble::Locked => "This file is password-protected and can't be previewed.",
+            Trouble::NeedsOffice => "Previewing this password-protected file needs Microsoft Office.",
+            Trouble::Broken => "The file is damaged.",
+            Trouble::NoPages(_) => "Preview is unavailable for this file.",
             Trouble::Refused => "Coy could not do it.",
             Trouble::System(_) => "The system could not do it.",
             Trouble::Git(_) => "Git could not do it.",
@@ -252,6 +283,26 @@ pub enum ReadOnly {
     Encoding,
     /// Longer than [`WRITTEN`].
     Size,
+}
+
+/// A page of a document as a picture, and what the document was when it was drawn.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentPage {
+    /// When the PDF was written that it is drawn from, and its size. The core makes that PDF anew of a document that has changed.
+    pub mtime_ms: f64,
+    pub size: u64,
+    pub page_count: usize,
+    /// The one that was asked for.
+    pub pages: Vec<PagePicture>,
+}
+
+#[derive(Deserialize)]
+pub struct PagePicture {
+    pub width: u32,
+    pub height: u32,
+    /// A PNG.
+    pub base64: String,
 }
 
 /// The longest text that the core writes, and that it takes to compare with (`CONTENT_MAX_UNITS`). It counts as JavaScript does. When it
@@ -401,6 +452,24 @@ impl Disk {
     pub fn picture(&self, path: &FilePath) -> impl Future<Output = Answer<Vec<u8>>> + Send + 'static + use<> {
         let (client, params) = (self.core.client.clone(), self.at(path));
         self.run(async move { in_parts(&client, "projectFs/previewRange", params).await?.ok_or(Trouble::Missing) })
+    }
+
+    /// A page of a document, from 0 on, as a picture of at most `width` points across. The first call for a document can take many seconds, for an
+    /// office program is started.
+    pub fn document_page(
+        &self,
+        path: &FilePath,
+        page: usize,
+        width: u32,
+        password: Option<&str>,
+    ) -> impl Future<Output = Answer<DocumentPage>> + Send + 'static + use<> {
+        const METHOD: &str = "document/previewPages";
+        let mut options = json!({ "pages": [page + 1], "maxWidth": width });
+        if let Some(password) = password {
+            options["password"] = json!(password);
+        }
+        let (client, params) = (self.core.client.clone(), self.at_with(path, json!({ "options": options })));
+        self.run(async move { read(METHOD, call(&client, METHOD, params).await?) })
     }
 
     /// How the project wants the file edited, as the core gives it (`editorcfg.rs`).
@@ -669,6 +738,12 @@ mod tests {
             ("FILE_TOO_LARGE", TooLarge),
             ("CWD_NOT_FOUND", Missing),
             ("UNKNOWN_PROFILE", NoShell),
+            ("OFFICE_PREVIEW_UNAVAILABLE", NoOffice),
+            ("OFFICE_PREVIEW_PASSWORD_PROTECTED", Protected),
+            ("OFFICE_PREVIEW_WRONG_PASSWORD", WrongPassword),
+            ("OFFICE_PREVIEW_PASSWORD_UNSUPPORTED", Locked),
+            ("OFFICE_PREVIEW_PASSWORD_NEEDS_OFFICE", NeedsOffice),
+            ("OFFICE_PREVIEW_PASSWORD_CORRUPT", Broken),
             // And those that come with older calls, or seldom.
             ("notAFile", NotAFile),
             ("notADirectory", NotAFolder),
@@ -695,6 +770,17 @@ mod tests {
         assert_eq!(refused(json!({ "reason": "invalidParams", "path": "x.params", "expected": "missing field `root`" })), Trouble::Refused);
         assert_eq!(refused(json!({ "reason": "methodNotFound", "method": "nope" })), Trouble::Refused);
         assert_eq!(Trouble::of(&ClientError::ConnectionLost), Trouble::Unreachable);
+    }
+
+    #[test]
+    fn what_has_no_code_of_its_own_is_told_in_the_cores_words() {
+        let of = |code: &str, message: Value| refused(json!({ "reason": "domainError", "domain": "document", "code": code, "message": message }));
+        assert_eq!(of("FAILED", json!("Invalid PDF structure.")), Trouble::NoPages("Invalid PDF structure.".into()));
+        assert_eq!(of("FAILED", json!("No password given")), Trouble::Locked);
+        assert_eq!(of("HOST_EXITED", Value::Null).detail(), None);
+        assert_eq!(of("ENOENT", json!("ENOENT: no such file or directory")), Trouble::Missing);
+        assert_eq!(of("NO_PREVIEW_FOR_TYPE", json!("This file type has no built-in document preview.")), Trouble::Refused);
+        assert_eq!(coded("FAILED", "why"), Trouble::Refused, "another part of the core");
     }
 
     #[test]
@@ -738,7 +824,7 @@ mod tests {
     #[test]
     fn every_trouble_has_words_in_every_catalog() {
         use Trouble::*;
-        let others = [Unreachable, Unknown, Outside, Changed("".into()), Damaged { files: Vec::new(), because: Box::new(Full) }, NoGit];
+        let others = [Unreachable, Unknown, Outside, Changed("".into()), NoPages("".into()), Damaged { files: Vec::new(), because: Box::new(Full) }, NoGit];
         let missing = untranslated(codes().iter().map(|(_, trouble)| trouble).chain(&others).map(Trouble::key));
         assert!(missing.is_empty(), "{missing:#?}");
     }

@@ -140,3 +140,46 @@ scripts keep the page that is there, however Gecko says that the load has ended:
 scheme that Gecko would hand to another program (`mailto:`, `vscode:`) is handed to nobody: the scripts tell it with `leads` as well, and the desktop asks
 the person. `file:`, `chrome:`, `resource:`, `moz-extension:` and `about:` but for `about:blank` are not loaded for a page at all. Nor does `leads`
 tell of an `about:` address: it is Gecko's own page for one that failed, and `missing` says what failed.
+
+## Layout (ADR 0067)
+
+`--layout <Gecko folder>` has its own throwaway profile under `--user-data-dir`, or in the system's temporary folder. It uses the same `Gecko` fence,
+application, proxy port and `COY` handshake as pages. Only this start sets `COY_GECKO_LAYOUT=1`. It enables printing and uses `CoyLayout` in place of the
+page actor. The core holds the program's input pipe open. A helper owns the temporary folder and removes it when its pipe closes, even if the program
+is killed. On Linux the helper has a process group of its own, as does the guard of the Gecko processes.
+
+After `ready` the program says `DevTools listening on ws://127.0.0.1:<port>/<key>` on standard error. Both the port and the 64 hex digits are new,
+not those of the scripts. Only that path upgrades. A WebSocket owns its contexts, targets, flat sessions and print streams. A target's name also names
+its session and main frame. A dropped connection disposes its contexts just as an explicit disposal does.
+
+These are all the calls, with the fields of `mixdog-office-author`. Other methods get error `-32601`.
+
+- `Target.createBrowserContext`, `Target.disposeBrowserContext`, `Target.createTarget` (about:blank), `Target.attachToTarget`, `Target.closeTarget`.
+- `Page.enable`, `Page.setLifecycleEventsEnabled`, `Page.getFrameTree`, `Page.navigate`, `Page.captureScreenshot` (PNG), `Page.printToPDF` (stream).
+- `Emulation.setDeviceMetricsOverride`, `Emulation.setTouchEmulationEnabled` (off), `Emulation.setEmulatedMedia`,
+  `Emulation.setDefaultBackgroundColorOverride` (transparent or reset).
+- `Runtime.evaluate` (by value, awaiting promises), `IO.read`, `IO.close`.
+
+`Page.navigate` waits for the top load and reapplies the medium. It reports `DOMContentLoaded` and `load` together, with the frame and a fresh loader.
+The `document.open/write/close` expression of `Page.set_content` gets a `load` after writing. These are not timings of intermediate states.
+
+On the scripts' line `create` carries a `target`, `container` (a fresh numeric userContextId) and `key`, `close` a `target`, `dispose` a `container`.
+Disposal closes the remaining windows and clears that origin attribute's cookies and storage. Navigation, metrics, media, evaluation, capture and print
+use their method names as `type`, with `target` and the needed parameters. Each command has its own `id`; `layout` with the same `id` answers it,
+with an `error` on failure. Calls of different connections need not finish in order.
+
+The 1 MiB limit still holds. The program creates empty files with random names in the frame folder, keeps their handles and gives the scripts paths:
+
+- `input` for every expression, including the HTML of `document.write`, is UTF-8. Evaluation's `output` is the UTF-8 JSON result or exception.
+- A picture's `output` starts with width and height as two native 32-bit unsigned integers. Straight RGBA follows, row by row, with no gaps.
+  The browser is transparent. The device ratio is an override, not window zoom. `drawSnapshot` takes the scale and, for large pictures, horizontal
+  strips. Rust checks the size and length and encodes the PNG. The limit is 16384 on either side and 100 million pixels in all.
+- A print's `output` receives Gecko's PDF stream directly. The scripts supply a hidden browser for the static clone. No printer or file picker is used.
+  `IO.read` takes up to 512 KiB at a time and returns base64. `IO.close`, closing the target or disposing the context releases the file.
+
+Gecko need not truncate any file. Rust removes the others after each call, including on errors. A result never names a file for Rust to open.
+
+The proxy in this mode has no route to the web. The parent adds `X-Coy-Document` with the container key to requests for `http://document.coy/` alone.
+Only a GET with that key can name the registered HTML or a picture, font or text stylesheet, at most 64 MiB. No tunnels, upgrades or ranges.
+`file:///` becomes `http://document.coy/` before navigation and in resource references in HTML and CSS. The proxy decodes a path only when opening it.
+The reverse substitution in evaluation results keeps escapes intact. Thus the core can read the original pictures and refuses relative links as file links.

@@ -20,7 +20,7 @@ The model designs; the runtime converts and measures. Write HTML/CSS for the act
 
 ## 0. Route by task
 
-- **New deck / rebuild** — one `author` call: HTML slides in `script` by default (`references/html.md`), or pptxgenjs (`references/script.md`) when kit devices are wanted or no local browser exists; never assemble new decks from `batch`. Done when `author` returns `audit.status: 'pass'` (or `'warn'` with reviewed warnings) and `render` returns pages + `reviewToken`.
+- **New deck / rebuild** — one `author` call: HTML slides in `script` by default (`references/html.md`), or pptxgenjs (`references/script.md`) when kit devices are wanted or the user has not installed the Gecko engine; never assemble new decks from `batch`. Done when `author` returns `audit.status: 'pass'` (or `'warn'` with reviewed warnings) and `render` returns pages + `reviewToken`.
 - **Existing deck** — template fill, partial rewrite, reorder, merge: `open` (returns initial snapshot; `snapshot` only to page/query) → `batch` slide/shape ops (§4). Read-only leaves the user's folder unchanged (working copy on first edit; previews in session data; unmodified copy removed on `close`). New pages duplicate a source page, never runtime-composed. Done when every `batch` returns its own `audit` for edited slides.
 - **Read / extract** — `open` + paged `snapshot` (`pages:[…]` or `cursor:`), or `${COY_SKILL_NODE} "${COY_SKILL_DIR}/scripts/source-extract.mjs" <file>` for blocks prefixed `[slide 4]`, `[p3]`, `[Sheet1!B4]`, `[line 42]`.
 

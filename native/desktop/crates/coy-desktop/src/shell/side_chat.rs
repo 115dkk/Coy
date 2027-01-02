@@ -26,6 +26,11 @@ pub fn show_providers(window: &mut Window, cx: &mut App) {
     later(window, cx, |shell, _, cx| shell.show_settings(Category::Providers, cx));
 }
 
+/// Shows the skills, where LibreOffice has its line.
+pub fn show_extensions(window: &mut Window, cx: &mut App) {
+    later(window, cx, |shell, _, cx| shell.show_settings(Category::Extensions, cx));
+}
+
 impl Shell {
     /// Shows the chat beside the conversation of this field. A question for it is on its way then, whatever becomes of the tab.
     pub(super) fn ask_beside(&mut self, composer: &Entity<Composer>, question: Option<String>, window: &mut Window, cx: &mut Context<Self>) {

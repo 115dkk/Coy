@@ -20,6 +20,7 @@ fn pool(workers: usize) -> ExtHostPool {
         pending_cap: 64,
         spawn_io: mixdog_rt::testing::tokens().spawn_io,
         render_browser: RenderBrowserConfig {
+            engine: None,
             command: None,
             profile_root: std::env::temp_dir().join("mixdog-exthost-worker-pdf-render-tests"),
             no_sandbox: false,

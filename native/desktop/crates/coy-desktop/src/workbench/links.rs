@@ -7,7 +7,7 @@ use gpui_kit::{App, ClickEvent, Window};
 
 use super::document::{DocumentKey, Open, Spot};
 use super::folder::FilePath;
-use super::page;
+use super::{file, page};
 
 /// Goes where a link of an answer leads. With Ctrl a page opens in the person's browser.
 pub fn follow(url: &str, event: &ClickEvent, window: &mut Window, cx: &mut App) {
@@ -65,14 +65,19 @@ fn unescaped(path: &str) -> String {
     String::from_utf8(bytes).unwrap_or_else(|_| path.to_owned())
 }
 
-/// Whether a piece of code is the path of a file beyond doubt: it has a folder or a line, and a name with an ending.
+/// Whether a piece of code is the path of a file beyond doubt: it has a folder or a line, and a name with an ending. A document or a picture needs
+/// its name alone, for nothing else in code is called `report.docx`.
 fn names_file(code: &str) -> bool {
     let (path, at) = placed(code);
     let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    let speaks_for_itself = !name.starts_with('.') && (file::has_pages(name) || file::is_picture(name));
+    // A name of Korean words has spaces. One of English words could be a command just as well.
+    let spaced = speaks_for_itself && !path.is_ascii() && !path.contains(" -");
     let ending = name.rsplit_once('.').is_some_and(|(_, ending)| (1..=8).contains(&ending.len()) && ending.chars().all(|c| c.is_ascii_alphanumeric()));
-    let plain = path.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '\\' | '.' | '-' | '_' | '@' | '+' | ':'));
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '/' | '\\' | '.' | '-' | '_' | '@' | '+' | ':') || spaced && matches!(c, ' ' | '(' | ')' | ',');
+    let plain = path.chars().all(in_name);
     let numbers = path.chars().all(|c| c.is_ascii_digit() || matches!(c, '/' | '.'));
-    ending && plain && !numbers && !path.contains("//") && (at.is_some() || path.len() > name.len()) && target(code).is_some()
+    ending && plain && !numbers && !path.contains("//") && (at.is_some() || path.len() > name.len() || speaks_for_itself) && target(code).is_some()
 }
 
 /// Makes links of the paths that stand in code, and of the addresses of this computer if Coy shows their `pages`. Blocks of code stay as they are, and so does code that is in a link already.
@@ -153,9 +158,16 @@ mod tests {
         assert_eq!(linked("`settings.rs:3`과 `a/b.toml`", true), "[`settings.rs:3`](<settings.rs:3>)과 [`a/b.toml`](<a/b.toml>)");
         assert_eq!(linked("`localhost:3000`에서 봅니다.", true), "[`localhost:3000`](<http://localhost:3000/>)에서 봅니다.");
         assert_eq!(linked("Open `http://127.0.0.1:5173/a`", true), "Open [`http://127.0.0.1:5173/a`](<http://127.0.0.1:5173/a>)");
+        assert_eq!(linked("`report.docx`로 만들었습니다.", true), "[`report.docx`](<report.docx>)로 만들었습니다.");
+        assert_eq!(linked("`민원 현황 (최종).pptx`", true), "[`민원 현황 (최종).pptx`](<민원 현황 (최종).pptx>)");
+        assert_eq!(linked("`chart.png`", true), "[`chart.png`](<chart.png>)");
         assert!(matches!(linked("`localhost:3000`", false), Cow::Borrowed(_)), "without an engine it is code as before");
         let as_they_are = [
             "`settings.rs`",
+            "`open report.docx`",
+            "`pandoc 초안.md -o 보고서.docx`",
+            "`*.docx`",
+            "`.docx`",
             "`and/or`",
             "`Config::default()`",
             "`1.2/3.4`",

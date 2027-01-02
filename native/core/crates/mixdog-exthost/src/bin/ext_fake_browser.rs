@@ -14,6 +14,11 @@ fn main() {
     let mode = args.next().unwrap_or_default();
     match mode.as_str() {
         "endpoint" => endpoint(),
+        "layout" => {
+            assert!(args.next().is_some_and(|s| s.starts_with("--user-data-dir=")));
+            assert!(args.next().is_none());
+            endpoint();
+        }
         "silent" => {
             say("some startup noise, and no endpoint line\n");
             record_pid(args.next());

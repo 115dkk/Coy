@@ -127,7 +127,8 @@ fn the_text_and_current_matrices_place_the_item() {
 
 #[test]
 fn text_of_an_embedded_truetype_program_is_read_through_its_character_map() {
-    let program = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/standard_fonts/LiberationSans-Regular.ttf")).expect("the tracked font");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/standard_fonts/LiberationSans-Regular.ttf");
+    let program = mixdog_fsio::read(&mixdog_fsio::Unlaned, path).expect("the tracked font");
     let extra = vec![
         (
             6,

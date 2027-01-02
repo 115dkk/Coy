@@ -1,6 +1,6 @@
 # HTML route (Word)
 
-The default route for a new designed Word document: the model writes HTML/CSS for the content, without selecting a preset, and passes it as `author`'s `script`. A local Chrome or Edge lays it out at the printable width of its `@page` sheet. The runtime maps computed type, spacing, fills, rules, and widths to native Word paragraphs, runs, headings, lists, tables, and pictures. Text stays editable, not a screenshot. Word flows differently from a browser: the supported mappings below and the converted-page comparison define what can be delivered.
+The default route for a new designed Word document: the model writes HTML/CSS for the content, without selecting a preset, and passes it as `author`'s `script`. Coy's Gecko engine lays it out at the printable width of its `@page` sheet. The runtime maps computed type, spacing, fills, rules, and widths to native Word paragraphs, runs, headings, lists, tables, and pictures. Text stays editable, not a screenshot. Word flows differently from a browser: the supported mappings below and the converted-page comparison define what can be delivered.
 
 ## 1. The call
 

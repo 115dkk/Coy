@@ -1,5 +1,6 @@
 //! The Gecko engine in the settings (docs/adr/0040). On the page Browser, below the switch for websites in tabs: whether it is on this computer, its
-//! download and its removal, and the sites that open with it. On the page About: whose it is. Where it cannot be had, nothing of this is there.
+//! download and its removal, and the sites that open with it. In the list of the documents' skills: the same without the sites (docs/adr/0067). On the
+//! page About: whose it is. Where it cannot be had, nothing of this is there.
 
 use coy_i18n::Arg;
 use gpui_kit::component::{IconName, h_flex, v_flex};
@@ -17,6 +18,7 @@ use crate::workbench::side::{reachable, small_button};
 
 const TITLE: &str = "Gecko engine";
 const HELP: &str = "For sites that the standard engine cannot show";
+const NEEDED_TO_DESIGN_DOCUMENTS: &str = "Needed to design new Word, PowerPoint and Excel documents.";
 const SITES: &str = "Sites that open with it";
 const WHOSE: &str = "The Gecko engine is made by Mozilla.";
 /// The licence by its short name, which is the same in every language.
@@ -31,21 +33,31 @@ fn source_of(version: &str) -> Option<String> {
 /// The row on the page Browser.
 pub fn row(app: &AppTheme, cx: &mut App) -> Option<AnyElement> {
     let stands = Gecko::stands(cx);
-    if stands == Stands::Never {
+    let row = v_flex().w_full().py(px(14.)).gap(px(12.)).border_b_1().border_color(app.border_muted);
+    Some(row.child(head(&stands, HELP, app, cx)?).children(sites(&stands, app, cx)).into_any_element())
+}
+
+/// The line among the documents' skills.
+pub fn line(last: bool, app: &AppTheme, cx: &mut App) -> Option<AnyElement> {
+    let head = head(&Gecko::stands(cx), NEEDED_TO_DESIGN_DOCUMENTS, app, cx)?;
+    Some(div().w_full().py(px(12.)).when(!last, |line| line.border_b_1().border_color(app.border_muted)).child(head).into_any_element())
+}
+
+/// What it is and how it stands, with what can be done with it; `help` says what it is for in this place.
+fn head(stands: &Stands, help: &'static str, app: &AppTheme, cx: &mut App) -> Option<Div> {
+    if *stands == Stands::Never {
         return None;
     }
     // What did not work takes the place of what it is for, with the words of the core below it.
-    let (help, why) = match &stands {
+    let (help, why) = match stands {
         Stands::Failed(why) => (FAILED, Some(why.clone())),
-        _ => (HELP, Gecko::shared(cx).read(cx).trouble()),
+        _ => (help, Gecko::shared(cx).read(cx).trouble()),
     };
     let why = why.filter(|why| !why.trim().is_empty()).map(|why| widgets::muted(why, app));
     let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, TITLE));
     let words = v_flex().flex_1().min_w(px(180.)).gap(px(4.)).child(title).child(widgets::muted(t(cx, help), app)).children(why);
     // Where the page is too narrow for both, how it stands goes under what it is for.
-    let head = h_flex().w_full().flex_wrap().gap_x(px(24.)).gap_y(px(10.)).child(words).children(control(&stands, app, cx));
-    let row = v_flex().w_full().py(px(14.)).gap(px(12.)).border_b_1().border_color(app.border_muted);
-    Some(row.child(head).children(sites(&stands, app, cx)).into_any_element())
+    Some(h_flex().w_full().flex_wrap().gap_x(px(24.)).gap_y(px(10.)).child(words).children(control(stands, app, cx)))
 }
 
 /// How it stands, and the one button that goes with that.

@@ -5284,11 +5284,11 @@ dependencies = [
  "windows-sys 0.101.0",
  "windows-sys 0.61.2",
  "winnow 1.0.5",
+ "write-fonts",
  "writeable",
  "yoke",
  "zbus_utils",
  "zerocopy",
- "zerofrom",
  "zeroize",
  "zerotrie",
  "zerovec",
@@ -10403,6 +10403,19 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "write-fonts"
+version = "0.56.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "944049531d52f9002812ea9de23ec8aa4e9577a7bee6869a1d0f297c679817ea"
+dependencies = [
+ "font-types 0.12.7",
+ "indexmap",
+ "kurbo 0.13.2",
+ "log",
+ "read-fonts 0.47.0",
+]
 
 [[package]]
 name = "write16"

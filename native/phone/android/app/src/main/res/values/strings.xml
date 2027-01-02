@@ -538,6 +538,7 @@
     <string name="core_disabled">Disabled</string>
     <string name="core_document_reading">Document reading</string>
     <string name="core_document_work">Document work</string>
+    <string name="core_documents">Documents</string>
     <string name="core_download_and_run_ai_models_on_this_device">Download and run AI models on this device.</string>
     <string name="core_downloading_the_memory_database_for_the_first_time_this">Downloading the memory database for the first time. This can take a few minutes.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">Each check is one more request to the provider of the model that you choose, with the call\'s arguments and your latest messages.</string>
@@ -723,6 +724,8 @@
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s instructions return to the built-in text. Your edits are removed.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s” says again what Coy ships. Your changes are deleted.</string>
     <string name="core_name_will_be_removed">%1$s will be removed.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_install_it">Needed to see the pages of documents. Install it with the package manager of your distribution.</string>
+    <string name="core_needed_to_see_the_pages_of_documents_where_microsoft">Needed to see the pages of documents where Microsoft Office is not installed.</string>
     <string name="core_network">Network</string>
     <string name="core_never">Never</string>
     <string name="core_new_tasks_start_with_ultracode">New tasks start with ultracode</string>

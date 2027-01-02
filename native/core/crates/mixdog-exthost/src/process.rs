@@ -44,7 +44,7 @@ use crate::shared::Slot;
 
 pub(crate) struct Proc {
     pub(crate) child: Child,
-    pub(crate) containment: Containment,
+    pub(crate) containment: Arc<Containment>,
 }
 
 /// Spawns `program args…` with piped stdio under containment. Runs on the io-spawn lane; `rt` is
@@ -60,7 +60,7 @@ pub(crate) fn spawn_command(program: &Path, args: &[OsString], envs: &[(&str, &s
 fn spawn_contained(mut command: Command) -> Result<Proc, (std::io::Error, Option<Child>)> {
     let mut child = command.spawn().map_err(|error| (error, None))?;
     match Containment::attach(&child) {
-        Ok(containment) => Ok(Proc { child, containment }),
+        Ok(containment) => Ok(Proc { child, containment: Arc::new(containment) }),
         Err(error) => {
             let _ = child.start_kill();
             Err((error, Some(child)))
@@ -97,7 +97,7 @@ fn worker_command(program: &Path, args: &[OsString], envs: &[(&str, &str)]) -> C
 /// A child as its owner (`owner::Owner`) drives it: the real [`ChildOps`].
 pub(crate) struct ProcOps {
     child: Child,
-    containment: Containment,
+    containment: Arc<Containment>,
     #[cfg(unix)]
     exits: ChildExits,
     /// Windows has no SIGCHLD: the owner learns of the exit by waiting on the child itself, and

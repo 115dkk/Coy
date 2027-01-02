@@ -351,7 +351,7 @@ impl View {
             _ => {}
         }
         match body {
-            Body::Ready { .. } | Body::Connected { .. } | Body::Done { .. } | Body::Closed => return Err(()),
+            Body::Layout { .. } | Body::Ready { .. } | Body::Connected { .. } | Body::Done { .. } | Body::Closed => return Err(()),
             Body::Frame { number, capture, width, height, x, y, w, h } => {
                 if width > MAX.0 || height > MAX.1 || number <= self.last.get() || self.pending.get().is_some() {
                     return Err(());

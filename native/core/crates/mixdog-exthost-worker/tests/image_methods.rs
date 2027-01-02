@@ -25,7 +25,12 @@ fn pool() -> ExtHostPool {
         workers: 1,
         pending_cap: 64,
         spawn_io: mixdog_rt::testing::tokens().spawn_io,
-        render_browser: RenderBrowserConfig { command: None, profile_root: std::env::temp_dir().join("mixdog-exthost-worker-image-tests"), no_sandbox: false },
+        render_browser: RenderBrowserConfig {
+            engine: None,
+            command: None,
+            profile_root: std::env::temp_dir().join("mixdog-exthost-worker-image-tests"),
+            no_sandbox: false,
+        },
     })
     .expect("the pool starts")
 }

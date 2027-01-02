@@ -91,7 +91,7 @@ mod ways_on;
 
 pub use dictation::{dictate, dictate_into, name_of_field, take_spoken};
 pub use import_talks::show_sessions;
-pub use side_chat::{conversation_title, put_into_message, show_providers};
+pub use side_chat::{conversation_title, put_into_message, show_extensions, show_providers};
 pub use task_folders::{
     delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, open_worked_session, session_in, title_of_folder, worker_of,
 };

@@ -46,8 +46,10 @@ invent a page. `settings` opens Settings where the user left it.
 - `mcp` → MCP: servers, user sign-in and which agents have them.
 - `agents` → Agents: Lead plugins, built-ins, sub-agents, their models and
   fallbacks, and When a safeguard stops an answer (`set_when_stopped`).
-- `skills` or `plugins` → Skills and plugins: user and built-in skills,
-  marketplaces, plugins and agent assignments.
+- `skills` or `plugins` → Skills and plugins: user and built-in skills, with
+  switches for Documents (Word, Excel, PowerPoint, PDF, Hangul; there too the
+  Gecko engine to design new ones and LibreOffice to see their pages), Images
+  and video, and code-tidy; marketplaces, plugins and agent assignments.
 - `notifications` → Notifications: events, quiet hours, taskbar flash and a
   test notification.
 - `theme` → Appearance: System, Dark or Light, conversation width, message list

@@ -17,6 +17,7 @@ const HEADER: usize = 64 * 1024;
 pub struct Proxy {
     // Only the guest has a street and a house, and a run for comparison with the rule switched off.
     guest: Option<Part>,
+    pub documents: Option<std::sync::Arc<crate::layout::Documents>>,
     refused: Mutex<VecDeque<(String, Why)>>,
 }
 
@@ -137,6 +138,10 @@ impl Proxy {
         Self { guest, ..Self::default() }
     }
 
+    pub fn layout(documents: std::sync::Arc<crate::layout::Documents>) -> Self {
+        Self { documents: Some(documents), ..Self::default() }
+    }
+
     pub fn reason(&self, url: &Url) -> Option<Why> {
         let mut past = self.refused.lock().ok()?;
         let key = authority(url);
@@ -145,6 +150,9 @@ impl Proxy {
     }
 
     pub fn serve(&self, mut client: BufReader<TcpStream>, mut head: Vec<u8>) -> io::Result<()> {
+        if let Some(documents) = &self.documents {
+            return documents.serve(client, head);
+        }
         while !head.ends_with(b"\r\n\r\n") {
             if head.len() >= HEADER || client.by_ref().take((HEADER - head.len()) as u64).read_until(b'\n', &mut head)? == 0 {
                 return Ok(());

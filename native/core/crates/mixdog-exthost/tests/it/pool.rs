@@ -145,6 +145,7 @@ fn config(workers: usize, extra: &[&str]) -> ExtHostConfig {
         pending_cap: 64,
         spawn_io: mixdog_rt::testing::tokens().spawn_io,
         render_browser: RenderBrowserConfig {
+            engine: None,
             command: Some(fake_browser("endpoint", None)),
             profile_root: std::env::temp_dir().join("mixdog-exthost-tests"),
             no_sandbox: false,
@@ -455,6 +456,63 @@ async fn close_with_busy_workers_leaves_no_process_behind() {
         assert!(matches!(outcome, Err(ExtError::HostExited { exit: ExtExit::Code(0) })), "{outcome:?}");
     }
 }
+struct Installed(std::sync::atomic::AtomicBool);
+
+#[async_trait::async_trait]
+impl mixdog_exthost::RenderEngine for Installed {
+    async fn command(&self) -> Result<(PathBuf, Vec<std::ffi::OsString>), String> {
+        if !self.0.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return Err("Install the engine in Settings → Documents.".into());
+        }
+        Ok(fake_browser("layout", None))
+    }
+}
+
+const CHANGING: &str = "The Gecko engine is being changed. Try again in a moment.";
+
+#[tokio::test]
+async fn a_document_lease_keeps_the_engines_words_and_asks_again_after_install_and_pause() {
+    let mut config = config(1, &[]);
+    config.render_browser.command = None;
+    config.render_browser.no_sandbox = true;
+    config.render_browser.engine = Some(std::sync::Arc::new(Installed(false.into())));
+    let pool = ExtHostPool::new(config).unwrap();
+    assert!(!pool.has_render_engine(), "web_fetch needs a full browser");
+    let browser = pool.render_browser();
+    assert_eq!(browser.lease().await.err().as_deref(), Some("Install the engine in Settings → Documents."));
+    let (first, hold) = browser.lease().await.unwrap();
+    let pid = first.rsplit_once('-').unwrap().1.parse().unwrap();
+    assert!(alive(pid).await);
+    let pause = browser.pause().await;
+    assert!(!alive(pid).await);
+    let nested = browser.pause().await;
+    drop(pause);
+    assert_eq!(browser.lease().await.err().as_deref(), Some(CHANGING));
+    drop(hold);
+    drop(nested);
+    assert_ne!(browser.lease().await.unwrap().0, first);
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn a_pause_cancels_a_launch_and_waits_for_the_silent_browser() {
+    let file = pid_file("paused-browser");
+    let mut config = config(1, &[]);
+    config.render_browser.command = Some(fake_browser("silent", Some(&file)));
+    let pool = ExtHostPool::new(config).unwrap();
+    let browser = pool.render_browser();
+    let asking = browser.clone();
+    let waiting = tokio::spawn(async move { asking.lease().await.err() });
+    let pid = helper_pid(&file).await;
+    let _ = std::fs::remove_file(&file);
+    let pause = browser.pause().await;
+    assert!(!alive(pid).await);
+    assert_eq!(waiting.await.unwrap().as_deref(), Some(CHANGING));
+    assert_eq!(browser.endpoint().await.unwrap_err(), CHANGING);
+    drop(pause);
+    pool.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn close_ends_a_browser_that_never_publishes_its_endpoint() {
     let pid_file = pid_file("silent-browser");

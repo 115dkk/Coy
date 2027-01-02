@@ -18,10 +18,14 @@
 //!
 //! Not ported yet (fontkit reads them, so pdf-fonts.mjs is not deletable before they are): WOFF, WOFF2 and dfont files.
 
+mod collection;
+#[cfg(test)]
+mod face_tests;
 pub mod standard;
 mod subset_cff;
 mod subset_glyf;
 mod tounicode;
+mod variable;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -29,6 +33,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mixdog_fonts::face::Face;
+use mixdog_fonts::install::FontDirs;
+use mixdog_fonts::provision::NOTO_FONTS;
 use mixdog_fonts::shape;
 use mixdog_fsio::ReadProof;
 
@@ -159,6 +165,7 @@ pub struct EmbeddedFace {
     italic: bool,
     /// The advance of each glyph with a metric in `hmtx`; the later glyphs have the last one.
     advances: Vec<u16>,
+    instance: Option<variable::Instance>,
     state: Mutex<State>,
 }
 
@@ -169,34 +176,39 @@ impl fmt::Debug for EmbeddedFace {
 }
 
 impl EmbeddedFace {
-    /// Reads a font file. A collection (`.ttc`) and a file that is not a font are refused with the text pdf-lib gives.
+    /// Reads a font file, choosing the first regular face when there is no text to match.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, EmbedError> {
-        match bytes.get(..4) {
-            Some(b"true" | b"OTTO" | [0, 1, 0, 0]) => {}
-            // fontkit returns a collection object, which has no subset to make
-            Some(b"ttcf") => {
-                return Err(EmbedError::new("_this.font.createSubset is not a function"));
-            }
+        Self::for_text(bytes, "", 400.0)
+    }
+
+    fn for_text(bytes: Vec<u8>, text: &str, weight: f32) -> Result<Self, EmbedError> {
+        let bytes = match bytes.get(..4) {
+            Some(b"true" | b"OTTO" | [0, 1, 0, 0]) => bytes,
+            Some(b"ttcf") => collection::extract(bytes, text)?,
             Some(b"wOFF" | b"wOF2") => {
                 return Err(EmbedError::new("WOFF and WOFF2 fonts are not supported: embed the TrueType or OpenType file"));
             }
             _ => return Err(EmbedError::new("Unknown font format")),
-        }
-        let data: Arc<[u8]> = Arc::from(bytes);
+        };
+        Self::from_face(Arc::from(bytes), weight)
+    }
+
+    fn from_face(data: Arc<[u8]>, weight: f32) -> Result<Self, EmbedError> {
         let sfnt = Sfnt::parse(&data);
         let head =
             sfnt.table(b"head").filter(|head| head.len() >= 54).ok_or_else(|| EmbedError::new("Cannot read properties of undefined (reading 'unitsPerEm')"))?;
         let face = Face::new(Arc::clone(&data), 0).map_err(|error| EmbedError::new(error.to_string()))?;
         let cff = sfnt.table(b"CFF ").is_some();
-        if !cff && sfnt.table(b"glyf").is_none_or(<[u8]>::is_empty) {
+        if sfnt.table(b"CFF2").is_some() || (!cff && sfnt.table(b"glyf").is_none_or(<[u8]>::is_empty)) {
             return Err(EmbedError::new("The font has no glyph outlines (a glyf or CFF table)"));
         }
         let units_per_em = be_u16(head, 18).filter(|units| *units != 0).ok_or_else(|| EmbedError::new("The font has no units per em"))?;
         let hhea = sfnt.table(b"hhea").unwrap_or(&[]);
         let os2 = sfnt.table(b"OS/2");
         let post = sfnt.table(b"post");
-        let postscript_name = if face.postscript_name.is_empty() { "Font".to_owned() } else { face.postscript_name.clone() };
-        Ok(Self {
+        let instance = if !cff && sfnt.table(b"fvar").is_some() { Some(variable::Instance::new(&data, weight)?) } else { None };
+        let postscript_name = instance.as_ref().map_or_else(|| face.postscript_name.clone(), |instance| instance.name(&face));
+        let mut embedded = Self {
             scale: 1000.0 / f64::from(units_per_em),
             cff,
             ascent: be_i16(hhea, 4).unwrap_or(0),
@@ -209,15 +221,26 @@ impl EmbeddedFace {
             fixed_pitch: post.and_then(|table| be_u32(table, 12)).is_some_and(|fixed| fixed != 0),
             family_class: os2.and_then(|table| be_i16(table, 30)).unwrap_or(0),
             italic: be_u16(head, 44).is_some_and(|style| style & 2 != 0),
-            advances: {
+            advances: if instance.is_some() {
+                Vec::new()
+            } else {
                 let hmtx = sfnt.table(b"hmtx").unwrap_or(&[]);
                 (0..usize::from(be_u16(hhea, 34).unwrap_or(0))).map(|index| be_u16(hmtx, index * 4).unwrap_or(0)).collect()
             },
-            postscript_name,
+            instance,
+            postscript_name: if postscript_name.is_empty() { "Font".to_owned() } else { postscript_name },
             face,
             data,
             state: Mutex::new(State::default()),
-        })
+        };
+        if let Some(instance) = &embedded.instance {
+            let metrics = &instance.metrics;
+            embedded.ascent = metrics.ascent.round() as i16;
+            embedded.descent = metrics.descent.round() as i16;
+            embedded.cap_height = metrics.cap_height.map(|h| h.round() as i16);
+            embedded.x_height = metrics.x_height.map(|h| h.round() as i16);
+        }
+        Ok(embedded)
     }
 
     /// The PostScript name of the face (`Font` when it has none).
@@ -234,9 +257,15 @@ impl EmbeddedFace {
         self.face.has_glyph(character)
     }
 
-    fn advance(&self, glyph: u16) -> f64 {
-        let index = usize::from(glyph).min(self.advances.len().saturating_sub(1));
-        f64::from(self.advances.get(index).copied().unwrap_or(0))
+    fn advances(&self) -> impl Fn(u16) -> f64 + '_ {
+        let widths = self.instance.as_ref().and_then(|instance| instance.widths(&self.data));
+        move |glyph| {
+            if let Some(widths) = &widths {
+                return f64::from(widths.advance_width(skrifa::GlyphId::new(u32::from(glyph))).unwrap_or_default().round());
+            }
+            let index = usize::from(glyph).min(self.advances.len().saturating_sub(1));
+            f64::from(self.advances.get(index).copied().unwrap_or(0))
+        }
     }
 
     /// The glyphs of `text`, laid out by the shaper; the characters each glyph stands for are remembered the first
@@ -252,7 +281,8 @@ impl EmbeddedFace {
         // fontkit shapes the whole string as one run: the script and with it the direction are the first script that is
         // not Common or Inherited, and a right-to-left string comes out in visual order.
         let rtl = shape::runs(text).first().is_some_and(|run| run.rtl);
-        let shaped = match shape::hb_face(&self.face, &[]) {
+        let settings = self.instance.as_ref().map_or(&[][..], |instance| instance.settings.as_slice());
+        let shaped = match shape::hb_face(&self.face, settings) {
             Some(face) => shape::shape_run(&face, text, rtl, 0),
             None => Vec::new(),
         };
@@ -297,7 +327,8 @@ impl EmbeddedFace {
 
     /// `widthOfTextAtSize`: the `hmtx` advances of the laid-out glyphs, scaled to 1000 units to the em.
     pub fn width_of_text_at_size(&self, text: &str, size: f64) -> f64 {
-        let total: f64 = self.layout(text).iter().map(|shaped| self.advance(shaped.glyph) * self.scale).sum();
+        let advance = self.advances();
+        let total: f64 = self.layout(text).iter().map(|shaped| advance(shaped.glyph) * self.scale).sum();
         total * (size / 1000.0)
     }
 
@@ -341,13 +372,13 @@ impl EmbeddedFace {
         flags
     }
 
-    fn descriptor(&self, base_font: &str, program_ref: Ref) -> Dict {
+    fn descriptor(&self, base_font: &str, program_ref: Ref, bbox: [i16; 4]) -> Dict {
         let scale = self.scale;
         let mut descriptor = Dict::new();
         descriptor.set("Type", Obj::name("FontDescriptor"));
         descriptor.set("FontName", Obj::name(base_font));
         descriptor.set("Flags", Obj::Num(self.flags() as f64));
-        descriptor.set("FontBBox", Obj::Array(Arc::new(self.bbox.iter().map(|value| Obj::Num(f64::from(*value) * scale)).collect())));
+        descriptor.set("FontBBox", Obj::Array(Arc::new(bbox.iter().map(|value| Obj::Num(f64::from(*value) * scale)).collect())));
         descriptor.set("ItalicAngle", Obj::Num(self.italic_angle));
         descriptor.set("Ascent", Obj::Num(f64::from(self.ascent) * scale));
         descriptor.set("Descent", Obj::Num(f64::from(self.descent) * scale));
@@ -361,7 +392,8 @@ impl EmbeddedFace {
 
     fn cid_font(&self, base_font: &str, descriptor_ref: Ref, encoded: &[u16]) -> Dict {
         let scale = self.scale;
-        let widths: Vec<Obj> = encoded.iter().map(|glyph| Obj::Num(self.advance(*glyph) * scale)).collect();
+        let advance = self.advances();
+        let widths: Vec<Obj> = encoded.iter().map(|glyph| Obj::Num(advance(*glyph) * scale)).collect();
         let mut w = Vec::new();
         if !widths.is_empty() {
             w.push(Obj::Num(1.0));
@@ -392,8 +424,13 @@ impl EmbeddedFace {
         };
         let mut glyphs: Vec<u16> = std::iter::once(0).chain(encoded.iter().copied()).collect();
         let sfnt = Sfnt::parse(&self.data);
+        let mut bbox = self.bbox;
         let program = if self.cff {
             subset_cff::subset(sfnt.table(b"CFF ").ok_or_else(|| EmbedError::new("The font has no CFF table"))?, &glyphs)?
+        } else if let Some(instance) = &self.instance {
+            let (bytes, bounds) = instance.subset(&self.data, &glyphs)?;
+            bbox = bounds;
+            bytes
         } else {
             subset_glyf::subset(&sfnt, &mut glyphs)?
         };
@@ -403,7 +440,7 @@ impl EmbeddedFace {
             program_dict.set("Subtype", Obj::name("CIDFontType0C"));
         }
         let program_ref = store.register(flate_stream(program_dict, &program));
-        let descriptor_ref = store.register(Obj::Dict(Arc::new(self.descriptor(&base_font, program_ref))));
+        let descriptor_ref = store.register(Obj::Dict(Arc::new(self.descriptor(&base_font, program_ref, bbox))));
         let cid_ref = store.register(Obj::Dict(Arc::new(self.cid_font(&base_font, descriptor_ref, &encoded))));
 
         let unicode: Vec<GlyphUnicode> = encoded
@@ -688,11 +725,21 @@ pub fn embed_bold_font<P: ReadProof>(proof: &P, font: &Font, font_path: &str, te
     if font_path.is_empty() {
         return Font::standard(StandardFontName::HelveticaBold).with_stand_ins();
     }
+    if let Kind::Embedded(regular) = &font.kind
+        && regular.instance.is_some()
+        && regular.face.axes.iter().any(|axis| axis.tag == "wght" && axis.max >= 700.0)
+        && let Ok(bold) = EmbeddedFace::from_face(Arc::clone(&regular.data), 700.0)
+    {
+        return Font::embedded(bold).with_stand_ins();
+    }
     for candidate in bold_companions(font_path) {
         if !mixdog_fsio::exists(proof, &candidate).unwrap_or(false) {
             continue;
         }
-        let Ok(face) = mixdog_fsio::read(proof, &candidate).map_err(|error| EmbedError::new(error.to_string())).and_then(EmbeddedFace::from_bytes) else {
+        let Ok(face) = mixdog_fsio::read(proof, &candidate)
+            .map_err(|error| EmbedError::new(error.to_string()))
+            .and_then(|bytes| EmbeddedFace::for_text(bytes, text, 700.0))
+        else {
             continue;
         };
         let bold = Font::embedded(face);
@@ -748,7 +795,22 @@ impl FontEnv {
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
             "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
         ]);
-        Self { ocr_font: std::env::var("COY_OCR_FONT").ok(), system_fonts: system_fonts.into_iter().map(str::to_owned).collect() }
+        if cfg!(target_os = "linux") {
+            system_fonts.extend([
+                "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            ]);
+        }
+        let mut system_fonts: Vec<_> = system_fonts.into_iter().map(str::to_owned).collect();
+        if let Some(home) = std::env::home_dir() {
+            let user = FontDirs::for_host(&|name| std::env::var(name).ok(), &home).user;
+            let mut fonts = NOTO_FONTS;
+            let order = ["noto-sans-kr", "noto-sans-jp", "noto-sans-sc", "noto-sans-tc"];
+            fonts.sort_by_key(|font| order.iter().position(|id| *id == font.id).unwrap_or(order.len()));
+            system_fonts.extend(fonts.iter().map(|font| user.join(font.file_name).to_string_lossy().into_owned()));
+        }
+        Self { ocr_font: std::env::var("COY_OCR_FONT").ok(), system_fonts }
     }
 }
 /// `path.resolve`: relative to the working directory, `.` and `..` folded away.
@@ -802,10 +864,13 @@ pub fn embed_document_font<P: ReadProof>(proof: &P, env: &FontEnv, request: &Fon
     let mut widest: Option<Font> = None;
     let tried: &[String] = if explicit { &candidates[..1] } else { &candidates };
     for candidate in tried {
-        let font = match mixdog_fsio::read(proof, candidate).map_err(|error| EmbedError::new(error.to_string())).and_then(EmbeddedFace::from_bytes) {
+        let font = match mixdog_fsio::read(proof, candidate)
+            .map_err(|error| EmbedError::new(error.to_string()))
+            .and_then(|bytes| EmbeddedFace::for_text(bytes, request.text, 400.0))
+        {
             Ok(face) => Font::embedded(face),
             Err(error) => {
-                // Collections (.ttc) and damaged files cannot be embedded; an explicit choice reports it, the fallback moves on.
+                // An explicit choice reports a damaged file, the fallback moves on.
                 if explicit {
                     return Err(EmbedError::new(format!("PDF font {candidate} could not be embedded: {error}")));
                 }
