@@ -30,6 +30,18 @@ Mixdog has no auto mode. Its tool policy runs `PreToolUse hook â†’ human gate â†
 
 The first implementation let a failure under `allow` answer the human gate as an `allow` does, which would have run a bot's payment or permanent delete with nobody asked whenever the judge timed out, and arguments can force a failure. A failure now never answers a question, and an `allow` answers only the questions "Allow all actions" may skip. The same review moved the skips onto firmer ground: an MCP tool's read-only annotation is the server's claim, a read-only fetch can carry data out in a URL, a patch is judged by the targets the patch tool itself parses, and an edit to a hidden path can make another tool run something later.
 
+## Amended: an answer on a card is the user's word (2027-01-02)
+
+After a soft denial Coy tells the agent that it may ask the user. The agent did so with `ask_user`, the user chose "Delete the draft", and the judge denied the same call again: it read what the user had typed, and an answer on a card is the result of a tool. The user had to type what they had just approved.
+
+- The judges now get up to three answered cards beside the three latest messages, as far back as the oldest of those messages, and in the order of the conversation. An agent of another provider can go on while its card is open. Its answer then stands where the card was asked, before a message that was sent meanwhile. To sort by time was tried and dropped: a message has the time of the device that sent it, and a slow clock on a phone would put a later "wait" before an earlier "delete".
+- A choice says something about its question only. The judge gets the question with the label and the description of what was chosen, since a label alone ("Yes", "Option A") may say nothing, and is told that the agent wrote them. Whether an answer covers the call stays the judge's decision.
+- A message typed while a card is open answers the card. It is the user's message like any other, and the judge gets it beside all the questions of the card: a "yes" without its question would fit any call.
+- `ask_user` stores the questions and answers as data with its result, and the judges read nothing else. The text of a result would not do: the question stands in it beside the answer, and any command can print such a text. No other tool, no MCP server and no hook sets that data.
+- The judge must not read more than the user could. `ask_user` refuses control characters, characters that are not seen and options of more than one line, all of which a card can show otherwise than they are. A question that is cut for the judge says so. One gap is left: a narrow terminal cuts the description of an option, and the judge gets all of it.
+- The agent writes the questions, so they must not make the judge fail, which by default lets a call through. Where a call and the cards are too long together, the oldest cards are left out, and the judge is told that they are missing: an answer may have been a no.
+- A card that the user closed says nothing. So does what `handoff_user` returns, since a finished step is no permission.
+
 ## Extended (2026-12-22)
 
 ADR 0021 adds the choice of two judges, decision models as the first of them, and what a denial says.

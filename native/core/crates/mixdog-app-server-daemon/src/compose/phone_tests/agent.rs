@@ -24,11 +24,25 @@ fn wanted(message: &Value) -> Option<(String, Value)> {
     Some((tool.to_owned(), serde_json::from_str(args).ok()?))
 }
 
+/// The note of a file that leaves only once the person has agreed on a card, and the card.
+const AGREED: &str = "with consent";
+fn consent(question: &str) -> Value {
+    json!({"questions":[{"question":question,"header":"Send","options":[{"label":"Send","description":"It goes."},{"label":"Keep","description":"It stays."}]}]})
+}
+
 /// The script as a judge of auto mode: nothing over 1000 bytes leaves this computer. It goes by what the core says of the call alone.
+/// For a file with [`AGREED`] it goes by what the person answered.
 fn verdict(message: &Value) -> Option<Value> {
     let text = text_of(message);
     let (call, _) = text.split_once("\n\nDecide on this call.")?;
-    let effect = serde_json::from_str::<Value>(call).ok()?["effect"].clone();
+    let call = serde_json::from_str::<Value>(call).ok()?;
+    if call["arguments"]["note"] == AGREED {
+        let question = format!("Send {}?", call["arguments"]["paths"][0].as_str()?);
+        let yes = json!([{"question":question,"chose":[{"label":"Send","description":"It goes."}],"wrote":""}]);
+        let agreed = call["recent_user_messages"].as_array()?.iter().any(|said| said["questions"] == yes);
+        return Some(if agreed { json!({"decision":"allow"}) } else { json!({"decision":"soft_deny","reason":"nobody agreed"}) });
+    }
+    let effect = call["effect"].clone();
     let large = |file: &&Value| file["bytes"].as_u64().is_some_and(|bytes| bytes > 1000);
     let found = effect["files"].as_array().into_iter().flatten().find(large).filter(|_| effect["leavesThisComputer"] == true);
     Some(match found {
@@ -72,6 +86,8 @@ struct Desk {
     /// The answers to the questions about a tool, in their order, and the questions.
     answers: std::collections::VecDeque<bool>,
     asked: Vec<Value>,
+    /// What is chosen on the next cards of questions.
+    choices: std::collections::VecDeque<&'static str>,
 }
 
 impl Desk {
@@ -89,6 +105,12 @@ impl Desk {
                 self.asked.push(frame["params"].clone());
                 let answer = json!({"jsonrpc":"2.0","id":frame["id"],"result":{"approved":approved}});
                 self.socket.send(Message::text(answer.to_string())).await.unwrap();
+                continue;
+            }
+            if frame["method"] == "item/tool/requestUserInput" {
+                let choice = self.choices.pop_front().unwrap_or_else(|| panic!("a card nobody expects: {frame}"));
+                let result = json!({"approved":true,"answers":[{"selected":[choice]}]});
+                self.socket.send(Message::text(json!({"jsonrpc":"2.0","id":frame["id"],"result":result}).to_string())).await.unwrap();
                 continue;
             }
             return frame;
@@ -227,7 +249,7 @@ impl Alone {
         let doc: Value = serde_json::from_slice(&std::fs::read(crate::discovery::path(&dir.join("runtime"))).unwrap()).unwrap();
         let port = u16::try_from(doc["core"]["rpc"]["port"].as_u64().unwrap()).unwrap();
         let socket = attach(port, doc["endpoints"]["session"]["token"].as_str().unwrap()).await;
-        Desk { socket, next: 0, told: Vec::new(), answers: Default::default(), asked: Vec::new() }
+        Desk { socket, next: 0, told: Vec::new(), answers: Default::default(), asked: Vec::new(), choices: Default::default() }
     }
 
     async fn stop(self) {
@@ -351,6 +373,52 @@ fn a_judge_of_auto_mode_hears_how_much_would_leave_the_computer() {
             assert!(denied.contains("denied by auto mode") && denied.contains(&format!("{} is large", project.join("large.bin").display())), "{denied}");
             desk.say(&thread, &format!("CALL send_to_phone {}", json!({"paths":["small.txt"]}))).await;
             assert!(result(&heard(&mut requests)).starts_with("Offered 1 file to \"Pixel\"."));
+            assert_eq!(desk.transfers().await.len(), 1);
+            alone.stop().await;
+        },
+    );
+}
+
+/// The refusal tells the agent to ask. What the person then chooses on the card reaches the judge, and nothing that only looks like it.
+#[test]
+#[ignore = "integration: the composed core needs MIXDOG_PG_RUNTIME"]
+#[allow(clippy::disallowed_methods, reason = "a test makes files")]
+fn a_judge_of_auto_mode_hears_what_the_person_answered_on_a_card() {
+    crate::compose_test_support::in_child(
+        module_path!(),
+        "a_judge_of_auto_mode_hears_what_the_person_answered_on_a_card",
+        tokio::runtime::Builder::new_multi_thread(),
+        |dir| async move {
+            let project = dir.join("project");
+            std::fs::create_dir(&project).unwrap();
+            for name in ["a.txt", "b.txt"] {
+                std::fs::write(project.join(name), "small").unwrap();
+            }
+            let (base, mut requests) = model().await;
+            let mut alone = without_phones(&dir, Some(&base)).await;
+            let judge = json!({"provider":"custom-test","model":"test-model"});
+            let auto = json!({"enabled":true,"judge":judge,"onJudgeFailure":"block","rules":{"softDeny":["a file leaves"]}});
+            alone.core.real.config.write("autoMode", auto, mixdog_protocol::ConfigWriteMode::Replace).await.unwrap();
+            let mut desk = alone.desk(&dir).await;
+            alone.pair(0, "Pixel").await;
+            let send = |name: &str| format!("CALL send_to_phone {}", json!({"paths":[name],"note":AGREED}));
+            let (thread, _) = desk.start(Some(&project), &send("a.txt")).await;
+            let denied = result(&heard(&mut requests));
+            assert!(denied.contains("nobody agreed") && denied.contains("You may ask the user for explicit permission"), "{denied}");
+
+            desk.choices.extend(["Keep", "Send"]);
+            for (chosen, sent) in [("Keep", false), ("Send", true)] {
+                desk.say(&thread, &format!("CALL ask_user {}", consent("Send a.txt?"))).await;
+                let told = result(&heard(&mut requests));
+                assert!(told.contains(&format!("\"Send a.txt?\"=\"{chosen}\"")), "{told}");
+                desk.say(&thread, &send("a.txt")).await;
+                let answer = result(&heard(&mut requests));
+                assert_eq!(answer.starts_with("Offered 1 file to \"Pixel\"."), sent, "{chosen}: {answer}");
+            }
+            // The answer was about the one file.
+            desk.say(&thread, &send("b.txt")).await;
+            let denied = result(&heard(&mut requests));
+            assert!(denied.contains("nobody agreed"), "{denied}");
             assert_eq!(desk.transfers().await.len(), 1);
             alone.stop().await;
         },

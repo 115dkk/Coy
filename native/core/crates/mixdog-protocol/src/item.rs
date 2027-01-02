@@ -556,6 +556,10 @@ pub struct ToolMeta {
 /// The [`ToolMeta::code`] of a call that auto mode denied.
 pub const AUTO_MODE_META: &str = "auto-mode";
 
+/// The [`ToolMeta::code`] of an `ask_user` call that the user answered. The stored result also has the `questions` with the
+/// answers and the `reply` from the chat, for the judges of auto mode.
+pub const USER_ANSWER_META: &str = "user-answer";
+
 /// The [`ToolMeta::code`] of a call that sent files to a phone.
 pub const SEND_TO_PHONE_META: &str = "send-to-phone";
 

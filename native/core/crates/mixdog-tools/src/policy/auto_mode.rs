@@ -111,7 +111,8 @@ pub struct JudgeCall<'a> {
     /// What the tool says the call would do ([`Tool::effect`](mixdog_core_api::domain::tool::Tool::effect)).
     pub effect: Option<&'a Value>,
     pub cwd: &'a Path,
-    pub recent_user_text: &'a [String],
+    /// [`JudgeContext::recent_user_words`].
+    pub recent_user_words: &'a [Value],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,7 +196,9 @@ pub trait Judge: Send + Sync {
 #[async_trait]
 pub trait JudgeContext: Send + Sync {
     fn interactive_io(&self) -> Option<InteractiveIo>;
-    async fn recent_user_text(&self, thread: &ThreadId) -> Vec<String>;
+    /// What the user said lately, oldest first: a message as its text, and a card of questions they answered as an object with
+    /// each question, which is the agent's wording, beside the answer.
+    async fn recent_user_words(&self, thread: &ThreadId) -> Vec<Value>;
     async fn notice(&self, thread: &ThreadId, notice: JudgeNotice);
 }
 
