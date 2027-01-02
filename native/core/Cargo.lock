@@ -8157,7 +8157,6 @@ dependencies = [
  "regex-syntax",
  "regress 0.10.5",
  "reqwest",
- "resvg 0.45.1",
  "rusqlite",
  "rustc-hash",
  "rustls",
