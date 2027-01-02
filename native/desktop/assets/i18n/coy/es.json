@@ -1957,7 +1957,7 @@
   "Detected as soon as llama.cpp is installed": "Se detectará en cuanto se instale llama.cpp",
   "Documents": "Documentos",
   "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Se necesita para ver las páginas de los documentos. Instálelo con el gestor de paquetes de su distribución.",
-  "Needed to design new Word, PowerPoint and Excel documents.": "Se necesita para diseñar documentos nuevos de Word, PowerPoint y Excel.",
+  "Needed to design new Word, PowerPoint, Excel and PDF documents.": "Se necesita para diseñar documentos nuevos de Word, PowerPoint, Excel y PDF.",
   "Needed to see the pages of documents where Microsoft Office is not installed.": "Se necesita para ver las páginas de los documentos si Microsoft Office no está instalado.",
   "Microsoft Office or LibreOffice is needed to show this file.": "Para ver este archivo se necesita Microsoft Office o LibreOffice.",
   "Preparing the pages": "Preparando las páginas",

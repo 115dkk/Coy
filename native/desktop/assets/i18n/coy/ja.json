@@ -1947,7 +1947,7 @@
   "Detected as soon as llama.cpp is installed": "llama.cpp のインストール後に自動検出されます",
   "Documents": "ドキュメント",
   "Needed to see the pages of documents. Install it with the package manager of your distribution.": "ドキュメントのページを確認するために必要です。ディストリビューションのパッケージマネージャーでインストールしてください。",
-  "Needed to design new Word, PowerPoint and Excel documents.": "新しい Word、PowerPoint、Excel ドキュメントをデザインするために必要です。",
+  "Needed to design new Word, PowerPoint, Excel and PDF documents.": "新しい Word、PowerPoint、Excel、PDF ドキュメントをデザインするために必要です。",
   "Needed to see the pages of documents where Microsoft Office is not installed.": "Microsoft Office がない場合に、ドキュメントのページを確認するために必要です。",
   "Microsoft Office or LibreOffice is needed to show this file.": "このファイルを表示するには Microsoft Office または LibreOffice が必要です。",
   "Preparing the pages": "ページを準備中",

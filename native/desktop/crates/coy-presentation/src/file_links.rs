@@ -14,7 +14,7 @@ pub enum PictureFormat {
 }
 
 /// What the core makes pages of (`preview_format`), and PDF.
-const ENDINGS: [&str; 15] = ["pdf", "docx", "doc", "docm", "dotx", "rtf", "odt", "xlsx", "xls", "xlsm", "ods", "pptx", "ppt", "pptm", "odp"];
+const ENDINGS: [&str; 17] = ["pdf", "docx", "doc", "docm", "dotx", "rtf", "odt", "xlsx", "xls", "xlsm", "ods", "pptx", "ppt", "pptm", "odp", "hwp", "hwpx"];
 
 fn ending(name: &str) -> Option<String> {
     Some(name.rsplit_once('.')?.1.to_lowercase())

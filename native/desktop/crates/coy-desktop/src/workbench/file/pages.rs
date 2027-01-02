@@ -604,8 +604,8 @@ mod tests {
 
     #[test]
     fn a_document_is_known_by_its_ending() {
-        assert!(["a.PDF", "보고서.docx", "a.b.xlsx", "deck.pptx", "old.doc", "a.rtf", "a.odp"].iter().all(|name| has_pages(name)));
-        assert!(["a.csv", "a.hwp", "a.txt", "pdf", "a.pdf.html", "a."].iter().all(|name| !has_pages(name)));
+        assert!(["a.PDF", "보고서.docx", "a.b.xlsx", "deck.pptx", "old.doc", "a.rtf", "a.odp", "서식.HWP", "a.hwpx"].iter().all(|name| has_pages(name)));
+        assert!(["a.csv", "a.hwpml", "a.txt", "pdf", "a.pdf.html", "a."].iter().all(|name| !has_pages(name)));
         assert!(is_text("a.RTF") && !is_text("a.docx"));
     }
 
