@@ -126,6 +126,8 @@ async fn only_a_marked_current_folder_is_ready_and_the_profile_outlives_removal(
     let tokens = mixdog_rt::testing::tokens();
     let data = tempfile::tempdir().unwrap();
     let root = data.path().join("engine/gecko-program");
+    let stale = data.path().join("render-browser/render-browser-1-0");
+    files::create_dir_all(&stale);
     let old = root.join("1.0esr");
     let target = root.join(manifest().version);
     files::create_dir_all(&old);
@@ -136,18 +138,21 @@ async fn only_a_marked_current_folder_is_ready_and_the_profile_outlives_removal(
     let open = || Installer::open(data.path(), clients(), Outgoing::new(), tokens.maintenance_io, tokens.cpu_bulk, &stop);
     let installer = open().await;
     assert!(!files::exists(old));
+    assert!(!files::exists(stale));
+    assert_eq!(installer.document_folder().await.unwrap_err(), ABSENT);
     assert_eq!(locked(&installer.progress).status.state, GeckoState::Absent);
     files::write(target.join(MARKER), installer.marker());
     let installer = open().await;
     assert_eq!(locked(&installer.progress).status.state, GeckoState::Ready);
     let rig = super::super::tests::rig_for_download();
+    let engines = Engines::of(&rig);
     files::remove_file(target.join(MARKER));
-    assert_eq!(installer.call(READ, &rig.gecko).await.unwrap().state, GeckoState::Absent);
+    assert_eq!(installer.call(READ, &engines).await.unwrap().state, GeckoState::Absent);
     files::write(target.join(MARKER), installer.marker());
     let installer = open().await;
     let profile = data.path().join("engine/gecko/profile");
     files::create_dir_all(&profile);
-    let status = installer.call(REMOVE, &rig.gecko).await.unwrap();
+    let status = installer.call(REMOVE, &engines).await.unwrap();
     assert_eq!(status.state, GeckoState::Absent);
     assert!(!files::exists(target));
     assert!(files::is_dir(profile));
@@ -170,7 +175,7 @@ async fn only_an_install_or_start_needs_protection_and_a_failed_walk_can_be_retr
     files::write(folder.join(MARKER), installer.marker());
     let obstacle = data.path().join("engine/web");
     files::write(&obstacle, "not a folder");
-    let error = installer.install(&stop).await.unwrap_err();
+    let error = installer.install(&stop, &Engines::of(&super::super::tests::rig_for_download())).await.unwrap_err();
     assert!(error.contains("Could not protect Coy's data folder"));
     assert!(matches!(installer.folder().await, Err(NoPage::FailedToStart(_))));
     files::remove_file(obstacle);
@@ -206,9 +211,11 @@ async fn a_bad_download_leaves_no_program_and_a_fresh_attempt_publishes_one() {
     setup.pin = Some(pin(&bytes));
     locked(&setup.progress).status.bytes = bytes.len() as u32;
     let rig = super::super::tests::rig_for_download();
+    let engines = Engines::of(&rig);
     for (body, state) in [(vec![0; bytes.len()], GeckoState::Failed), (bytes, GeckoState::Ready)] {
-        let status = installer.call(INSTALL, &rig.gecko).await.unwrap();
+        let status = installer.call(INSTALL, &engines).await.unwrap();
         assert_eq!(status.state, GeckoState::Downloading);
+        assert_eq!(installer.document_folder().await.unwrap_err(), INSTALLING);
         let finished = locked(&installer.progress).transfer.as_ref().unwrap().finished.clone();
         let (mut socket, _) = timeout(Duration::from_secs(30), listener.accept()).await.unwrap().unwrap();
         let mut request = [0; 2048];
@@ -217,8 +224,11 @@ async fn a_bad_download_leaves_no_program_and_a_fresh_attempt_publishes_one() {
         socket.write_all(header.as_bytes()).await.unwrap();
         socket.write_all(&body).await.unwrap();
         timeout(Duration::from_secs(30), finished.cancelled()).await.unwrap();
-        let status = installer.call(READ, &rig.gecko).await.unwrap();
+        let status = installer.call(READ, &engines).await.unwrap();
         assert_eq!(status.state, state, "{status:?}");
+        if state == GeckoState::Failed {
+            assert_eq!(installer.document_folder().await.unwrap_err(), ABSENT);
+        }
         assert_eq!(installer.ready().await, state == GeckoState::Ready);
         assert_eq!(files::exists(installer.target()), state == GeckoState::Ready);
     }
@@ -237,7 +247,8 @@ async fn a_second_install_joins_and_cancel_waits_for_the_partial_to_go() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     Arc::get_mut(&mut installer).unwrap().url = format!("http://{}/engine", listener.local_addr().unwrap());
     let rig = super::super::tests::rig_for_download();
-    let call = |method| installer.call(method, &rig.gecko);
+    let engines = Engines::of(&rig);
+    let call = |method| installer.call(method, &engines);
     let first = call(INSTALL).await.unwrap();
     assert_eq!(first.state, GeckoState::Downloading);
     let (_socket, _) = timeout(Duration::from_secs(30), listener.accept()).await.unwrap().unwrap();

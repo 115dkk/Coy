@@ -645,7 +645,8 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stop_that_arrives_while_the_worker_is_spawning_is_applied_when_it_exists() {
         let spawn_io = mixdog_rt::testing::tokens().spawn_io;
-        let render_browser = RenderBrowserConfig { command: None, profile_root: std::env::temp_dir().join("mixdog-exthost-unit"), no_sandbox: false };
+        let render_browser =
+            RenderBrowserConfig { engine: None, command: None, profile_root: std::env::temp_dir().join("mixdog-exthost-unit"), no_sandbox: false };
         let config = ExtHostConfig {
             program: fake_binary("ext_fake_worker"),
             args: Vec::new(),
@@ -693,6 +694,7 @@ pub(crate) mod tests {
 
         let spawn_io = mixdog_rt::testing::tokens().spawn_io;
         let render_browser = RenderBrowserConfig {
+            engine: None,
             command: None,
             profile_root: std::env::temp_dir(), // No call leases a browser.
             no_sandbox: false,
@@ -778,7 +780,7 @@ pub(crate) mod tests {
         use std::time::Duration;
 
         let spawn_io = mixdog_rt::testing::tokens().spawn_io;
-        let render_browser = RenderBrowserConfig { command: None, profile_root: std::env::temp_dir(), no_sandbox: false };
+        let render_browser = RenderBrowserConfig { engine: None, command: None, profile_root: std::env::temp_dir(), no_sandbox: false };
         let config = ExtHostConfig {
             program: fake_binary("ext_fake_worker"),
             args: Vec::new(),

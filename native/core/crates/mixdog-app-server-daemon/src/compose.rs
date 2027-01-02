@@ -345,7 +345,7 @@ pub fn ext_host_config(install: &Install, data_dir: &Path, tokens: &LaneTokens) 
         workers: worker_count(None, std::thread::available_parallelism().map_or(1, |n| n.get())),
         pending_cap: DEFAULT_PENDING_CAP,
         spawn_io: tokens.spawn_io,
-        render_browser: RenderBrowserConfig { command: None, profile_root: data_dir.join("render-browser"), no_sandbox: false },
+        render_browser: RenderBrowserConfig { engine: None, command: None, profile_root: data_dir.join("render-browser"), no_sandbox: false },
     }
 }
 
@@ -867,7 +867,10 @@ async fn compose_inner(
         ExecSkillRuntime { platform: node_platform().to_owned(), interpreter: core_program.clone(), entry: "skill-run".to_owned(), electron: false };
     let skills = SkillRuntime::new(core_program, "skill-run", false);
     let skill_launcher_dir = skills.ensure_dir(tokens.durability_io, data_dir).await.map_err(ComposeError::Launcher)?;
-    let ext_host = Arc::new(ExtHostPool::new(ext_host_config(install, data_dir, tokens)).map_err(ComposeError::ExtHost)?);
+    let layout = Arc::new(crate::engine_process::DocumentEngine::default());
+    let mut host = ext_host_config(install, data_dir, tokens);
+    host.render_browser.engine = Some(layout.clone());
+    let ext_host = Arc::new(ExtHostPool::new(host).map_err(ComposeError::ExtHost)?);
     let local_processes = LocalProcessManager::new(tokens.spawn_io, ProcessConfig::default());
     let process_manager: Arc<dyn ProcessManager> = Arc::new(local_processes.clone());
     let tidy_processes = Processes::new(process_manager.clone(), tokens.durability_io);
@@ -978,6 +981,7 @@ async fn compose_inner(
             return Err(error);
         }
     };
+    layout.bind(&real.page_engine.supervisor, ext_host.render_browser());
     // A new database after a set-aside gets back what the session catalog still records (Projects, rooms), before any client connects.
     // The rebuild is best effort: the daemon runs without it, as Node runs with an empty registry.
     if let Some(state) = rebuild_into {

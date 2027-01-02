@@ -1274,7 +1274,12 @@ mod migration_pool_tests {
             workers: 1,
             pending_cap: mixdog_exthost::DEFAULT_PENDING_CAP,
             spawn_io: tokens.spawn_io,
-            render_browser: mixdog_exthost::RenderBrowserConfig { command: None, profile_root: root.path().join("render-browser"), no_sandbox: false },
+            render_browser: mixdog_exthost::RenderBrowserConfig {
+                engine: None,
+                command: None,
+                profile_root: root.path().join("render-browser"),
+                no_sandbox: false,
+            },
         }
     }
 

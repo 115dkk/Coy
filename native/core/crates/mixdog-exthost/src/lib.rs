@@ -33,6 +33,8 @@ mod visualize_panes;
 
 pub use browser::RenderBrowser;
 pub use browser::RenderBrowserConfig;
+pub use browser::RenderEngine;
+pub use browser::RenderPause;
 pub use containment::Containment;
 pub use document::DocumentService;
 pub use document::PrivateCopy;

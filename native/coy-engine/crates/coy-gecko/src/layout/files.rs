@@ -59,8 +59,9 @@ impl Documents {
     fn answer(&self, head: &[u8]) -> Option<(&'static str, Vec<u8>)> {
         let (key, target) = request(head)?;
         let path = path_of(target)?;
-        let document = self.0.lock().ok()?.get(key)? == &path;
-        let bytes = read_file(&path)?;
+        let source = self.0.lock().ok()?.get(key)?.clone();
+        let document = source == path;
+        let bytes = read_file(&path, source.parent())?;
         let (mime, body) = if document {
             ("text/html; charset=utf-8", rewrite(text(&bytes)?).into_bytes())
         } else if let Some(mime) = media(&bytes) {
@@ -140,18 +141,38 @@ fn path_of(target: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-fn read_file(path: &Path) -> Option<Vec<u8>> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // No alternate streams or junctions to shares.
-        for part in path.ancestors() {
-            if part.file_name().is_some_and(|s| s.as_encoded_bytes().contains(&b':')) || fs::symlink_metadata(part).ok()?.file_attributes() & 0x400 != 0 {
-                return None;
-            }
+#[cfg(windows)]
+fn local_path(path: &Path, trusted: Option<&Path>, remaining: u8) -> Option<()> {
+    use std::path::{Component, Prefix};
+
+    // Check parents first, before asking Windows for anything through a link to a share.
+    let mut prefix = PathBuf::new();
+    let mut parts = path.components();
+    while let Some(part) = parts.next() {
+        prefix.push(part);
+        match part {
+            Component::Prefix(drive) if matches!(drive.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) => continue,
+            Component::RootDir | Component::CurDir | Component::ParentDir => continue,
+            Component::Normal(name) if !name.as_encoded_bytes().contains(&b':') => {}
+            _ => return None,
+        }
+        if trusted.is_some_and(|folder| folder.starts_with(&prefix)) {
+            continue;
+        }
+        // On Windows is_symlink tests IsReparseTagNameSurrogate. Cloud placeholders are not links.
+        if fs::symlink_metadata(&prefix).ok()?.is_symlink() {
+            let target = fs::read_link(&prefix).ok()?;
+            let target = prefix.parent()?.join(target);
+            return local_path(&target.join(parts.as_path()), trusted, remaining.checked_sub(1)?);
         }
     }
-    if !fs::symlink_metadata(path).ok()?.is_file() {
+    Some(())
+}
+
+fn read_file(path: &Path, _trusted: Option<&Path>) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    local_path(path, _trusted, 32)?;
+    if !fs::metadata(path).ok()?.is_file() {
         return None;
     }
     let mut options = OpenOptions::new();
@@ -160,7 +181,7 @@ fn read_file(path: &Path) -> Option<Vec<u8>> {
     {
         use std::os::unix::fs::OpenOptionsExt;
         // A FIFO substituted between the check and open must not block a worker.
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY);
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
     }
     let file = options.open(path).ok()?;
     let meta = file.metadata().ok()?;
@@ -444,6 +465,36 @@ mod tests {
         assert_eq!(rewrite(unchanged), unchanged);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn links_to_pictures_work_but_links_to_devices_do_not() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("picture");
+        let device = dir.path().join("device");
+        fs::write(dir.path().join("original"), b"GIF89a").unwrap();
+        symlink("original", &picture).unwrap();
+        symlink("/dev/null", &device).unwrap();
+        assert_eq!(read_file(&picture, None).unwrap(), b"GIF89a");
+        assert!(read_file(&device, None).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn local_links_work_but_shares_and_alternate_streams_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("picture");
+        fs::write(&file, b"GIF89a").unwrap();
+        assert!(local_path(Path::new(r"\\host\share\p"), None, 32).is_none());
+        assert!(local_path(Path::new(r"\\?\UNC\host\share\p"), None, 32).is_none());
+        assert!(local_path(&dir.path().join("picture:other"), Some(dir.path()), 32).is_none());
+        let link = dir.path().join("link");
+        // Making a symlink needs developer mode or a privilege on Windows.
+        if std::os::windows::fs::symlink_file(&file, &link).is_ok() {
+            assert_eq!(read_file(&link, Some(dir.path())).unwrap(), b"GIF89a");
+        }
+    }
+
     #[test]
     fn media_needs_a_signature() {
         for (bytes, mime) in [
@@ -493,9 +544,9 @@ mod tests {
         assert!(load(&asset("not.png", b"plain text"), KEY).is_none());
         assert!(load(&asset("bad.css", b"\0binary"), KEY).is_none());
         assert_eq!(load(&asset("font.CSS", b"src:url(file:///f)"), KEY).unwrap().1, b"src:url(http://document.coy/f)");
-        assert!(read_file(&dir).is_none());
+        assert!(read_file(&dir, None).is_none());
         #[cfg(target_os = "linux")]
-        assert!(read_file(Path::new("/dev/null")).is_none());
+        assert!(read_file(Path::new("/dev/null"), None).is_none());
         docs.remove(KEY);
         assert!(load(&picture, KEY).is_none());
         assert!(load(&b, KEY).is_none());

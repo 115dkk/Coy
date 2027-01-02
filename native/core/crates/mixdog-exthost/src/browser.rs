@@ -30,17 +30,37 @@ const ENDPOINT_PREFIX: &str = "DevTools listening on ";
 /// How long a launched browser has to publish its endpoint (puppeteer's default `timeout`).
 const LAUNCH_TIMEOUT: Duration = Duration::from_millis(30_000);
 
+const CHANGING: &str = "The Gecko engine is being changed. Try again in a moment.";
+
+/// What starts the render browser of this installation. The engine comes and goes while the core runs.
+#[async_trait::async_trait]
+pub trait RenderEngine: Send + Sync {
+    /// The program and its leading arguments, or why there is none, in words for the agent.
+    async fn command(&self) -> Result<(PathBuf, Vec<OsString>), String>;
+}
+
 /// How the render browser is configured and kept.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct RenderBrowserConfig {
-    /// `None` means this build has no browser engine: every request is refused with
-    /// [`BROWSER_ENGINE_UNAVAILABLE`]. `Some` supplies a program speaking the DevTools protocol
-    /// and its leading arguments (the tests' fake browser, to be replaced by an engine adapter).
+    /// A Chromium command for tests. Only this counts for `has_render_engine`: `web_fetch` needs more than layout.
     pub command: Option<(PathBuf, Vec<OsString>)>,
+    /// For documents only. Asked before each launch when there is no fixed command.
+    pub engine: Option<Arc<dyn RenderEngine>>,
     /// Parent of the browser's throwaway profile directories.
     pub profile_root: PathBuf,
     /// Adds `--no-sandbox` (containers and CI).
     pub no_sandbox: bool,
+}
+
+impl std::fmt::Debug for RenderBrowserConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RenderBrowserConfig")
+            .field("command", &self.command)
+            .field("engine", &self.engine.is_some())
+            .field("profile_root", &self.profile_root)
+            .field("no_sandbox", &self.no_sandbox)
+            .finish()
+    }
 }
 
 /// `Math.max(5_000, Number(env) || 60_000)` handed to `setTimeout` (`web-tools.mjs:55`, `:112`):
@@ -57,6 +77,7 @@ fn idle_period_from(env: Option<&str>) -> Duration {
 struct Running {
     ws: String,
     alive: Arc<AtomicBool>,
+    stdin: Option<tokio::process::ChildStdin>,
     /// Asks the browser's owner task to end it; only that task signals or reaps.
     kill: Kill,
     /// Resolves (its sender is dropped) once the owner has signalled and reaped the browser.
@@ -66,6 +87,10 @@ struct Running {
 impl Running {
     /// Ends the browser and waits until its owner has signalled the group and reaped it.
     async fn stop(mut self) {
+        // EOF lets the adapter end Gecko and wait for its profile helper, both in groups of their own.
+        if self.stdin.take().is_some() && mixdog_rt::time::timeout(Duration::from_secs(10), &mut self.gone).await.is_ok() {
+            return;
+        }
         self.kill.kill();
         let _ = (&mut self.gone).await;
     }
@@ -110,7 +135,7 @@ async fn watch_stderr(stderr: ChildStderr, ws_tx: oneshot::Sender<String>) {
 
 type Spawned = (Proc, PathBuf);
 
-fn browser_args(profile: &std::path::Path, no_sandbox: bool) -> Vec<OsString> {
+fn browser_args(no_sandbox: bool) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "--headless=new",
         "--remote-debugging-port=0",
@@ -131,9 +156,6 @@ fn browser_args(profile: &std::path::Path, no_sandbox: bool) -> Vec<OsString> {
     .iter()
     .map(OsString::from)
     .collect();
-    let mut user_data = OsString::from("--user-data-dir=");
-    user_data.push(profile);
-    args.push(user_data);
     if no_sandbox {
         args.push("--no-sandbox".into());
     }
@@ -170,6 +192,7 @@ mod tests {
     fn service(launches: &Arc<AtomicU64>) -> (BrowserHandle, Arc<DrivenClock>) {
         let clock = Arc::new(DrivenClock { elapsed: tokio::sync::watch::channel(Duration::ZERO).0 });
         let config = RenderBrowserConfig {
+            engine: None,
             command: Some((crate::pool::tests::fake_binary("ext_fake_browser"), vec!["endpoint".into()])),
             profile_root: std::env::temp_dir().join("mixdog-exthost-idle-tests"),
             no_sandbox: false,
@@ -192,6 +215,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_browser_that_never_publishes_its_endpoint_fails_the_launch_at_thirty_seconds() {
         let config = RenderBrowserConfig {
+            engine: None,
             command: Some((
                 crate::pool::tests::fake_binary("ext_fake_browser"),
                 vec!["silent".into(), std::env::temp_dir().join("mixdog-exthost-silent-browser.pid").into_os_string()],
@@ -316,7 +340,7 @@ impl BrowserHandle {
     /// it. Later endpoint requests are refused.
     pub(crate) async fn shutdown(&self) {
         let (done, finished) = oneshot::channel();
-        if self.requests.send(Request::Shutdown(done)).is_ok() {
+        if self.requests.send(Request::Stop { permanent: true, done }).is_ok() {
             let _ = finished.await;
         }
     }
@@ -346,7 +370,28 @@ impl BrowserHandle {
 /// Launch, idle close and the guarding of the browser's process tree stay in this crate.
 #[derive(Clone)]
 pub struct RenderBrowser(pub(crate) BrowserHandle);
+/// Keeps launches suspended until the last pause ends.
+#[must_use]
+pub struct RenderPause(BrowserHandle);
+
+impl Drop for RenderPause {
+    fn drop(&mut self) {
+        let _ = self.0.requests.send(Request::Resume);
+    }
+}
+
 impl RenderBrowser {
+    /// Waits for even a starting browser to end. Dropping the guard lets a new one start.
+    pub async fn pause(&self) -> RenderPause {
+        let (done, finished) = oneshot::channel();
+        // Even a cancelled wait must balance its pause.
+        let guard = RenderPause(self.0.clone());
+        if self.0.requests.send(Request::Stop { permanent: false, done }).is_ok() {
+            let _ = finished.await;
+        }
+        guard
+    }
+
     /// The DevTools WebSocket URL of the running browser, launching it when none is. A call
     /// does not restart the browser's idle clock (60 s by default, `PUPPETEER_POOL_IDLE_MS`); only
     /// a release does.
@@ -451,7 +496,11 @@ enum Request {
     Endpoint(Waiter),
     /// A [`BrowserLease`] was dropped.
     Release,
-    Shutdown(oneshot::Sender<()>),
+    Stop {
+        permanent: bool,
+        done: oneshot::Sender<()>,
+    },
+    Resume,
 }
 /// A launch in progress, as its own task: the service loop never awaits it inline, so a shutdown
 /// is always seen. `cancel` ends it (killing a browser that lives but has not published its
@@ -463,7 +512,7 @@ struct Launching {
 }
 impl Launching {
     /// Cancels the launch, waits until its browser (if any) is gone, and tells the waiters.
-    async fn cancel_and_wait(mut self) {
+    async fn cancel_and_wait(mut self, reason: BrowserError) {
         self.cancel.cancel();
         // The launch may have won the race just before the cancel: that browser is stopped too.
         if let Ok(Ok(running)) = (&mut self.outcome).await {
@@ -471,7 +520,7 @@ impl Launching {
         }
         let mut none = 0;
         for waiter in self.waiters {
-            waiter.answer(Err(BrowserError::Stopped), &mut none);
+            waiter.answer(Err(reason.clone()), &mut none);
         }
     }
 }
@@ -479,6 +528,7 @@ async fn serve(launcher: Launcher, mut inbox: mpsc::UnboundedReceiver<Request>, 
     let mut running: Option<Running> = None;
     let mut launching: Option<Launching> = None;
     let mut closed = false;
+    let mut pauses = 0usize;
     let mut leases = 0usize;
     // Node's pool timer (`web-tools.mjs:93-114`): armed when the browser has no user left (the
     // last lease released, or a launch finished with none), cleared while a lease is held, and
@@ -512,7 +562,11 @@ async fn serve(launcher: Launcher, mut inbox: mpsc::UnboundedReceiver<Request>, 
                         waiter.answer(Err(BrowserError::Stopped), &mut leases);
                         continue;
                     }
-                    if launcher.config.command.is_none() {
+                    if pauses > 0 {
+                        waiter.answer(Err(BrowserError::Launch(CHANGING.to_owned())), &mut leases);
+                        continue;
+                    }
+                    if launcher.config.command.is_none() && launcher.config.engine.is_none() {
                         waiter.answer(Err(BrowserError::Unavailable), &mut leases);
                         continue;
                     }
@@ -523,16 +577,25 @@ async fn serve(launcher: Launcher, mut inbox: mpsc::UnboundedReceiver<Request>, 
                         waiter.answer(Ok(ws), &mut leases);
                         continue;
                     }
-                    running = None;
+                    if let Some(dead) = running.take() {
+                        dead.stop().await;
+                    }
                     match &mut launching {
                         Some(launch) => launch.waiters.push(waiter),
                         None => launching = Some(launcher.begin(waiter)),
                     }
                 }
-                Some(Request::Shutdown(done)) => {
-                    closed = true;
+                Some(Request::Resume) => pauses -= 1,
+                Some(Request::Stop { permanent, done }) => {
+                    let reason = if permanent {
+                        closed = true;
+                        BrowserError::Stopped
+                    } else {
+                        pauses += 1;
+                        BrowserError::Launch(CHANGING.to_owned())
+                    };
                     if let Some(launch) = launching.take() {
-                        launch.cancel_and_wait().await;
+                        launch.cancel_and_wait(reason).await;
                     }
                     if let Some(browser) = running.take() {
                         browser.stop().await;
@@ -589,19 +652,34 @@ impl Launcher {
         let deadline = mixdog_rt::time::Instant::now() + LAUNCH_TIMEOUT;
         let launch = self.launches.fetch_add(1, Ordering::Relaxed);
         let config = self.config.clone();
+        let fixed = config.command.is_some();
+        let (program, mut args) = match config.command {
+            Some(command) => command,
+            None => {
+                let engine = config.engine.ok_or(BrowserError::Unavailable)?;
+                tokio::select! {
+                    () = cancel.cancelled() => return Err(BrowserError::Stopped),
+                    command = engine.command() => command.map_err(BrowserError::Launch)?,
+                }
+            }
+        };
+        if fixed {
+            args.extend(browser_args(config.no_sandbox));
+        }
+        let profile = config.profile_root.join(format!("render-browser-{}-{launch}", std::process::id()));
         let rt = self.rt.clone();
         let spawned = self
             .spawn_io
-            .submit(&CancellationToken::new(), move |_lane| spawn_browser(&config, launch, &rt))
+            .submit(&CancellationToken::new(), move |_lane| spawn_browser(&program, args, profile, &rt))
             .map_err(|full| BrowserError::Launch(full.to_string()))?
             .await
             .map_err(|dropped| BrowserError::Launch(dropped.to_string()))?
             .map_err(BrowserError::Launch)?;
         let (mut proc, profile) = spawned;
         let stderr = proc.child.stderr.take();
-        // Waiting on a tokio child closes its stdin; the browser keeps its stdin open for as long
-        // as it runs, so the owner task holds it.
-        let stdin = proc.child.stdin.take();
+        // Only the adapter has a shutdown protocol on stdin. Keep the fake's pipe open until killed.
+        let mut stdin = proc.child.stdin.take();
+        let adapter = if fixed { None } else { stdin.take() };
         let alive = Arc::new(AtomicBool::new(true));
         let (ws_tx, ws_rx) = oneshot::channel();
         let (gone_tx, gone) = oneshot::channel::<()>();
@@ -609,6 +687,8 @@ impl Launcher {
         let cleanup = self.spawn_io;
         // The browser exists from here on, and its owner from this line: nothing below can leave
         // it without the owner signalling and reaping it.
+        #[cfg(windows)]
+        let job = proc.containment.clone();
         let (mut owner, kill) = owner::owner(ProcOps::new(proc, self.exits.clone()));
         // One task owns the browser from launch to exit: it forwards the endpoint once the
         // browser prints it, keeps draining stderr, signals its group and reaps it when it ends,
@@ -633,12 +713,23 @@ impl Launcher {
             }
             drop(stdin);
             alive_flag.store(false, Ordering::Release);
-            // The owner has signalled and reaped: whoever waits on `gone` may proceed.
-            drop(gone_tx);
-            let _ = cleanup.submit(&CancellationToken::new(), move |_lane| {
+            // On Windows terminating a job may return before its last process has exited.
+            // A job that cannot be asked counts as not empty, so the wait has an end.
+            #[cfg(windows)]
+            let _ = mixdog_rt::time::timeout(Duration::from_secs(10), async {
+                while !job.emptied() {
+                    mixdog_rt::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await;
+            let remove = move |_lane: &mixdog_rt::InLane<SpawnIo>| {
                 #[allow(clippy::disallowed_methods, reason = "runs as a spawn-io lane job")]
                 let _ = std::fs::remove_dir_all(profile);
-            });
+            };
+            if let Ok(job) = cleanup.submit_wait(&CancellationToken::new(), remove).await {
+                let _ = job.await;
+            }
+            drop(gone_tx);
         });
         // No `?` between here and the end: every outcome that does not keep the browser takes the
         // one path below, which asks the owner to end it and waits until it has reaped it.
@@ -653,23 +744,23 @@ impl Launcher {
                 LAUNCH_TIMEOUT.as_millis()
             ))),
         };
+        let browser = |ws| Running { ws, alive, stdin: adapter, kill, gone };
         match endpoint {
-            Ok(ws) => Ok(Running { ws, alive, kill, gone }),
+            Ok(ws) => Ok(browser(ws)),
             Err(error) => {
-                kill.kill();
-                let _ = gone.await;
+                browser(String::new()).stop().await;
                 Err(error)
             }
         }
     }
 }
 #[allow(clippy::disallowed_methods, reason = "called only from a spawn-io lane job")]
-fn spawn_browser(config: &RenderBrowserConfig, launch: u64, rt: &Handle) -> Result<Spawned, String> {
-    let (program, mut args) = config.command.clone().ok_or(BROWSER_ENGINE_UNAVAILABLE)?;
-    let profile = config.profile_root.join(format!("render-browser-{}-{launch}", std::process::id()));
+fn spawn_browser(program: &std::path::Path, mut args: Vec<OsString>, profile: PathBuf, rt: &Handle) -> Result<Spawned, String> {
     std::fs::create_dir_all(&profile).map_err(|e| format!("render browser profile: {e}"))?;
-    args.extend(browser_args(&profile, config.no_sandbox));
-    let proc = spawn_command(&program, &args, &[], rt).map_err(|e| {
+    let mut user_data = OsString::from("--user-data-dir=");
+    user_data.push(&profile);
+    args.push(user_data);
+    let proc = spawn_command(program, &args, &[], rt).map_err(|e| {
         let _ = std::fs::remove_dir_all(&profile);
         format!("render browser launch failed: {e}")
     })?;
