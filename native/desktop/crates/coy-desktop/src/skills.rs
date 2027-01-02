@@ -210,6 +210,8 @@ pub struct SkillsPanel {
     libre_office_asked: bool,
     /// The person was led to its line, which is not on the screen yet.
     led_to_office: bool,
+    /// The documents are shown at once: while they are switched off there is no such line, and before the core has looked for the program.
+    led_to_documents: bool,
     _subscriptions: [Subscription; 3],
 }
 
@@ -246,6 +248,7 @@ impl SkillsPanel {
             libre_office: None,
             libre_office_asked: false,
             led_to_office: false,
+            led_to_documents: false,
         }
     }
 
@@ -262,13 +265,13 @@ impl SkillsPanel {
         }
         self.turn(View::List, cx);
         self.filter.update(cx, |filter, cx| filter.set_value("", window, cx));
-        self.led_to_office = true;
+        (self.led_to_office, self.led_to_documents) = (true, true);
     }
 
     /// The panel comes on the screen: what is open has the keys. The list leaves them to the page, whose first control is above it.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.refocus = !matches!(self.view, View::List);
-        (self.libre_office_asked, self.led_to_office) = (false, false);
+        (self.libre_office_asked, self.led_to_office, self.led_to_documents) = (false, false, false);
         self.find_libre_office(cx);
         cx.notify();
     }
@@ -651,7 +654,8 @@ impl SkillsPanel {
             .children(self.installing(feature, app, cx))
             // In line with the switches on the cards.
             .child(div().flex_none().pr(px(21.)).child(self.feature_switch(feature, is_on, &title, cx)));
-        Some(widgets::group_under(heading, rows, app).gap(px(10.)))
+        let reveal = (feature == Feature::Documents && self.led_to_documents).then(|| widgets::shows_itself(self.place.scroll.clone()));
+        Some(widgets::group_under(heading, rows, app).gap(px(10.)).relative().children(reveal))
     }
 
     /// The program that shows the pages of a document: which one is here, or how to get it. Only Windows has a way to install it from here.
@@ -941,6 +945,9 @@ impl Render for SkillsPanel {
             },
             View::List => self.list(&app, cx),
         };
+        if self.led_to_documents && self.lists.read(cx).skills.is_some() {
+            cx.on_next_frame(window, |this, _, _| this.led_to_documents = false);
+        }
         // The line is there once the core has said whether the program is.
         if self.led_to_office && self.libre_office.is_some() {
             cx.on_next_frame(window, |this, _, _| this.led_to_office = false);

@@ -227,7 +227,8 @@ pub fn shows_itself(scroll: ScrollHandle) -> impl IntoElement + use<> {
         offset.y = offset.y.max(least).min(px(0.));
         if offset != scroll.offset() {
             scroll.set_offset(offset);
-            window.refresh();
+            // The page is already laid out where it was, and a refresh asked for in the middle of a frame is lost.
+            window.on_next_frame(|window, _| window.refresh());
         }
     };
     canvas(look, |_, _, _, _| {}).absolute().size_full()
