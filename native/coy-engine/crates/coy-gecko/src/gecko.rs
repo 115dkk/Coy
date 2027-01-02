@@ -34,6 +34,9 @@ const APP: &[(&str, &[u8])] = app![
     "modules/Pickers.sys.mjs",
     "modules/SignIns.sys.mjs",
     "modules/Input.sys.mjs",
+    "modules/Layout.sys.mjs",
+    "modules/Output.sys.mjs",
+    "actors/CoyLayoutChild.sys.mjs",
 ];
 
 // Gecko's content sandbox cannot import the actors out of the profile. Keep the application under its read-only installation instead.
@@ -245,6 +248,9 @@ impl Child {
             command.envs(std::env::vars_os().filter(|(name, _)| name == "MOZ_LOG"));
         }
         headless(&mut command);
+        if link.proxy.documents.is_some() {
+            command.env("COY_GECKO_LAYOUT", "1");
+        }
         let cache = profile.join("own-cache");
         #[cfg(target_os = "linux")]
         {

@@ -31,6 +31,7 @@ pub struct Message {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Body {
     Ready { gecko: String },
+    Layout { id: u64, error: Option<String> },
     Connected { id: u64, ok: bool },
     Done { id: u64, count: Option<u64> },
     Facts { url: String, title: String, loading: bool, back: bool, forward: bool, icon: Option<String>, missing: Option<Missing> },
@@ -81,13 +82,14 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
     let address = |s: &String| s.len() <= 65536 && Url::parse(s).is_ok();
     let point = |x: f32, y: f32| x.abs() <= 1e9 && y.abs() <= 1e9;
     let size = |w: f32, h: f32| point(w, h) && w >= 0. && h >= 0.;
-    let page = !matches!(message.body, Ready { .. } | Connected { .. } | Done { .. });
+    let page = !matches!(message.body, Layout { .. } | Ready { .. } | Connected { .. } | Done { .. });
     if message.page.is_some() != page || !message.page.as_ref().is_none_or(number) {
         return Ok(None);
     }
     let valid = match &message.body {
         Closed | Document { .. } | Origin { .. } | Left => true,
         Told { id, text, error } => number(id) && (text.is_some() != error.is_some()),
+        Layout { id, error } => number(id) && error.as_ref().is_none_or(|s| s.len() <= 4096),
         Ready { gecko } => !gecko.is_empty() && gecko.len() <= 128 && gecko.bytes().all(|b| b.is_ascii_graphic()),
         Connected { id, .. } | Done { id, .. } | Gone { id } | Dialog { id, .. } => number(id),
         Facts { url, icon, missing, .. } => {

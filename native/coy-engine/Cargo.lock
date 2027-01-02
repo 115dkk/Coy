@@ -922,6 +922,7 @@ dependencies = [
 name = "coy-gecko"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "coy-engine-fence",
  "coy-engine-host",
  "coy-engine-reach",
@@ -932,9 +933,11 @@ dependencies = [
  "httparse",
  "libc",
  "memmap2",
+ "png",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tungstenite",
  "url",
  "windows-sys 0.101.0",

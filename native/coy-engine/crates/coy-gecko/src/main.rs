@@ -2,6 +2,7 @@
 mod engine;
 mod gecko;
 mod guest;
+mod layout;
 mod link;
 mod proxy;
 
@@ -16,6 +17,8 @@ use engine::Gecko;
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match args.as_slice() {
+        [mode, folder, rest @ ..] if mode == "--layout" => layout::run(Path::new(folder), rest).map_err(|error| error.to_string()),
+        [mode] if mode == "--layout-home" => layout::home().map_err(|error| error.to_string()),
         [mode] if mode == "--serve" => coy_engine_host::serve_child(|start, waker| {
             let folder = start.gecko.as_deref().ok_or_else(|| EngineError("the core has not named Gecko's folder".into()))?;
             let kind = match start.fence_kind() {
@@ -56,7 +59,7 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         [mode, parent, program, args @ ..] if mode == "--exec" => gecko::exec(&parent.to_string_lossy(), Path::new(program), args),
         _ => {
-            eprintln!("Usage: coy-gecko --serve | --self-test <folder>");
+            eprintln!("Usage: coy-gecko --serve | --self-test <folder> | --layout <folder>");
             return ExitCode::from(2);
         }
     };

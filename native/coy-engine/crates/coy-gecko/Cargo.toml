@@ -19,6 +19,10 @@ trace = []
 the-web = ["coy-engine-host/the-web"]
 
 [dependencies]
+base64 = "0.22"
+png = "0.18"
+tempfile = "3"
+tungstenite = "0.30"
 coy-engine-fence = { path = "../coy-engine-fence" }
 coy-engine-host = { path = "../coy-engine-host" }
 coy-engine-reach.workspace = true
@@ -50,4 +54,3 @@ path = "src/stand_in.rs"
 
 [dev-dependencies]
 futures-core = "0.3"
-tungstenite = "0.30"

@@ -1,4 +1,5 @@
 // Run with COY_GECKO_DIR pointing at an unpacked ESR. Nothing here needs a network outside this computer.
+import './layout.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
