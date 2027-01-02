@@ -24,7 +24,7 @@ Auto mode is off by default. Turn it on in the app under **Settings → Auto mod
 }
 ```
 
-The judge makes a separate model request for each eligible call. **Its provider can differ from the conversation’s provider and receives the call’s arguments; with two judges, so does the first judge’s provider.** They also receive your rules, the tool name, the working directory and up to three recent messages you typed (2,000 characters each). When a call offers files to your phone (`send_to_phone`), they are told that the files leave the computer, with each one's path, its size and whether it can hold credentials. Provider, model and effort default to `null`. A judge’s timeout covers both reading recent messages, when it is the first to need them, and its answer.
+The judge makes a separate model request for each eligible call. **Its provider can differ from the conversation’s provider and receives the call’s arguments; with two judges, so does the first judge’s provider.** They also receive your rules, the tool name, the working directory, up to three recent messages you typed (2,000 characters each), and up to three cards of questions that you answered since the oldest of them: the questions (1,000 characters each), what you chose and what you wrote (2,000 characters each). When a call offers files to your phone (`send_to_phone`), they are told that the files leave the computer, with each one's path, its size and whether it can hold credentials. Provider, model and effort default to `null`. A judge’s timeout covers both reading recent messages, when it is the first to need them, and its answer.
 
 ## One judge or two
 
@@ -63,7 +63,7 @@ The app lists the decision models of the providers you connected with an API key
 
 ## What the judge decides
 
-`environment` supplies facts. `hardDeny` always blocks when the judge applies it. `softDeny` blocks unless you clearly requested the action in this conversation. `allow` permits matching actions. Uncovered actions are allowed.
+`environment` supplies facts. `hardDeny` always blocks when the judge applies it. `softDeny` blocks unless you clearly requested the action in this conversation, in a message or as your answer to a question that names it. `allow` permits matching actions. Uncovered actions are allowed.
 
 The judge says why it denies a call: the main reason, the details and the rule. `denialAnswer` replaces the text that tells it how to write them, for example to ask for your language. Unset, it is:
 
