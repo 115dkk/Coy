@@ -29,7 +29,7 @@ async fn the_exec_policy_refuses_before_anything_is_spawned() {
     let err = rig.shell.call(&ctx(&rig, "c1"), serde_json::json!({"command": "shutdown now"})).await.unwrap_err();
     assert_eq!(
         err.message_for_model,
-        "Error: [shell-tool-failed] command blocked by exec policy — destructive or system-destabilising pattern (hard block) [rule hard-block]"
+        "Error: [shell-tool-failed] command blocked by exec policy — destructive or system-destabilising pattern (hard block) [rule hard-block: \"shutdown\"]"
     );
     assert!(rig.processes.senders.lock().unwrap().is_empty());
 }
