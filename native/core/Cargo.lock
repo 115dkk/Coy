@@ -7144,8 +7144,11 @@ dependencies = [
  "mixdog-workspace-hack",
  "serde_json",
  "sha2 0.10.9",
+ "skrifa 0.50.0",
  "tracing",
+ "unicode-script",
  "url",
+ "write-fonts 0.56.0",
 ]
 
 [[package]]
@@ -13185,6 +13188,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "944049531d52f9002812ea9de23ec8aa4e9577a7bee6869a1d0f297c679817ea"
 dependencies = [
  "font-types 0.12.7",
+ "indexmap",
+ "kurbo 0.13.2",
  "log",
  "read-fonts 0.47.0",
 ]

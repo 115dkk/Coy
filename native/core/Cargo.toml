@@ -416,6 +416,8 @@ p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "std"
 pretty_assertions = "1.4.1"
 rand = "0.9"
 ttf-parser = "=0.25.1"
+skrifa = { version = "=0.50.0", default-features = false, features = ["std"] }
+write-fonts = "=0.56.0"
 tiny-skia = "=0.11.4"
 rustybuzz = "=0.20.1"
 unicode-script = "0.5"
