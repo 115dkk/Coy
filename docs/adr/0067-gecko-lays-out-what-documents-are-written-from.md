@@ -15,7 +15,7 @@ A trial on 2027-01-02 ran eight documents through the real core, once with Chrom
 | PowerPoint | The same shapes, text and charts, at most 0.6 pt apart. Gecko paints a picture of an element on white, where Chromium leaves the rest transparent. Two pictures, on black and on white, give the transparency back. |
 | PDF        | The pages look alike. Headers and footers of `@page`, tags and bookmarks are missing, and digits and some Hangul of one family of fonts (Noto Sans CJK, which has PostScript outlines) cannot be copied as text.    |
 
-`coy-gecko` itself has written three of them since, started by the core and behind its fence. The Word file is the same as Chromium's but for the time in it. The Excel file has the same cells, formulas, styles and charts. In the PowerPoint file no word is more than 0.6 pt away, and pictures of elements keep their transparency without the two takes of the trial.
+`coy-gecko` itself has written three of them since, started by the core and behind its fence. The Word file is the same as Chromium's but for the time in it. In the Excel file each cell has the same content and the same look, and the charts are the same. In the PowerPoint file no word is more than 0.6 pt away, and pictures of elements keep their transparency without the two takes of the trial. One of the four pictures, a card with a shadow, has 2.75 pt more of empty margin on each side; what is seen of it is as large as before.
 
 ## Decisions
 
