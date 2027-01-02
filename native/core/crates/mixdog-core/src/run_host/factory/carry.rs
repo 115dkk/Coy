@@ -18,8 +18,7 @@ pub(super) struct Carry<'a> {
     pub(super) input_item: &'a ItemId,
     pub(super) input_body: Value,
     pub(super) injected: bool,
-    /// The turn's own context and what the prompt hooks added.
-    pub(super) turn_context: &'a str,
+    pub(super) turn_context: &'a lifecycle_hooks::TurnContext,
     pub(super) goal_reminder: Option<&'a mixdog_core_session::session::goal_reminder::GoalReminder>,
     pub(super) notice: &'a mixdog_core_session::session::prompt_notice::CarriedNotice,
     pub(super) hidden_agent: bool,
@@ -137,9 +136,10 @@ pub(super) async fn carry_turn(carry: Carry<'_>) -> Result<(Value, bool), RunOut
     // A retried failed turn resends its own message as it is (`retainedUserTurn`, `ask-turn-execute.mjs:38-69`): it
     // keeps the reminders it was built with, learns the agents changed since, and acknowledges the ones it carries.
     let retried = turn_reminders::is_retained(&input_body);
-    let (mut carried, revisions) = if retried {
+    let context = turn_context.text(retried);
+    let (mut carried, mut revisions) = if retried {
         match turn_reminders::resubmit(&input_body, header, prior, current_agents.as_deref(), mode_instructions.as_deref()) {
-            Ok(resent) => resent,
+            Ok((resent, revisions)) => (lifecycle_hooks::with_turn_context(&resent, &context).unwrap_or(resent), revisions),
             Err(text) => return Err(failed(text, input_body)),
         }
     } else {
@@ -173,7 +173,7 @@ pub(super) async fn carry_turn(carry: Carry<'_>) -> Result<(Value, bool), RunOut
         }
         // `prefixUserTurnContent(prompt, contextBlock)` (`buildUserTurn`): the turn's context leads the prompt, the reminders
         // trail it. A retried turn resends its message as it was built (`retainedUserTurn` reads no context).
-        let Some(carried) = lifecycle_hooks::with_turn_context(&input_body, turn_context).and_then(|message| reminders.carry(&message)) else {
+        let Some(carried) = lifecycle_hooks::with_turn_context(&input_body, &context).and_then(|message| reminders.carry(&message)) else {
             return Err(failed("the turn's input row cannot carry the turn's reminders".to_owned(), input_body));
         };
         (carried, reminders.revisions)
@@ -183,13 +183,15 @@ pub(super) async fn carry_turn(carry: Carry<'_>) -> Result<(Value, bool), RunOut
         stamp_outgoing_effort(&mut carried, config);
     }
     if rebound {
-        let mut sent = rejoined(stored_ids, prior);
-        sent.push((input_item.clone(), carried.clone()));
-        if port.context_rewound(sent).await.is_err() {
+        // With the input as it was submitted, and what it carries amended as any turn's is: a turn that fails before an answer
+        // hands back the prompt alone and leaves the rest pending.
+        let mut rows = rejoined(stored_ids, prior);
+        rows.push((input_item.clone(), input_body.clone()));
+        if port.context_rewound(rows).await.is_err() {
             return Err(failed("the turn's reminders could not be saved with the turn's input", Value::Null));
         }
-        input_body = carried;
-    } else if carried != input_body {
+    }
+    if carried != input_body {
         if port.amend_input(input_item.clone(), carried.clone()).await.is_err() {
             return Err(failed("the turn's reminders could not be saved with the turn's input", Value::Null));
         }
@@ -202,6 +204,7 @@ pub(super) async fn carry_turn(carry: Carry<'_>) -> Result<(Value, bool), RunOut
             return Err(failed("the session's thinking rebind could not be recorded", Value::Null));
         }
     }
+    revisions.start = turn_context.start.is_some();
     notice.carry(revisions);
     Ok((input_body, retried))
 }

@@ -44,8 +44,8 @@ impl BusLifecycleHooks {
 #[async_trait]
 impl LifecycleHooks for BusLifecycleHooks {
     /// `dispatchSessionStart`: every runtime-built session is a `startup` (`sessionStartSource` of
-    /// the daemon's create reasons: `reservation`, `turn`, `goal`, ...), one whose context a person
-    /// cleared starts with `clear`; `model` is the route's.
+    /// the daemon's create reasons: `reservation`, `turn`, `goal`, ...), an earlier conversation that goes on
+    /// a `resume`, one whose context a person cleared starts with `clear`; `model` is the route's.
     async fn session_start(&self, thread: &ThreadId, header: &Header, source: &str) -> Vec<String> {
         let (cwd, common) = self.context(header);
         let model = header.get("model").and_then(Value::as_str).filter(|model| !model.is_empty());
@@ -85,12 +85,40 @@ impl LifecycleHooks for BusLifecycleHooks {
 /// `CTX_CHAR_CAP` (`ask-turn-prepare.mjs`).
 const CONTEXT_CHAR_CAP: usize = 32 * 1024;
 
-/// What `dispatchPromptSubmit` returns: the turn's own context (`options.context`) and the hook's
-/// (`additionalContext` joined with a blank line), each trimmed, the empty ones dropped, joined
-/// with a blank line. Empty: the turn carries no context.
-pub fn turn_context(own: Option<&str>, hook: &[String]) -> String {
-    let hook = hook.join("\n\n");
-    [own.unwrap_or_default(), hook.as_str()].into_iter().map(mixdog_js::js_trim).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n")
+/// The context a turn's prompt carries.
+#[derive(Clone, Default)]
+pub struct TurnContext {
+    /// What the `SessionStart` hooks added as the earlier conversation went on with this turn ([`resumed`]); `None` when they were
+    /// not asked, or the turn was stopped before they had answered.
+    pub start: Option<Vec<String>>,
+    /// What `dispatchPromptSubmit` returns: the turn's own context (`options.context`) and the hook's.
+    pub own: Option<String>,
+    pub prompt: Vec<String>,
+}
+
+impl TurnContext {
+    /// Each part (`additionalContext` joined with a blank line) trimmed, the empty ones dropped, joined with a blank line. Empty:
+    /// the turn carries no context. A `retried` message holds all but the start's since it was first sent.
+    pub fn text(&self, retried: bool) -> String {
+        let start = self.start.as_deref().unwrap_or_default().join("\n\n");
+        let (own, prompt) = if retried { Default::default() } else { (self.own.as_deref().unwrap_or_default(), self.prompt.join("\n\n")) };
+        [start.as_str(), own, prompt.as_str()].into_iter().map(mixdog_js::js_trim).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n")
+    }
+}
+
+/// What the `SessionStart` hooks add as an earlier conversation goes on, but for what `rows` still tell its model word for word: an
+/// idle session leaves memory soon, and each return to it would repeat the same.
+pub async fn resumed(hooks: &dyn LifecycleHooks, thread: &ThreadId, header: &Header, rows: impl Iterator<Item = &Value> + Clone) -> Vec<String> {
+    let told = |text: &str| {
+        rows.clone().filter(|row| row["role"] == "user").any(|row| match &row["content"] {
+            Value::String(content) => content.contains(text),
+            Value::Array(parts) => parts.iter().any(|part| part["text"].as_str().is_some_and(|content| content.contains(text))),
+            _ => false,
+        })
+    };
+    let mut context = hooks.session_start(thread, header, "resume").await;
+    context.retain(|text| !told(mixdog_js::js_trim(text)));
+    context
 }
 
 /// `capContext(text)`: context over the cap is cut, with a visible marker naming its length.

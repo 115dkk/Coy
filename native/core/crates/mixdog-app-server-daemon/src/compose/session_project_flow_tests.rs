@@ -185,6 +185,45 @@ fn the_session_tool_requests_a_worktree_through_the_workspace_service() {
     });
 }
 
+/// The worktree of a session that the session tool creates is made of what the `SessionStart` hooks leave in the Project: here they make
+/// the repository it needs. The tool runs on a worker with room: in a debug build the making of a worktree overflows the 2 MiB of a test's
+/// own thread.
+#[test]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+fn a_session_of_the_session_tool_enters_its_worktree_after_the_start_hooks() {
+    let mut roomy = runtime();
+    roomy.thread_stack_size(8 << 20);
+    crate::compose_test_support::in_child(module_path!(), "a_session_of_the_session_tool_enters_its_worktree_after_the_start_hooks", roomy, |dir| async move {
+        let begin = "git init -q; git -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false commit -q --allow-empty -m begun";
+        let hooks = json!({ "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": begin }] }] });
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data/hooks.json"), json!({ "hooks": hooks }).to_string()).unwrap();
+        let (core, first, second) = composed_with_two_threads_in(dir, true).await;
+        let register = core.domain_for("project/create").expect("the workspace service handles project/create").call(CoreRequest {
+            method: Method("project/create"),
+            params: json!({ "path": second.to_string_lossy() }),
+            op: None,
+            ctx: CallContext::internal("test"),
+        });
+        stage("register the project", register).await.expect("project/create");
+        let input = json!({
+            "action": "create",
+            "project": second.to_string_lossy(),
+            "brief": "Inspect the project.",
+            "worktree": { "mode": "worktree", "name": "begun" },
+        });
+        let core = Arc::new(core);
+        let on_worker = core.clone();
+        let create = tokio::spawn(async move { session(&on_worker, "lead", SurfaceKind::Lead, &first, input).await });
+        let answer = stage("the create", create).await.expect("the call ends").expect("the session and its worktree");
+        let answered: Value = serde_json::from_str(&answer).expect("the answer is JSON");
+        let made = header(&core, answered["session_id"].as_str().expect("the session's id")).await;
+        let folder = PathBuf::from(made["cwd"].as_str().expect("the session's folder"));
+        assert!(folder != second && folder.join(".git").is_file(), "a worktree: {folder:?}");
+        stop(&core).await;
+    });
+}
+
 /// Ultracode in the composed core: a task whose draft turns it on is given the tool and its section, another is not; the tool runs
 /// a script, a client reads how it ended, and the deletion of the session takes the run with it.
 #[test]
