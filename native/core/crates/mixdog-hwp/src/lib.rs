@@ -1,8 +1,9 @@
-//! Hangul word processor documents (`.hwp`, `.hwpx`): their text for the read tool and attached files, and the filling of
+//! Hangul word processor documents (`.hwp`, `.hwpx`): their text, their pages and the filling of
 //! their forms. The only crate that knows the document engine; its types stay behind this one's.
 //!
 //! [`read`] gives the text with everything it leaves out counted, [`HwpEditor`] fills fields and cells, replaces text and
-//! saves a verified copy. [`extract_hwp_text_from_buffer`] and [`try_extract_hwp_text_from_buffer`] answer as the OOXML text
+//! saves a verified copy. [`HwpPages`] prints selected pages.
+//! [`extract_hwp_text_from_buffer`] and [`try_extract_hwp_text_from_buffer`] answer as the OOXML text
 //! extraction does, so a caller treats a `.hwp` as it treats a `.docx`.
 //!
 //! A distribution document (배포용 문서) is read and never edited. That form was built from Hancom's published specification:
@@ -17,6 +18,7 @@ mod equation;
 mod error;
 mod flow;
 mod heading;
+mod pages;
 mod read;
 
 use mixdog_ooxml_text::ExtractOptions;
@@ -32,6 +34,7 @@ pub use crate::edit::HwpEditor;
 pub use crate::edit::Replaced;
 pub use crate::edit::Saved;
 pub use crate::error::HwpError;
+pub use crate::pages::{HwpPages, HwpPicture};
 pub use crate::read::Counts;
 pub use crate::read::Reading;
 pub use crate::read::Unread;

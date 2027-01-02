@@ -235,14 +235,122 @@ fn a_document_from_nothing_is_refused() {
 }
 
 #[test]
-fn an_export_to_pdf_or_word_is_refused() {
+fn a_preview_draws_the_current_copy_without_printing_a_pdf() {
+    let original = hwpx(&p(&t("Draft")));
+    let office = office_with("form.hwpx", &original);
+    let opened = open(&office, "form.hwpx");
+    let session = &opened["session"];
+    let preview = || {
+        let answer = office.call(json!({ "action": "render", "session": session, "pages": [1, 1], "maxWidth": 640 }));
+        assert_eq!(answer["pageCount"], 1, "{answer}");
+        assert_eq!(answer["visualCoverage"]["reviewedPages"], json!([1]));
+        assert_eq!(answer["exportAvailable"], false);
+        assert!(answer["output"].is_null() && answer["artifacts"].is_null());
+        let images = answer["images"].as_array().unwrap();
+        assert_eq!(images.len(), 1);
+        let image = &images[0];
+        assert_eq!(image["page"], 1);
+        assert_eq!(image["mimeType"], "image/png");
+        assert!(image["width"].as_u64().is_some_and(|w| (1..=640).contains(&w)));
+        let path = std::path::Path::new(image["path"].as_str().unwrap());
+        assert!(path.starts_with(&office.data));
+        let pdf = path.with_file_name(path.file_name().unwrap().to_str().unwrap().replace("-page-1.png", ".pdf"));
+        assert!(!pdf.exists());
+        let png = mixdog_fsio::read(&Unlaned, path).unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        png
+    };
+    let before = preview();
+    let edited = batch(&office, &opened, json!([{ "op": "replace_text", "find": "Draft", "replace": "Approved for submission" }]));
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert!(before != preview());
+    assert_eq!(bytes_of(&office, "form.hwpx"), original);
+    assert_refused(&office.call(json!({ "action": "render", "session": session, "pages": [2] })), "render page out of range");
+}
+
+#[test]
+fn long_forms_use_contact_sheets_unless_individual_pages_are_named() {
+    let page = p(&t("Next")).replace("pageBreak=\"0\"", "pageBreak=\"1\"");
+    let office = office_with("long.hwpx", &hwpx(&(p(&t("First")) + &page.repeat(12))));
+    let opened = open(&office, "long.hwpx");
+    let render = |pages: Value| office.call(json!({ "action": "render", "session": opened["session"], "pages": pages, "maxWidth": 320 }));
+    let all = render(json!([]));
+    assert_eq!(all["pageCount"], 13, "{all}");
+    assert_eq!(all["images"][0]["pages"], json!([1, 2]));
+    assert_eq!(all["visualCoverage"]["complete"], true);
+    assert_refused(&render(json!((1..=13).collect::<Vec<_>>())), "at most 12 explicit pages");
+    let some = render(json!([13, 2, 13]));
+    assert_eq!(some["visualCoverage"]["reviewedPages"], json!([13, 2]));
+    assert_eq!(some["images"][0]["page"], 13);
+}
+
+fn pdf_text(bytes: Vec<u8>) -> Vec<String> {
+    let document = mixdog_pdf::document::Document::open(bytes, &mixdog_pdf::document::OpenOptions::default()).unwrap();
+    let fonts = mixdog_pdf::text::font_loader(&document);
+    (0..document.num_pages() as usize)
+        .map(|index| {
+            let page = document.page(index).unwrap();
+            let content = page.text_content(&document, &fonts).unwrap();
+            content.items.iter().map(|item| item.text()).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn render_and_save_export_the_edited_document_without_replacing_the_session() {
+    let body = p(&t("Draft")) + &p(&t("Appendix")).replace("pageBreak=\"0\"", "pageBreak=\"1\"");
+    let original = hwpx(&body);
+    let office = office_with("report.hwpx", &original);
+    let opened = open(&office, "report.hwpx");
+    let session = &opened["session"];
+    let change = |find: &str, replace: &str| {
+        let edited = batch(&office, &opened, json!([{ "op": "replace_text", "find": find, "replace": replace }]));
+        assert_eq!(edited["ok"], true, "{edited}");
+    };
+    change("Draft", "Approved");
+    let rendered = office.call(json!({ "action": "render", "session": session, "pages": [2], "output": "proof.pdf" }));
+    assert_eq!(rendered["exportAvailable"], true, "{rendered}");
+    assert_eq!(rendered["visualCoverage"]["remainingPages"], json!([1]));
+    assert_eq!(rendered["images"][0]["page"], 2);
+    let text = pdf_text(bytes_of(&office, "proof.pdf"));
+    assert_eq!(text.len(), 2);
+    assert!(text[0].contains("Approved") && text[1].contains("Appendix"), "{text:?}");
+    change("Approved", "Delivered");
+    let saved = office.call(json!({ "action": "save", "session": session, "output": "final.pdf" }));
+    assert_eq!(saved["ok"], true, "{saved}");
+    assert!(saved["path"].as_str().unwrap().ends_with(".hwpx"));
+    assert_eq!(saved["artifacts"][0]["path"], saved["output"]);
+    let text = pdf_text(bytes_of(&office, "final.pdf"));
+    assert!(text[0].contains("Delivered"), "{text:?}");
+    change("Delivered", "Revised");
+    let saved = office.call(json!({ "action": "save", "session": session, "output": "edited.hwp" }));
+    assert_eq!(saved["ok"], true, "{saved}");
+    assert!(read(&bytes_of(&office, "edited.hwp")).text.contains("Revised"));
+    assert_eq!(bytes_of(&office, "report.hwpx"), original);
+}
+
+#[test]
+fn saving_a_binary_hangul_file_by_path_does_not_open_the_pdf_as_a_working_copy() {
+    let original = hwp(&p(&t("Original")));
+    let office = office_with("form.hwp", &original);
+    let saved = office.call(json!({ "action": "save", "path": "form.hwp", "output": "form.PDF" }));
+    assert_eq!(saved["ok"], true, "{saved}");
+    assert!(pdf_text(bytes_of(&office, "form.PDF"))[0].contains("Original"));
+    let qa = office.call(json!({ "action": "qa", "session": saved["session"], "maxWidth": 512 }));
+    assert_eq!(qa["preview"]["pageCount"], 1, "{qa}");
+    assert_eq!(qa["preview"]["exportAvailable"], false);
+    assert_eq!(bytes_of(&office, "form.hwp"), original);
+}
+
+#[test]
+fn an_export_to_word_is_refused() {
     let office = office_with("form.hwpx", &hwpx(&form()));
     let opened = open(&office, "form.hwpx");
-    for name in ["out.pdf", "out.docx"] {
-        let says = "is saved as .hwp or .hwpx only: for PDF or Word, ask the user";
-        assert_refused(&office.call(json!({ "action": "save", "session": opened["session"], "output": name })), says);
-        assert!(!office.docs.join(name).exists());
+    for action in ["save", "render"] {
+        let answer = office.call(json!({ "action": action, "session": opened["session"], "output": "out.docx" }));
+        assert_refused(&answer, "A Hangul document cannot be converted to Word here.");
     }
+    assert!(!office.docs.join("out.docx").exists());
 }
 
 #[test]

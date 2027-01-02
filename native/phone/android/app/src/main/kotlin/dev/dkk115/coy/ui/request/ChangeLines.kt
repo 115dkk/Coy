@@ -60,7 +60,7 @@ private const val DIGIT = 0.62f
 /** Room for a number: one that is cut names another line. The size is taken first, for the phone enlarges small letters more than large ones. */
 @Composable
 @ReadOnlyComposable
-private fun digitsWide(digits: Int) = with(LocalDensity.current) { Type.code.fontSize.toDp() } * DIGIT * digits.toFloat()
+internal fun digitsWide(digits: Int) = with(LocalDensity.current) { Type.code.fontSize.toDp() } * DIGIT * digits.toFloat()
 
 @Composable
 private fun Line(line: ChangedLine, digits: Int, modifier: Modifier) {

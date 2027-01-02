@@ -3,6 +3,7 @@ package dev.dkk115.coy.ui.changes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -13,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.RefusedException
+import dev.dkk115.coy.model.ChangedFile
 import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
@@ -20,13 +22,14 @@ import dev.dkk115.coy.model.ProjectChanges
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.TurnChanges
 import dev.dkk115.coy.model.UndoTold
+import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.Places
 import dev.dkk115.coy.words.text
 import kotlinx.coroutines.launch
 
-/** What the person looks at of [of], and what they have done with it. */
+/** What the person looks at of [of], and what they have done with it. [onNothing]: a file that they opened has no lines. */
 @Stable
-private class ChangesLook(private val app: CoyApp, private val of: ChangesOf) {
+private class ChangesLook(private val app: CoyApp, private val of: ChangesOf, private val onNothing: (String) -> Unit) {
     val open = mutableStateMapOf<String, Lines>()
 
     /** The project's; null before they are read, and where there is no repository ([read] is true then). */
@@ -67,7 +70,10 @@ private class ChangesLook(private val app: CoyApp, private val of: ChangesOf) {
 
     fun read(path: String) {
         open[path] = Lines.Reading
-        app.scope.launch { lines(path) }
+        app.scope.launch {
+            lines(path)
+            if (open[path] == Lines.Known(null)) onNothing(path)
+        }
     }
 
     private suspend fun lines(path: String) {
@@ -110,7 +116,15 @@ internal fun ChangesRoute(app: CoyApp, places: Places, of: ChangesOf) {
     }
     val conversation by app.cores.conversation(of.ref).collectAsStateWithLifecycle()
     val computers by app.cores.computers.collectAsStateWithLifecycle()
-    val look = remember(app, of) { ChangesLook(app, of) }
+    val files = remember(of) { mutableStateOf(emptyList<ChangedFile>()) }
+    val look =
+        remember(app, of) {
+            // A document or a picture that the computer has not told as one. What is only too large says so, and has its button.
+            ChangesLook(app, of) { path ->
+                val file = files.value.find { it.path == path }
+                if (file?.isThere == true && file.added + file.removed == 0 && places.stack.last() == Place.Changes(of)) places.go(Place.File(of.ref, path))
+            }
+        }
     val there = computers.find { it.id == of.ref.computer }?.there == true
     val working = conversation.about?.working == true
     if (of is ChangesOf.AProject) LaunchedEffect(look, there, working) { if (there) look.look() }
@@ -142,12 +156,14 @@ internal fun ChangesRoute(app: CoyApp, places: Places, of: ChangesOf) {
                 )
             }
         }
+    SideEffect { files.value = shown.files.orEmpty() }
     val actions =
         remember(places, look, of) {
             ChangesActions(
                 back = places::back,
                 toggle = look::toggle,
                 read = look::read,
+                open = { places.go(Place.File(of.ref, it)) },
                 refresh = look::refresh,
                 undo = { again -> if (of is ChangesOf.ATurn) look.undo(of.checkpoint, again) },
             )

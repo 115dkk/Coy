@@ -33,11 +33,11 @@ use super::{
 
 const NOT_A_PREVIEW_TYPE: &str = "This file type has no built-in document preview.";
 
-fn password_protected() -> PreviewError {
+pub(super) fn password_protected() -> PreviewError {
     PreviewError::coded("This file is password-protected and can't be previewed.", OFFICE_PREVIEW_PASSWORD_PROTECTED)
 }
 
-fn wrong_password() -> PreviewError {
+pub(super) fn wrong_password() -> PreviewError {
     PreviewError::coded("That password didn't work.", OFFICE_PREVIEW_WRONG_PASSWORD)
 }
 
@@ -402,7 +402,11 @@ async fn convert(
     .await?
     .map_err(|error| PreviewError::plain(error.to_string()))?;
     let made = owner.directory().join(PREVIEW_PDF_NAME);
-    let rendered = render_preview_pdf(preview, path, &made, format, cancel, "").await;
+    let rendered = if mixdog_hwp::HangulFormat::of_extension(format).is_some() {
+        super::hangul::pdf(preview, path, &made, *identity, cancel).await
+    } else {
+        render_preview_pdf(preview, path, &made, format, cancel, "").await
+    };
     let published = match rendered {
         Ok(()) => {
             let (to, target) = (output.to_path_buf(), directory.to_path_buf());
@@ -427,6 +431,10 @@ async fn convert(
 pub(super) async fn preview_pdf(preview: &DocumentPreview, path: &Path, options: PreviewOptions) -> Result<PdfPreview, PreviewError> {
     let path_text = path.to_string_lossy().into_owned();
     let Some(format) = preview_format(&path_text) else { return Err(PreviewError::plain(NOT_A_PREVIEW_TYPE)) };
+    // The whole-document endpoint returns a persistent path. Only the page endpoint can take a Hangul password.
+    if !options.password.is_empty() && mixdog_hwp::HangulFormat::of_extension(format).is_some() {
+        return Err(password_protected());
+    }
     if options.cache_root.is_empty() {
         return Err(PreviewError::plain("Document preview storage is unavailable."));
     }

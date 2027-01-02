@@ -90,7 +90,13 @@ impl DocumentEngine for OfficeEngine {
         let cell = Arc::clone(&self.preview);
         Box::pin(async move {
             let preview = preview_of(&cell, &request.cache_root).await?;
-            let options = PagesOptions { pages: request.pages, max_width: request.max_width, cache_root: request.cache_root, cancel: request.cancel };
+            let options = PagesOptions {
+                pages: request.pages,
+                max_width: request.max_width,
+                cache_root: request.cache_root,
+                password: request.password,
+                cancel: request.cancel,
+            };
             let rendered = preview.preview_pages(Path::new(&request.pdf), options).await.map_err(answer)?;
             Ok(RenderedPages {
                 page_count: rendered.page_count,

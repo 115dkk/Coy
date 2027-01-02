@@ -79,6 +79,10 @@ impl RenderEngine for Fake {
         mixdog_fsio::write(&Unlaned, output, "export").map(|()| false).map_err(|error| error.to_string())
     }
 
+    async fn draw_hangul(&self, _: &View, _: &Path, _: Option<&[f64]>, _: f64, _: bool) -> Result<Value, String> {
+        panic!("not a Hangul session")
+    }
+
     async fn rasterize(&self, output: &Path, pages: Option<&[f64]>, _max_width: f64, _cancel: Option<CancellationToken>) -> Result<Value, String> {
         self.rasters.borrow_mut().push(pages.map(<[f64]>::to_vec));
         if self.fail_raster.get() {

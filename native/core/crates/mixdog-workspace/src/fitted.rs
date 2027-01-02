@@ -41,6 +41,9 @@ pub struct FitAsk {
     pub height: u32,
     #[serde(default)]
     pub known: Option<String>,
+    /// The screen draws no SVG itself: it gets a picture of one.
+    #[serde(default)]
+    pub drawn: bool,
 }
 
 #[derive(Clone)]
@@ -57,7 +60,7 @@ static CACHE: LazyLock<Mutex<ByteLru<Shown>>> = LazyLock::new(|| Mutex::new(Byte
 static LEFT: LazyLock<Mutex<ByteLru<()>>> = LazyLock::new(|| Mutex::new(ByteLru::new(LEFT_MAX)));
 
 fn key_of(version: &str, ask: &FitAsk) -> CacheKey {
-    Sha256::digest(format!("{version}\0{}\0{}", ask.width, ask.height)).into()
+    Sha256::digest(format!("{version}\0{}\0{}\0{}", ask.width, ask.height, ask.drawn)).into()
 }
 
 fn cached<V: Clone>(cache: &Mutex<ByteLru<V>>, key: &CacheKey) -> Option<V> {
@@ -72,8 +75,8 @@ pub(crate) fn add(file: &mut std::fs::File, absolute: &Path, stamp: &Window, ask
     if stamp.size > READ_MAX_BYTES || ask.known.as_deref() == Some(version.as_str()) {
         return Ok(());
     }
-    let ask = FitAsk { width: ask.width.clamp(1, SIDE_MAX), height: ask.height.clamp(1, SIDE_MAX), known: None };
-    let (key, left) = (key_of(&version, &ask), Sha256::digest(&version).into());
+    let ask = FitAsk { width: ask.width.clamp(1, SIDE_MAX), height: ask.height.clamp(1, SIDE_MAX), known: None, drawn: ask.drawn };
+    let (key, left) = (key_of(&version, &ask), Sha256::digest(format!("{version}\0{}", ask.drawn)).into());
     if cached(&LEFT, &left).is_some() {
         return Ok(());
     }
@@ -104,6 +107,9 @@ pub(crate) fn add(file: &mut std::fs::File, absolute: &Path, stamp: &Window, ask
 }
 
 fn shown_of(bytes: Vec<u8>, ask: &FitAsk) -> Option<Shown> {
+    if let Some(picture) = ask.drawn.then(|| mixdog_imaging::still::svg_drawn(&bytes, ask.width, ask.height)).flatten() {
+        return Some(Shown { size: Some((picture.width, picture.height)), fitted: true, data: picture.data.into() });
+    }
     if bytes.len() as u64 <= OWN_MAX_BYTES {
         return Some(Shown { size: mixdog_imaging::drawn_size(&bytes), fitted: false, data: bytes.into() });
     }
@@ -121,7 +127,7 @@ mod tests {
     use crate::preview::preview_file;
     use crate::preview::preview_range;
 
-    const ASK: FitAsk = FitAsk { width: 100, height: 100, known: None };
+    const ASK: FitAsk = FitAsk { width: 100, height: 100, known: None, drawn: false };
 
     /// Bytes and version belong together: a file overwritten in place just as it is read is answered, and remembered, as the bytes
     /// and the version it has then.
@@ -152,6 +158,21 @@ mod tests {
         let read = preview_range(&root, "a.png", 0, 100).unwrap();
         assert_eq!((&read["data"], &read["size"]), (&json!(BASE64.encode("rewritten again")), &json!(15)));
         READING.set(None);
+    }
+
+    #[test]
+    fn an_svg_is_a_picture_only_for_a_screen_that_asks_for_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::pathguard::canonical(dir.path()).unwrap();
+        std::fs::write(root.join("a.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"/>"#).unwrap();
+        let large = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><!--{}--></svg>"#, "a".repeat(OWN_MAX_BYTES as usize));
+        std::fs::write(root.join("large.svg"), large).unwrap();
+        for (name, own_data) in [("a.svg", true), ("large.svg", false)] {
+            let own = preview_file(&root, name, Some(&ASK), None).unwrap();
+            assert_eq!((own.get("fitted"), own.get("data").is_some()), (None, own_data), "{name}");
+            let drawn = preview_file(&root, name, Some(&FitAsk { drawn: true, ..ASK }), None).unwrap();
+            assert_eq!((&drawn["fitted"], &drawn["width"], &drawn["height"]), (&json!("image/webp"), &json!(100), &json!(50)), "{name}");
+        }
     }
 
     /// A picture left to its original is read once for a version, whatever box asks; one too large to be fitted is not read at all.

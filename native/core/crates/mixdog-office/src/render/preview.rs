@@ -1,4 +1,4 @@
-//! `core/office-render-preview.mjs`: a session's document exported to a PDF and drawn as page images, with the review token that
+//! `core/office-render-preview.mjs`: a session's document drawn as page images, with the review token that
 //! names those pixels, the whole-result cache and the page-by-page reuse of a deck.
 //!
 //! The result is Node's object, in its key order: `session`, `backend`, `output`, `format`, `renderer`, `pageCount`,
@@ -67,13 +67,19 @@ impl View {
 /// What a call asked for, resolved.
 struct Request {
     output: String,
+    export: bool,
     pages: Option<Vec<f64>>,
     max_width: f64,
 }
 
 impl Request {
     fn of(view: &View, args: &Value, cwd: &Path) -> Self {
-        let output = match args.get("output").filter(|output| truthy(output)) {
+        let named = args.get("output").filter(|output| match view.backend {
+            Backend::MixdogHwp => output.as_str().is_some_and(crate::hwp::is_pdf),
+            _ => truthy(output),
+        });
+        let export = view.backend != Backend::MixdogHwp || named.is_some();
+        let output = match named {
             Some(output) => resolve_path(cwd, Path::new(&value_to_string(output))).to_string_lossy().into_owned(),
             None => default_render_output_in(&view.data_dir, &view.id, &view.target),
         };
@@ -83,7 +89,7 @@ impl Request {
             .filter(|pages| !pages.is_empty())
             .map(|pages| pages.iter().map(|page| to_number_of(Some(page))).collect());
         let width = to_number_of(args.get("maxWidth"));
-        Self { output: resolve_office_render_output(&output), pages, max_width: if width.is_nan() || width == 0.0 { DEFAULT_MAX_WIDTH } else { width } }
+        Self { output: resolve_office_render_output(&output), export, pages, max_width: if width.is_nan() || width == 0.0 { DEFAULT_MAX_WIDTH } else { width } }
     }
 
     fn pages_value(&self) -> Value {
@@ -157,7 +163,10 @@ pub async fn cached_office_preview<E: RenderEngine>(
     }
     // A missing intermediate PDF does not invalidate persisted page images.
     let output = result.get("output").map(value_to_string).unwrap_or_default();
-    let export_available = engine.exists(Path::new(&output)).await;
+    let export_available = !output.is_empty() && engine.exists(Path::new(&output)).await;
+    if view.backend == Backend::MixdogHwp && wanted.export && !export_available {
+        return Ok(None);
+    }
     let mut reused = result.as_object().cloned().unwrap_or_default();
     reused.insert("reused".to_owned(), Value::Bool(true));
     reused.insert("exportAvailable".to_owned(), Value::Bool(export_available));
@@ -180,6 +189,9 @@ fn previous_request_answers(previous: &Value, wanted: &Request, args: &Value, re
 fn renderer_name(view: &View) -> Option<&'static str> {
     if view.format == "pdf" {
         return Some("pdfjs");
+    }
+    if view.backend == Backend::MixdogHwp {
+        return Some(view.backend.as_str());
     }
     if view.backend != Backend::MicrosoftOfficeCom {
         return Some("LibreOffice");
@@ -267,11 +279,18 @@ pub async fn render_office_preview<E: RenderEngine>(
         engine.make_directory(parent).await?;
     }
     clear_review(handle);
-    export_if_stale(engine, handle, &view, &requested, incremental).await?;
+    if view.backend != Backend::MixdogHwp {
+        export_if_stale(engine, handle, &view, &requested, incremental).await?;
+    }
     let rendered = match &by_page {
         Some(deck) => rasterize_deck(engine, &view, &requested, deck, &mut retained).await?,
         None => {
-            let drawn = engine.rasterize(output_path, requested.pages.as_deref(), requested.max_width, view.cancel.clone()).await?;
+            let pages = requested.pages.as_deref();
+            let drawn = if view.backend == Backend::MixdogHwp {
+                engine.draw_hangul(&view, output_path, pages, requested.max_width, requested.export).await?
+            } else {
+                engine.rasterize(output_path, pages, requested.max_width, view.cancel.clone()).await?
+            };
             Rendered {
                 page_count: drawn.get("pageCount").cloned().unwrap_or(Value::Null),
                 images: drawn.get("images").and_then(Value::as_array).cloned().unwrap_or_default(),
@@ -412,8 +431,10 @@ fn preview_result(view: &View, requested: &Request, rendered: &Rendered, token: 
     let mut result = Map::new();
     result.insert("session".to_owned(), Value::String(view.id.clone()));
     result.insert("backend".to_owned(), Value::String(view.backend.as_str().to_owned()));
-    result.insert("output".to_owned(), Value::String(requested.output.clone()));
-    result.insert("format".to_owned(), Value::String("pdf".to_owned()));
+    if requested.export {
+        result.insert("output".to_owned(), Value::String(requested.output.clone()));
+    }
+    result.insert("format".to_owned(), Value::from(if requested.export { "pdf" } else { "png" }));
     if let Some(renderer) = renderer_name(view) {
         result.insert("renderer".to_owned(), Value::String(renderer.to_owned()));
     }
@@ -433,7 +454,7 @@ fn preview_result(view: &View, requested: &Request, rendered: &Rendered, token: 
     result.insert("images".to_owned(), Value::Array(plain));
     result.insert("_images".to_owned(), Value::Array(rendered_images.clone()));
     result.insert("reviewToken".to_owned(), Value::String(token.to_owned()));
-    result.insert("exportAvailable".to_owned(), Value::Bool(true));
+    result.insert("exportAvailable".to_owned(), Value::Bool(requested.export));
     if let Some(deck) = by_page {
         deck.describe(&mut result);
     }

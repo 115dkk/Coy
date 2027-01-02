@@ -164,7 +164,7 @@ jobs:
           # source and manifest dependencies. Keep the nextest, parity and Office page inputs explicit.
           NODE_CORE='core/(Cargo\.toml|\.cargo/config\.toml|\.config/nextest\.toml|(crates|build-support)/.*\.rs|crates/.*/Cargo\.toml|crates/mixdog-testkit/parity/sample\.json)'
           NODE_TOOLS='mixdog-(computer|graph|patch|secure-desktop|spawn)/(Cargo\.toml|.*\.rs)'
-          NODE_PAGE='core/crates/mixdog-office-author/assets/page/([^/]+\.test\.mjs|pptx-html-measure\.js)'
+          NODE_PAGE='core/crates/mixdog-office-author/assets/page/([^/]+\.test\.mjs|(pptx-html-measure|pdf-print|pdf-margins)\.js)'
           # The browser add-on is packed and tested by scripts/browser-extension. The core has the ids that it goes by.
           NODE_ADDON='browser-extension/.*|core/crates/mixdog-app-protocol-host/src/v2/browser_link_ids\.json'
           NODE_NATIVE="native/(${NODE_CORE}|${NODE_TOOLS}|${NODE_PAGE}|${NODE_ADDON}|.*/Cargo\.lock|desktop/rust-toolchain\.toml)$"
@@ -1697,15 +1697,16 @@ jobs:
           node-version: "22"
       # The Office engine measures a deck's text in the system's own fonts, and a deck that names none is in Calibri: without
       # Calibri or its metric-compatible Carlito every text box is reported as unmeasurable (mixdog-exthost-worker
-      # tests/skill_office_engine.rs, the qc-pages scenario). Windows has Calibri; the Linux image does not.
-      - name: Install Calibri's metric-compatible face (Linux)
+      # tests/skill_office_engine.rs, the qc-pages scenario). A page of a Hangul document is refused where no face has its
+      # letters. Windows has both; the Linux image has neither.
+      - name: Install the faces that the Office and Hangul suites draw with (Linux)
         if: matrix.os == 'linux'
         shell: bash
         run: |
           # grep reads the whole list: one that stops at its first match ends fc-list with a broken pipe, which fails the pipeline.
-          if fc-list | grep -i carlito > /dev/null; then exit 0; fi
+          if fc-list | grep -i carlito > /dev/null && fc-list :lang=ko | grep . > /dev/null; then exit 0; fi
           for attempt in 1 2 3; do
-            if sudo timeout -k 10 300 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends fonts-crosextra-carlito; then break; fi
+            if sudo timeout -k 10 300 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends fonts-crosextra-carlito fonts-nanum; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             echo "font install failed (attempt ${attempt}/3)" >&2
             sudo timeout -k 10 120 apt-get -o Acquire::Retries=2 update -qq || true

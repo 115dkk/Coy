@@ -27,6 +27,8 @@ data class SideExchange(
     val state: SideState,
     val trouble: SideTrouble?,
     val model: String,
+    /** What is shown in the place of [answer], with links on the files that it names. */
+    val linked: String? = null,
 )
 
 enum class SideState { Running, Done, Stopped, Failed }

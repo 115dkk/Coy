@@ -9,7 +9,9 @@ pub(super) fn answer(program: &str, request: &SpawnRequest) -> (i32, OutputStrea
 #[tokio::test]
 async fn a_windows_update_replaces_the_other_build_at_the_same_version() {
     let tmp = tempfile::tempdir().unwrap();
-    seed_runtime_at(tmp.path(), "b12977");
+    let manifest = crate::local_provider::more_models::manifest();
+    let pin = manifest["runtime"]["version"].as_str().unwrap();
+    seed_runtime_at(tmp.path(), pin);
     let fetcher = Arc::new(FakeFetcher::default());
     let procs = FakeProcesses::new();
     let provider = build_provider(tmp.path(), "win32-x64-vulkan", fetcher.clone(), procs.clone(), Arc::new(FakeLauncher::default()));
@@ -20,7 +22,7 @@ async fn a_windows_update_replaces_the_other_build_at_the_same_version() {
         .catalog
         .write_runtime_state_blocking(&RuntimeInstallState {
             schema: 1,
-            active: Some(RuntimeSlot { version: "b12977".into(), release: None, executable: "llama-server.exe".into() }),
+            active: Some(RuntimeSlot { version: pin.into(), release: None, executable: "llama-server.exe".into() }),
             ..Default::default()
         })
         .unwrap();
@@ -31,10 +33,9 @@ async fn a_windows_update_replaces_the_other_build_at_the_same_version() {
     assert_eq!(procs.device_calls.load(Ordering::SeqCst), 0);
     assert_eq!(status["hardware"]["supported"], true);
     assert_eq!(status["runtime"]["backend"], "Vulkan");
-    let name = "llama-b12977-bin-win-vulkan-x64.zip";
+    let name = manifest["runtime"]["platforms"]["win32-x64-vulkan"]["assets"][0]["name"].as_str().unwrap();
     let url = "https://example.test/server.zip";
-    let release =
-        json!({"tag_name":"b12977", "assets":[{"name":name, "browser_download_url":url, "size":3, "digest":format!("sha256:{}",sha256_hex(b"zip"))}]});
+    let release = json!({"tag_name":pin, "assets":[{"name":name, "browser_download_url":url, "size":3, "digest":format!("sha256:{}",sha256_hex(b"zip"))}]});
     fetcher.set(format!("{LLAMA_CPP_RELEASES_API_BASE}/releases/latest"), 200, release.to_string());
     fetcher.set(url, 200, b"zip".to_vec());
     procs.register_archive(name, vec![("llama-server.exe", b"vulkan")]);

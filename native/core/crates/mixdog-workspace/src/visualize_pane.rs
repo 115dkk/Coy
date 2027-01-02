@@ -669,7 +669,8 @@ mod tests {
         std::fs::write(root.join("broken.png"), png_of(1000, 500, 200_000)).unwrap();
         let scope =
             PaneScope { root: root.clone(), panes: ["small.png", "large.png", "broken.png"].map(|name| pane("image", &root.join(name), &root)).to_vec() };
-        let ask = |known: Option<&Value>| crate::fitted::FitAsk { width: 100, height: 400, known: known.and_then(Value::as_str).map(str::to_owned) };
+        let ask =
+            |known: Option<&Value>| crate::fitted::FitAsk { width: 100, height: 400, known: known.and_then(Value::as_str).map(str::to_owned), drawn: false };
         assert_eq!(data_of(&file(&scope, 0, Some(&ask(None))).unwrap()), small);
         let large = file(&scope, 1, Some(&ask(None))).unwrap();
         assert_eq!((large["width"].clone(), large["height"].clone(), large["fitted"].clone()), (json!(1000), json!(500), json!("image/webp")));

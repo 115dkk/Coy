@@ -57,6 +57,7 @@ import dev.dkk115.coy.R
 import dev.dkk115.coy.markdown.Block
 import dev.dkk115.coy.markdown.Highlight
 import dev.dkk115.coy.markdown.Ink
+import dev.dkk115.coy.markdown.Inked
 import dev.dkk115.coy.markdown.Mark
 import dev.dkk115.coy.markdown.Side
 import dev.dkk115.coy.markdown.Span
@@ -236,8 +237,9 @@ private fun CodeBlock(block: Block.Code, modifier: Modifier) {
     }
 }
 
-private fun inked(code: String, language: String, colors: Tokens): AnnotatedString {
-    val inks = Highlight.of(code, language)
+private fun inked(code: String, language: String, colors: Tokens): AnnotatedString = inked(code, Highlight.of(code, language), colors)
+
+internal fun inked(code: String, inks: List<Inked>, colors: Tokens): AnnotatedString {
     if (inks.isEmpty()) return AnnotatedString(code)
     val styles =
         inks.map { (from, to, ink) ->

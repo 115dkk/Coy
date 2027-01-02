@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::context::LOCAL_CONTEXT_MIN_TOKENS;
-use super::gguf::{GgufError, default_gguf_memory_plan, gguf_memory_plan, parse_gguf_header};
-use super::registered_models::{RegisteredModels, RegistryError, hugging_face_file_url, is_repository_id};
+use super::gguf::{GgufError, GgufHeader, MAX_HEADER_BYTES, default_gguf_memory_plan, gguf_memory_plan, parse_metadata};
+use super::registered_models::{RegisteredModels, RegistryError, bundle_filename, hugging_face_file_url, is_repository_id, safe_filename};
 use crate::media::store::now_ms;
 
 pub const ORIGIN: &str = "https://huggingface.co";
@@ -43,8 +43,8 @@ impl From<GgufError> for HfError {
 pub trait HfHttp: Send + Sync {
     /// GET `url` without redirects, answering a body bounded by `limit`.
     async fn get_json(&self, url: &str, limit: usize) -> Result<Value, String>;
-    /// GET `bytes=0-end`; `(status, content-range, scheme-is-https, body)`.
-    async fn get_range(&self, url: &str, end: u64) -> Result<RangeResponse, String>;
+    /// GET `bytes=start-end`; `(status, content-range, scheme-is-https, body)`.
+    async fn get_range(&self, url: &str, start: u64, end: u64) -> Result<RangeResponse, String>;
 }
 
 pub struct RangeResponse {
@@ -83,11 +83,11 @@ impl HfHttp for ReqwestHf {
         serde_json::from_slice(&bounded_body(response, limit).await?).map_err(|e| e.to_string())
     }
 
-    async fn get_range(&self, url: &str, end: u64) -> Result<RangeResponse, String> {
+    async fn get_range(&self, url: &str, start: u64, end: u64) -> Result<RangeResponse, String> {
         // The file URL answers a redirect to the CDN; follow it by hand, https only.
         let mut target = url.to_owned();
         for _ in 0..5 {
-            let response = self.0.get(&target).header("Range", format!("bytes=0-{end}")).send().await.map_err(|e| e.to_string())?;
+            let response = self.0.get(&target).header("Range", format!("bytes={start}-{end}")).send().await.map_err(|e| e.to_string())?;
             if response.status().is_redirection() {
                 let next = response.headers().get("location").and_then(|v| v.to_str().ok()).ok_or("redirect without location")?;
                 target = response.url().join(next).map_err(|e| e.to_string())?.to_string();
@@ -99,20 +99,12 @@ impl HfHttp for ReqwestHf {
             let status = response.status().as_u16();
             let content_range = response.headers().get("content-range").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
             let https = response.url().scheme() == "https";
-            let limit = end as usize + 1;
+            let limit = (end - start + 1) as usize;
             let body = if status == 206 { bounded_body(response, limit).await? } else { Vec::new() };
             return Ok(RangeResponse { status, content_range, https, body });
         }
         Err("too many redirects".into())
     }
-}
-
-/// Parses `bytes 0-<end>/<total>` (`/^bytes 0-(\d+)\/(\d+)$/`: digits only).
-fn content_range(value: &str) -> Option<(u64, u64)> {
-    let rest = value.strip_prefix("bytes 0-")?;
-    let (end, total) = rest.split_once('/')?;
-    let digits = |s: &str| (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten();
-    Some((digits(end)?, digits(total)?))
 }
 
 const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
@@ -130,22 +122,29 @@ fn listed(entry: &Value) -> Value {
     Value::Object(row)
 }
 
-async fn fetch_gguf_header(http: &dyn HfHttp, url: &str, file_size: u64) -> Result<super::gguf::GgufHeader, HfError> {
+async fn fetch_gguf_header(http: &dyn HfHttp, url: &str, file_size: u64) -> Result<GgufHeader, HfError> {
     let mut size: u64 = 64 * 1024;
-    while size <= 16 * 1024 * 1024 {
+    let mut bytes = Vec::new();
+    while size <= MAX_HEADER_BYTES {
+        let start = bytes.len() as u64;
         let end = file_size.min(size) - 1;
-        let response = http.get_range(url, end).await.map_err(HfError::Failed)?;
-        if response.status != 206 || !response.https || content_range(&response.content_range) != Some((end, file_size)) {
+        let response = http.get_range(url, start, end).await.map_err(HfError::Failed)?;
+        if response.status != 206
+            || !response.https
+            || response.content_range != format!("bytes {start}-{end}/{file_size}")
+            || response.body.len() as u64 != end - start + 1
+        {
             return failed("The GGUF host did not honor the bounded metadata range request.");
         }
-        match parse_gguf_header(&response.body) {
+        bytes.extend_from_slice(&response.body);
+        match parse_metadata(&bytes) {
             Ok(header) => return Ok(header),
             Err(GgufError::NeedMore) if end + 1 != file_size => {}
             Err(e) => return Err(e.into()),
         }
         size *= 2;
     }
-    failed("GGUF metadata exceeds the 16 MiB inspection limit.")
+    failed(format!("GGUF metadata exceeds the {} MiB inspection limit.", MAX_HEADER_BYTES >> 20))
 }
 
 struct Preview {
@@ -160,7 +159,7 @@ pub struct HuggingFaceCatalog {
 }
 
 fn repository_id(value: Option<&Value>) -> Result<&str, HfError> {
-    let v = value.and_then(Value::as_str).filter(|v| is_repository_id(v) && !v.split('/').any(|p| p == "." || p == ".."));
+    let v = value.and_then(Value::as_str).filter(|v| is_repository_id(v));
     v.ok_or_else(|| HfError::Invalid("repository must be an owner/name Hugging Face model id.".into()))
 }
 
@@ -176,8 +175,8 @@ fn requested_context(args: &Value) -> Result<Option<i64>, HfError> {
 
 /// The LFS size and SHA-256 the repository lists for `filename`.
 fn verified_gguf(files: &[&Value], filename: &str) -> Result<(i64, String), HfError> {
-    if filename.chars().any(|c| c == '\\' || (c as u32) < 0x20) || filename.split('/').any(|p| p.is_empty() || p == "." || p == "..") || is_shard(filename) {
-        return invalid("Select one complete GGUF file; split shards and traversal paths are unsupported.");
+    if !safe_filename(filename) {
+        return invalid("Select a GGUF file within the repository.");
     }
     let file = files.iter().find(|e| e["rfilename"] == filename);
     let size = file.and_then(|f| f.get("size")).and_then(Value::as_i64).filter(|s| (1..=MAX_SAFE_INTEGER).contains(s));
@@ -194,23 +193,42 @@ fn verified_gguf(files: &[&Value], filename: &str) -> Result<(i64, String), HfEr
     Ok((size, sha256.to_owned()))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn preview_model(repository: &str, sha: &str, filename: &str, url: &str, size: i64, sha256: &str, license: &str, plan: &Value) -> Value {
-    let digest: String = Sha256::digest(format!("{repository}|{sha}|{filename}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+fn preview_model(mut files: Vec<Value>, size: i64, plan: &Value) -> Value {
+    let base = &files[0];
+    let repository = base["repository"].as_str().unwrap();
+    let sha = base["revision"].as_str().unwrap();
+    let filename = base["remoteFilename"].as_str().unwrap();
+    let mut name = format!("{repository} · {filename}");
+    let mut hash = Sha256::new();
+    if files.len() == 1 {
+        hash.update(format!("{repository}|{sha}|{filename}"));
+    } else {
+        for file in &files {
+            for key in ["role", "repository", "revision", "remoteFilename"] {
+                hash.update(file[key].as_str().unwrap());
+                hash.update([0]);
+            }
+        }
+        for file in &files[1..] {
+            name.push_str(" + ");
+            name.push_str(file["remoteFilename"].as_str().unwrap());
+        }
+    }
+    let digest = format!("{:x}", hash.finalize());
     let id = format!("hf-{}", &digest[..24]);
-    let mut model = Map::from_iter([
-        ("id".to_owned(), json!(id)),
-        ("name".into(), json!(format!("{repository} · {filename}"))),
-        ("filename".into(), json!(format!("{id}.gguf"))),
-        ("remoteFilename".into(), json!(filename)),
-        ("repository".into(), json!(repository)),
-        ("revision".into(), json!(sha)),
-        ("source".into(), json!(format!("{ORIGIN}/{repository}/tree/{sha}"))),
-        ("url".into(), json!(url)),
-        ("size".into(), json!(size)),
-        ("sha256".into(), json!(sha256)),
-        ("license".into(), json!(license)),
-    ]);
+    let mut model = base.as_object().unwrap().clone();
+    model.shift_remove("role");
+    model.insert("id".into(), json!(id));
+    model.insert("name".into(), json!(name));
+    model.insert("filename".into(), json!(format!("{id}.gguf")));
+    model.insert("size".into(), json!(size));
+    if files.len() > 1 {
+        let split = files[1]["role"] == "shard";
+        for file in &mut files {
+            file["filename"] = json!(bundle_filename(&id, file["role"].as_str().unwrap(), split));
+        }
+        model.insert("files".into(), Value::Array(files));
+    }
     model.extend(plan.as_object().expect("plan is an object").clone());
     model.extend(Map::from_iter([
         ("supportsFunctionCalling".to_owned(), Value::Null),
@@ -249,12 +267,30 @@ fn encode(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::gguf::tests::sample;
+    use super::super::gguf::tests::{kv_str, kv_u32, sample};
     use super::*;
+
+    #[tokio::test]
+    async fn inspect_large_tokenizer_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut gguf = sample(131072);
+        gguf[16..24].copy_from_slice(&10u64.to_le_bytes());
+        for key in ["tokenizer.one", "tokenizer.two"] {
+            gguf.extend((key.len() as u64).to_le_bytes());
+            gguf.extend(key.as_bytes());
+            gguf.extend(8u32.to_le_bytes());
+            gguf.extend((9u64 << 20).to_le_bytes());
+            gguf.resize(gguf.len() + (9 << 20), b'x');
+        }
+        let size = gguf.len();
+        let c = fake_catalog(dir.path(), false, [("m.gguf", gguf)]);
+        let preview = c.inspect(&json!({"repository":"o/n","filename":"m.gguf"}), 0).await.unwrap();
+        assert_eq!(preview["downloadBytes"], size);
+    }
 
     struct Fake {
         info: Value,
-        gguf: Vec<u8>,
+        files: HashMap<&'static str, Vec<u8>>,
     }
 
     #[async_trait::async_trait]
@@ -262,21 +298,72 @@ mod tests {
         async fn get_json(&self, url: &str, _: usize) -> Result<Value, String> {
             if url.contains("/api/models?") { Ok(json!([{"id": "o/n", "downloads": 5}, {"id": "bad id", "downloads": 1}])) } else { Ok(self.info.clone()) }
         }
-        async fn get_range(&self, _: &str, end: u64) -> Result<RangeResponse, String> {
-            let total = self.gguf.len() as u64;
+        async fn get_range(&self, url: &str, start: u64, end: u64) -> Result<RangeResponse, String> {
+            let gguf = &self.files[url.rsplit('/').next().unwrap()];
+            let total = gguf.len() as u64;
             let end = end.min(total - 1);
-            Ok(RangeResponse { status: 206, content_range: format!("bytes 0-{end}/{total}"), https: true, body: self.gguf[..=end as usize].to_vec() })
+            Ok(RangeResponse {
+                status: 206,
+                content_range: format!("bytes {start}-{end}/{total}"),
+                https: true,
+                body: gguf[start as usize..=end as usize].to_vec(),
+            })
         }
     }
 
     fn catalog(dir: &std::path::Path, gated: bool) -> HuggingFaceCatalog {
-        let gguf = sample(131_072);
-        let size = gguf.len();
+        fake_catalog(dir, gated, [("m.gguf", sample(131_072))])
+    }
+
+    fn fake_catalog<const N: usize>(dir: &std::path::Path, gated: bool, files: [(&'static str, Vec<u8>); N]) -> HuggingFaceCatalog {
+        let siblings: Vec<_> =
+            files.iter().map(|(name, bytes)| json!({"rfilename":name, "size":bytes.len(), "lfs":{"sha256":"d".repeat(64), "size":bytes.len()}})).collect();
         let info = json!({
             "sha": "c".repeat(40), "gated": gated, "cardData": {"license": "apache-2.0"},
-            "siblings": [{"rfilename": "m.gguf", "size": size, "lfs": {"sha256": "d".repeat(64), "size": size}}, {"rfilename": "readme.md"}],
+            "siblings": siblings,
         });
-        HuggingFaceCatalog::new(Box::new(Fake { info, gguf }), Arc::new(RegisteredModels::new(dir, mixdog_rt::testing::tokens().durability_io)))
+        HuggingFaceCatalog::new(Box::new(Fake { info, files: files.into() }), Arc::new(RegisteredModels::new(dir, mixdog_rt::testing::tokens().durability_io)))
+    }
+
+    #[tokio::test]
+    async fn registration_pins_a_complete_split_and_an_optional_lora_under_a_distinct_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = sample(32768);
+        first[16..24].copy_from_slice(&11u64.to_le_bytes());
+        let mut second = first[..24].to_vec();
+        second[16..24].copy_from_slice(&3u64.to_le_bytes());
+        let mut adapter = second.clone();
+        kv_str(&mut adapter, "general.architecture", "llama");
+        kv_str(&mut adapter, "general.type", "adapter");
+        kv_str(&mut adapter, "adapter.type", "lora");
+        for (n, part) in [&mut first, &mut second].into_iter().enumerate() {
+            kv_u32(part, "split.no", n as u32);
+            kv_u32(part, "split.count", 2);
+            kv_u32(part, "split.tensors.count", 2);
+        }
+        let total = first.len() + second.len() + adapter.len();
+        let name = "m-00001-of-00002.gguf";
+        let mut inconsistent = second.clone();
+        inconsistent.truncate(inconsistent.len() - 4);
+        inconsistent.extend(3u32.to_le_bytes());
+        let c = fake_catalog(dir.path(), false, [(name, first), ("table.gguf", second), ("ko.gguf", adapter), ("other.gguf", inconsistent)]);
+        let mut args = json!({"repository":"o/n","filename":name,"secondShard":{"repository":"o/table","filename":"table.gguf"}});
+        let plain = c.inspect(&args, 0).await.unwrap();
+        args["adapter"] = json!({"repository":"o/ko","filename":"ko.gguf"});
+        let preview = c.inspect(&args, 0).await.unwrap();
+        assert_ne!(plain["model"]["id"], preview["model"]["id"]);
+        assert_eq!(preview["downloadBytes"], total);
+        assert_eq!(preview["model"]["memoryEstimate"]["weightsBytes"], total);
+        c.register(preview["previewId"].as_str().unwrap(), true).await.unwrap();
+        c.registry().reload().await;
+        let mut model = c.registry().list().remove(0);
+        let id = model["id"].as_str().unwrap();
+        assert_eq!(model["files"][1]["filename"], format!("{id}-00002-of-00002.gguf"));
+        assert_eq!(model["files"][2]["repository"], "o/ko");
+        model["files"][1]["filename"] = json!("../other.gguf");
+        assert!(matches!(c.registry().register(&model).await, Err(RegistryError::InvalidModel)));
+        args["secondShard"]["filename"] = json!("other.gguf");
+        assert!(c.inspect(&args, 0).await.unwrap_err().to_string().contains("two-shard"));
     }
     #[tokio::test]
     async fn inspect_lists_files_then_previews_one_and_register_needs_the_license() {
@@ -298,7 +385,7 @@ mod tests {
         assert!(c.register(id, true).await.is_err(), "a used preview is consumed");
     }
     #[tokio::test]
-    async fn gated_models_shards_traversal_and_bad_contexts_are_refused() {
+    async fn gated_models_incomplete_shards_traversal_and_bad_contexts_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         assert!(catalog(dir.path(), true).inspect(&json!({"repository": "o/n"}), 0).await.is_err());
         let c = catalog(dir.path(), false);
@@ -342,10 +429,7 @@ impl HuggingFaceCatalog {
         Ok(json!({"models": models}))
     }
 
-    /// With no `filename`: the repository's GGUF files. With one: a preview of that file.
-    pub async fn inspect(&self, args: &Value, max_gpu_memory: i64) -> Result<Value, HfError> {
-        let repository = repository_id(args.get("repository"))?;
-        let requested = requested_context(args)?;
+    async fn repository(&self, repository: &str) -> Result<Value, HfError> {
         let info = self.http.get_json(&format!("{ORIGIN}/api/models/{repository}?blobs=true"), MAX_JSON).await.map_err(HfError::Failed)?;
         let flag = |k: &str| info.get(k).is_some_and(truthy);
         if flag("private") || flag("gated") || flag("disabled") {
@@ -355,29 +439,86 @@ impl HuggingFaceCatalog {
         let Some(sha) = sha else { return failed("Hugging Face did not supply an immutable revision.") };
         let license = info.pointer("/cardData/license").and_then(Value::as_str).filter(|l| !mixdog_js::js_trim(l).is_empty() && mixdog_js::utf16_len(l) <= 200);
         let Some(license) = license else { return failed("Model license is missing; inspect its license before installation.") };
-        let files: Vec<&Value> = info
-            .get("siblings")
+        Ok(json!({"repository":repository,"revision":sha,"license":license,"siblings":info["siblings"]}))
+    }
+
+    async fn inspect_file(&self, repo: &Value, filename: &str, role: &str) -> Result<(Value, GgufHeader), HfError> {
+        let repository = repo["repository"].as_str().unwrap();
+        let sha = repo["revision"].as_str().unwrap();
+        let (size, sha256) = verified_gguf(&Self::files(repo), filename)?;
+        let url = hugging_face_file_url(repository, sha, filename);
+        let header = fetch_gguf_header(self.http.as_ref(), &url, size as u64).await?;
+        let file = json!({"role":role, "repository":repository, "revision":sha, "remoteFilename":filename,
+            "url":url, "source":format!("{ORIGIN}/{repository}/tree/{sha}"), "license":repo["license"],"size":size,"sha256":sha256});
+        Ok((file, header))
+    }
+
+    fn files(info: &Value) -> Vec<&Value> {
+        info.get("siblings")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .filter(|e| e.get("rfilename").and_then(Value::as_str).is_some_and(|n| n.to_lowercase().ends_with(".gguf")))
-            .collect();
+            .collect()
+    }
+
+    /// With no `filename`: the repository's GGUF files. With one: a preview of the complete model.
+    pub async fn inspect(&self, args: &Value, max_gpu_memory: i64) -> Result<Value, HfError> {
+        let repository = repository_id(args.get("repository"))?;
+        let requested = requested_context(args)?;
+        let repo = self.repository(repository).await?;
+        let sha = repo["revision"].as_str().unwrap();
         let Some(filename) = args.get("filename").filter(|f| truthy(f)) else {
+            if args.get("secondShard").is_some() || args.get("adapter").is_some() {
+                return invalid("Specify a base filename with secondShard or adapter.");
+            }
+            let files = Self::files(&repo);
             return Ok(json!({
-                "repository": repository, "revision": sha, "license": license, "source": format!("{ORIGIN}/{repository}"),
+                "repository": repository, "revision": sha, "license": repo["license"], "source": format!("{ORIGIN}/{repository}"),
                 "files": files.iter().take(200).map(|e| listed(e)).collect::<Vec<_>>(),
                 "filesTruncated": files.len() > 200,
             }));
         };
-        let Some(filename) = filename.as_str() else { return invalid("Select one complete GGUF file; split shards and traversal paths are unsupported.") };
-        let (size, sha256) = verified_gguf(&files, filename)?;
-        let url = hugging_face_file_url(repository, sha, filename);
-        let header = fetch_gguf_header(self.http.as_ref(), &url, size as u64).await?;
+        let Some(filename) = filename.as_str() else { return invalid("Select a GGUF filename.") };
+        if is_shard(filename) && (!filename.to_ascii_lowercase().ends_with("-00001-of-00002.gguf") || args.get("secondShard").is_none()) {
+            return invalid("Select the first GGUF shard and specify its secondShard. Only two-part models are supported.");
+        }
+        let (base, header) = self.inspect_file(&repo, filename, "model").await?;
+        header.require_model()?;
+        let mut files = vec![base];
+        for (option, role) in [("secondShard", "shard"), ("adapter", "adapter")] {
+            let Some(spec) = args.get(option) else {
+                if role == "shard" {
+                    header.validate_split(None)?;
+                }
+                continue;
+            };
+            let source = repository_id(spec.get("repository"))?;
+            let Some(name) = spec["filename"].as_str() else { return invalid("Specify a GGUF filename for each companion.") };
+            let other;
+            let listing = if source == repository {
+                &repo
+            } else {
+                other = self.repository(source).await?;
+                &other
+            };
+            let (file, companion) = self.inspect_file(listing, name, role).await?;
+            if role == "shard" {
+                header.validate_split(Some(&companion))?;
+            } else {
+                header.validate_adapter(&companion)?;
+            }
+            files.push(file);
+        }
+        let size: i64 = files.iter().map(|file| file["size"].as_i64().unwrap()).sum();
+        if size > MAX_SAFE_INTEGER {
+            return failed("Combined GGUF size exceeds safe integer range.");
+        }
         let plan = match requested {
             None => default_gguf_memory_plan(&header, size, max_gpu_memory)?,
             Some(c) => gguf_memory_plan(&header, size, c)?,
         };
-        let model = preview_model(repository, sha, filename, &url, size, &sha256, license, &plan);
+        let model = preview_model(files, size, &plan);
         let now = now_ms();
         let preview_id = uuid::Uuid::new_v4().to_string();
         {

@@ -5,6 +5,7 @@ mod hook_prompts;
 mod outside_tests;
 mod pinned_account;
 mod restart;
+mod resumes;
 mod snapshot;
 mod turn_cut;
 mod turn_path;

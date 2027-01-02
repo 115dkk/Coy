@@ -328,6 +328,17 @@
   "questions_left": {
     "other": "Còn {{count}} câu hỏi bạn chưa trả lời. Agent sẽ tự quyết định."
   },
+  "reader_copy": "Sao chép tất cả",
+  "reader_empty": "Tệp trống",
+  "reader_failed": "Không mở được tệp",
+  "reader_old": "Phiên bản cài ở đó không thể hiển thị tệp của máy tính trên điện thoại.",
+  "reader_outside": "Tệp không nằm trong dự án nào trên máy tính này",
+  "reader_page": "Trang {{page}} trên tổng số {{count}} trang",
+  "reader_page_unshown": "Không thể hiển thị trang này",
+  "reader_read": "Đọc",
+  "reader_rest_failed": "Không tải được phần còn lại",
+  "reader_source": "Nguồn",
+  "reader_unshown": "Không thể hiển thị tệp này trên điện thoại",
   "reason_hint": "Giải thích cho agent lý do bạn từ chối",
   "receive_always": "Luôn luôn",
   "receive_always_why": "Không nhận tệp nào khi bạn chưa đồng ý.",

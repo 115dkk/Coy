@@ -73,6 +73,12 @@ class FakeCore {
 
     /** The way to a page of the computer, by its port. */
     var onPage: suspend (Int) -> PageWay = { throw PageRefusal.Nobody() }
+
+    /** The files that an answer can name: what is found at a path, and what is read of it. */
+    var onFile: suspend (String) -> SeenFile = { throw SeenFailure.Gone() }
+    var onText: suspend (SeenFile, Int) -> SeenText = { _, _ -> throw SeenFailure.Failed() }
+    var onPicture: suspend (SeenFile, Int, Int) -> SeenPicture = { _, _, _ -> throw SeenFailure.Failed() }
+    var onDocument: suspend (page: Int, width: Int, password: String?) -> SeenPage = { _, _, _ -> throw SeenFailure.NoOffice() }
     var onChoose: suspend (String) -> Project = { Project(it, it.substringAfterLast('/')) }
 
     var onHookChange: suspend (String) -> HookFailure? = { null }
@@ -163,6 +169,26 @@ class FakeCore {
         override suspend fun openPage(port: UShort): PageWay {
             asked += "page $port"
             return onPage(port.toInt())
+        }
+
+        override suspend fun findFile(session: String, path: String): SeenFile {
+            asked += "find $session $path"
+            return onFile(path)
+        }
+
+        override suspend fun fileText(file: SeenFile, from: UInt): SeenText {
+            asked += "text ${file.rel} $from"
+            return onText(file, from.toInt())
+        }
+
+        override suspend fun filePicture(file: SeenFile, width: UInt, height: UInt): SeenPicture {
+            asked += "picture ${file.rel} ${width}x$height"
+            return onPicture(file, width.toInt(), height.toInt())
+        }
+
+        override suspend fun filePage(file: SeenFile, page: UInt, width: UInt, password: String?): SeenPage {
+            asked += "page $page of ${file.rel} $width"
+            return onDocument(page.toInt(), width.toInt(), password)
         }
 
         override suspend fun chooseFolder(path: String): Project {
@@ -514,7 +540,13 @@ class FakeCore {
 
         fun cut(at: Int, remove: Int, vararg items: SessionItem) = SessionEdit.Splice(at.toUInt(), remove.toUInt(), items.toList())
 
-        fun reply(id: String, text: String, branches: Boolean = false) = RowItem(id, null, RowContent.Reply(text, branches))
+        fun reply(id: String, text: String, branches: Boolean = false, linked: String? = null) = RowItem(id, null, RowContent.Reply(text, branches, linked))
+
+        /** A file of the project `/w/app`. */
+        fun seen(rel: String, kind: SeenKind = SeenKind.TEXT, size: Long = 1_000): SeenFile {
+            val path = "/w/app/$rel"
+            return SeenFile("/w/app", rel, path, rel.substringAfterLast('/'), path.substringBeforeLast('/'), kind, size.toULong(), 0)
+        }
 
         fun end(id: String) = RowItem(id, null, RowContent.TurnEnd(Ending.DONE, 5_000u, null, null, null))
 

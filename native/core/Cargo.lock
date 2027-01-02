@@ -6328,6 +6328,7 @@ dependencies = [
  "mixdog-workspace",
  "mixdog-workspace-hack",
  "reqwest",
+ "rhwp",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6431,14 +6432,19 @@ dependencies = [
  "aes 0.8.4",
  "cfb",
  "flate2",
+ "image",
+ "imagesize 0.13.0",
  "mixdog-fsio",
  "mixdog-js",
  "mixdog-ooxml-text",
  "mixdog-rt",
  "mixdog-workspace-hack",
+ "pdf-writer",
  "quick-xml 0.42.0",
+ "resvg 0.45.1",
  "rhwp",
  "thiserror 2.0.27",
+ "ttf-parser",
  "zip",
 ]
 
@@ -6834,6 +6840,7 @@ dependencies = [
 name = "mixdog-office-author"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "async-trait",
  "base64 0.22.1",
  "futures",
@@ -6857,6 +6864,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "unicode-normalization",
  "url",
 ]
 
@@ -6951,6 +6959,7 @@ dependencies = [
  "mixdog-core-api",
  "mixdog-fonts",
  "mixdog-fsio",
+ "mixdog-hwp",
  "mixdog-image-egress",
  "mixdog-imaging",
  "mixdog-js",
@@ -6958,6 +6967,7 @@ dependencies = [
  "mixdog-office-com",
  "mixdog-office-crypto",
  "mixdog-ooxml",
+ "mixdog-ooxml-text",
  "mixdog-pdf",
  "mixdog-raster",
  "mixdog-rt",
@@ -7146,6 +7156,7 @@ dependencies = [
  "sha2 0.10.9",
  "skrifa 0.50.0",
  "tracing",
+ "unicode-normalization",
  "unicode-script",
  "url",
  "write-fonts 0.56.0",
@@ -8147,7 +8158,6 @@ dependencies = [
  "regex-syntax",
  "regress 0.10.5",
  "reqwest",
- "resvg 0.45.1",
  "rusqlite",
  "rustc-hash",
  "rustls",

@@ -20,7 +20,6 @@ use mixdog_core_api::domain::ext::BrowserEndpoint;
 use mixdog_fonts::registry::Registry as FontRegistry;
 use mixdog_fsio::Unlaned;
 use mixdog_js::js_trim;
-use mixdog_office::author::Route;
 use mixdog_office::batch::BatchHost;
 use mixdog_office::engine::Engine;
 use mixdog_office::engine::Platform;
@@ -104,7 +103,7 @@ impl BatchHost for Machine {
         async move {
             create_chart_pdf(&Unlaned, &font_env, &pdf.to_string_lossy(), &block, width, None).map_err(|error| error.to_string())?;
             let note: Arc<dyn WriteNote> = Arc::new(NoWriteNote);
-            let options = RenderPagesOptions { pages: Some(vec![1.0]), max_width: (width * 3.0).round(), maximum_scale: 3.0, cancel: None, write_images: true };
+            let options = RenderPagesOptions { pages: Some(vec![1.0]), max_width: (width * 3.0).round(), maximum_scale: 3.0, ..RenderPagesOptions::default() };
             let rendered = render_pdf_pages(lanes, fonts, note, &pdf, options).await.map_err(|error| error.to_string())?;
             rendered.images.first().map(|image| image.path().to_owned()).ok_or_else(|| "the chart rendered no page".to_owned())
         }
@@ -177,16 +176,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn author_refuses_a_pdf_before_staging_with_or_without_a_script() {
+    async fn pdf_author_checks_the_html_source_before_staging() {
         let root = tempfile::tempdir().unwrap();
-        for args in [json!({"action":"author", "path":"a.pdf"}), json!({"action":"author", "path":"b.PDF", "script":"<p>Hello</p>"})] {
+        for (args, reason) in [
+            (json!({"action":"author", "path":"a.pdf"}), "author requires script: an HTML document for a PDF"),
+            (json!({"action":"author", "path":"b.PDF", "script":"not markup"}), "author writes a PDF from an HTML document only"),
+        ] {
             let outcome = call(root.path(), "pdf", args).await;
             assert_eq!(outcome.value["result"]["isError"], true);
             assert_eq!(outcome.value["writes"], json!([]));
-            assert_eq!(
-                outcome.value["result"]["content"][0]["text"],
-                "A PDF cannot be written from HTML in Coy yet. Create it from blocks: action:'create' with blocks, as the pdf Skill says."
-            );
+            let text = outcome.value["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(reason), "{text}");
         }
     }
 
@@ -372,14 +372,6 @@ async fn run_office_call(ctx: CallCtx) -> HandlerResult {
     let data_dir = Some(PathBuf::from(text_param(&ctx.params, "dataDir"))).filter(|folder| !folder.as_os_str().is_empty());
     let mut args = ctx.params.get("args").cloned().unwrap_or_else(|| json!({}));
     substitute_approved(&mut args, &cwd, |path, base| ctx.approved_path(path, base))?;
-    // Gecko's printed PDF can lose characters when its text is copied (ADR 0067).
-    if text_param(&args, "action").eq_ignore_ascii_case("author") && Route::of(&args) == Route::Pdf {
-        let reason = "A PDF cannot be written from HTML in Coy yet. Create it from blocks: action:'create' with blocks, as the pdf Skill says.";
-        let result = mixdog_office_base::envelope::tool_result(&Value::String(reason.into()), true, &[]);
-        let value = json!({"result": result, "writes": []});
-        let pinned = OFFICE.get().is_some_and(|office| office.engine.is_pinned(&ctx.thread));
-        return Ok(if pinned { Outcome::pinned(value) } else { Outcome::value(value) });
-    }
     let ledger = CallLedger::new(Path::new(&cwd), data_dir.as_deref().unwrap_or(Path::new(""))).map_err(|error| CodedError::failed(error.to_string()))?;
     let known = OFFICE.get().map(|office| office.engine.known_sessions()).unwrap_or_default();
     let (result, changes) = {

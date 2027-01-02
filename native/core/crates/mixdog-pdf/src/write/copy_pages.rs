@@ -22,7 +22,7 @@ use std::sync::Arc;
 use crate::object::{Dict, Obj, Ref};
 use crate::write::pages::{edit_child_array, edit_child_dict, invalid, write_array};
 use crate::write::store::ObjectStore;
-use crate::write::{MAX_PAGE_TREE_DEPTH, PdfDocument, WriteError, decode_text_string, encode_text_string};
+use crate::write::{LoadOptions, MAX_PAGE_TREE_DEPTH, PdfDocument, WriteError, decode_text_string, encode_text_string, flate_stream};
 
 /// How deep a copy may nest (references and containers) before it gives up: a structure that deep would overflow
 /// the stack of the copy.
@@ -465,6 +465,47 @@ impl PdfDocument {
                 }
             }
             write_array(&mut self.store, field.reference, "Kids", kids);
+        }
+        Ok(())
+    }
+
+    /// Paint a sheet in the receiving page's coordinates, without inheriting its final transform or clip.
+    pub fn overlay_page(&mut self, source: &PdfDocument, sheet: Ref, page: Ref, options: &LoadOptions) -> Result<(), WriteError> {
+        self.overlay_pages(source, [(sheet, page)], options)
+    }
+
+    /// As `overlay_page`, sharing the copied fonts across the sheets of a print.
+    pub fn overlay_pages(&mut self, source: &PdfDocument, pages: impl IntoIterator<Item = (Ref, Ref)>, options: &LoadOptions) -> Result<(), WriteError> {
+        let mut mapped = HashMap::new();
+        for (sheet, page) in pages {
+            let bbox = source.inherited(sheet, "CropBox").or_else(|| source.inherited(sheet, "MediaBox")).ok_or_else(|| invalid("No sheet size"))?;
+            let mut form = Dict::new();
+            form.set("Type", Obj::name("XObject"));
+            form.set("Subtype", Obj::name("Form"));
+            form.set("BBox", bbox.clone());
+            form.set("Resources", source.inherited(sheet, "Resources").cloned().unwrap_or_else(|| Obj::Dict(Arc::new(Dict::new()))));
+            let mut copier = Copier { source: &source.store, dest: &mut self.store, mapped, depth: 0 };
+            let form = copier.copy_dict(&form)?;
+            mapped = copier.mapped;
+            let stream = self.store.register(flate_stream(form, &source.page_bytes(sheet, options)?));
+
+            // A page can share both dictionaries with its siblings.
+            let mut resources = self.inherited(page, "Resources").and_then(Obj::as_dict).map(|d| (**d).clone()).unwrap_or_default();
+            let mut objects = self.store.lookup(&resources, "XObject").and_then(Obj::as_dict).map(|d| (**d).clone()).unwrap_or_default();
+            let mut name = format!("Overlay{}", stream.num);
+            while objects.has(&name) {
+                name.push('_');
+            }
+            objects.set(&name, Obj::Ref(stream));
+            resources.set("XObject", Obj::Dict(Arc::new(objects)));
+            let mut contents = self.content_streams(page)?;
+            contents.insert(0, Obj::Ref(self.store.register(flate_stream(Dict::new(), b"q\n"))));
+            let paint = format!("\nQ\n/Artifact BMC\nq /{name} Do Q\nEMC\n");
+            contents.push(Obj::Ref(self.store.register(flate_stream(Dict::new(), paint.as_bytes()))));
+            self.store.modify_dict(page, |d| {
+                d.set("Resources", Obj::Dict(Arc::new(resources)));
+                d.set("Contents", Obj::Array(Arc::new(contents)));
+            });
         }
         Ok(())
     }

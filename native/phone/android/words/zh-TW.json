@@ -328,6 +328,17 @@
   "questions_left": {
     "other": "還有 {{count}} 個問題未回答，代理會自行決定。"
   },
+  "reader_copy": "全部複製",
+  "reader_empty": "檔案是空的",
+  "reader_failed": "無法開啟檔案",
+  "reader_old": "已安裝的版本不支援在手機上檢視這台電腦的檔案。",
+  "reader_outside": "此檔案不在這台電腦的任何專案中",
+  "reader_page": "第 {{page}} 頁，共 {{count}} 頁",
+  "reader_page_unshown": "無法顯示此頁",
+  "reader_read": "閱讀",
+  "reader_rest_failed": "無法載入其餘內容",
+  "reader_source": "原文",
+  "reader_unshown": "無法在手機上顯示此檔案",
   "reason_hint": "告訴代理拒絕的原因",
   "receive_always": "一律",
   "receive_always_why": "未經您確認，不會接收任何檔案。",

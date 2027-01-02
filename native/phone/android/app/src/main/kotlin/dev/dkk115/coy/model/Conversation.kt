@@ -90,8 +90,11 @@ sealed interface Content {
         val from: Sender? = null,
     ) : Content
 
-    /** A part of the reply, in Markdown. It grows while the turn runs. [branches]: a new conversation can go on from it, once its turn has ended. */
-    data class Reply(val text: String, val branches: Boolean = false) : Content
+    /**
+     * A part of the reply, in Markdown. It grows while the turn runs. [branches]: a new conversation can go on from it, once its turn has ended.
+     * [linked]: what is shown in the place of [text], with links on the files that it names. It is never copied or sent.
+     */
+    data class Reply(val text: String, val branches: Boolean = false, val linked: String? = null) : Content
 
     /** The reply of an automation's run that has nothing to tell. */
     data object NothingNew : Content

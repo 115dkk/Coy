@@ -70,6 +70,24 @@ class MarkdownTextTest {
     }
 
     @Test
+    fun `in what comes from a computer a path is a link, and only what can be one`() {
+        fun links(text: String) =
+            (MarkdownText(files = true).read(text).single() as Block.Paragraph).words.spans.mapNotNull { (it.style as? Span.Style.Link)?.url }
+        for (path in listOf("/home/me/main.rs:12", "src/a.rs#L3", "../a.md", "C:/a.rs:4", "a.rs:12:3", "Makefile:7", "file:///w/a.md", "https://a.b/c")) {
+            assertEquals(listOf(path), links("[x](<$path>)"))
+        }
+        for (other in listOf("#part", "?a", "//host/x", "javascript:alert", "tel:123", "content://a/b.docx", "android.resource://a/1")) {
+            assertEquals(other, emptyList<String>(), links("[x](<$other>)"))
+        }
+        assertEquals(
+            "one without a description has its name",
+            "flow.png",
+            (MarkdownText(files = true).read("![](art/flow.png)").single() as Block.Paragraph).words.text,
+        )
+        assertEquals(listOf("report.docx"), links("See [`report.docx`](<report.docx>)."))
+    }
+
+    @Test
     fun `HTML is shown as it is written, but for its comments and breaks`() {
         assertEquals(listOf(words("<div>x</div>")), read("<div>x</div>"))
         assertEquals(emptyList<Block>(), read("<!-- x -->"))

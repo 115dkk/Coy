@@ -1220,7 +1220,6 @@
     <string name="file_no_session">Die Unterhaltung wurde archiviert oder gelöscht. Senden Sie die Datei an eine andere oder in den Download-Ordner.</string>
     <string name="file_no_space_here">Auf diesem Smartphone ist zu wenig Speicherplatz frei. Schaffen Sie Platz und versuchen Sie es erneut.</string>
     <string name="file_no_space_there">Auf dem Computer ist zu wenig Speicherplatz frei. Schaffen Sie dort Platz und versuchen Sie es erneut.</string>
-    <string name="file_open">Offen</string>
     <string name="file_phone_removed">Dieses Smartphone wurde auf dem Computer entfernt. Verbinden Sie es erneut und senden Sie die Datei noch einmal.</string>
     <string name="file_protocol">Die Übertragung konnte nicht abgeschlossen werden. Prüfen Sie, ob diese App und Coy auf dem Computer aktuell sind, und versuchen Sie es erneut.</string>
     <string name="file_refused">Abgelehnt</string>
@@ -1488,6 +1487,7 @@
     <string name="ok">OK</string>
     <string name="older_tasks">Ältere Aufgaben</string>
     <string name="open_conversation">Unterhaltung öffnen</string>
+    <string name="open_file">Datei öffnen</string>
     <string name="opening">Unterhaltung wird geöffnet</string>
     <string name="other_choices">Weitere Optionen</string>
     <string name="other_phone">Anderes Smartphone</string>
@@ -1617,6 +1617,27 @@
         <item quantity="one">Noch %1$d Frage offen. Der Agent entscheidet selbst.</item>
         <item quantity="other">Noch %1$d Fragen offen. Der Agent entscheidet selbst.</item>
     </plurals>
+    <string name="reader_copy">Alles kopieren</string>
+    <string name="reader_damaged">Für diese Datei ist keine Vorschau verfügbar.</string>
+    <string name="reader_denied">Das System lässt es nicht zu. Prüfen Sie die Berechtigungen der Datei und ihres Ordners.</string>
+    <string name="reader_empty">Die Datei ist leer</string>
+    <string name="reader_failed">Die Datei konnte nicht geöffnet werden</string>
+    <string name="reader_locked">Diese Datei ist passwortgeschützt und kann nicht in der Vorschau angezeigt werden.</string>
+    <string name="reader_no_office">Zum Anzeigen dieser Datei wird Microsoft Office oder LibreOffice benötigt.</string>
+    <string name="reader_not_a_file">Das ist keine Datei.</string>
+    <string name="reader_old">In der dort installierten Version lassen sich die Dateien nicht auf dem Smartphone anzeigen.</string>
+    <string name="reader_outside">Die Datei liegt außerhalb der Projekte auf diesem Computer</string>
+    <string name="reader_page">Seite %1$s von %2$d</string>
+    <string name="reader_page_unshown">Diese Seite lässt sich nicht anzeigen</string>
+    <string name="reader_picture_unshown">Dieses Bild kann nicht angezeigt werden.</string>
+    <string name="reader_preparing">Seiten werden vorbereitet</string>
+    <string name="reader_protected">Dieses Dokument ist passwortgeschützt.</string>
+    <string name="reader_read">Lesen</string>
+    <string name="reader_rest_failed">Der Rest konnte nicht geladen werden</string>
+    <string name="reader_source">Quelltext</string>
+    <string name="reader_too_large">Diese Datei ist zu groß, um hier angezeigt zu werden.</string>
+    <string name="reader_unshown">Diese Datei lässt sich nicht auf dem Smartphone anzeigen</string>
+    <string name="reader_wrong_password">Das Passwort ist nicht korrekt.</string>
     <string name="reapply">Erneut anwenden</string>
     <string name="reason_hint">Begründung für den Agenten</string>
     <string name="receive_always">Immer</string>

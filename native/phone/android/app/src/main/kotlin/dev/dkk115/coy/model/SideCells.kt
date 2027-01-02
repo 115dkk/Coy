@@ -35,7 +35,7 @@ class SideCells {
                 if (known != null && known.exchange == exchange) {
                     known
                 } else {
-                    val text = known?.text ?: MarkdownText()
+                    val text = known?.text ?: MarkdownText(files = true)
                     Read(text, exchange, cells(exchange, text, known?.cells.orEmpty()))
                 }
             kept[exchange.id] = now
@@ -46,7 +46,7 @@ class SideCells {
     }
 
     private fun cells(exchange: SideExchange, text: MarkdownText, before: List<SideCell>): List<SideCell> {
-        val blocks = text.read(exchange.answer, growing = exchange.state == SideState.Running)
+        val blocks = text.read(exchange.linked ?: exchange.answer, growing = exchange.state == SideState.Running)
         val prose =
             blocks.mapIndexed { place, block ->
                 val same = before.getOrNull(place + 1) as? SideCell.Prose

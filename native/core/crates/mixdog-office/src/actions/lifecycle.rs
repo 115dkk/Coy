@@ -50,7 +50,12 @@ impl<P: WriteProof, H: Host, C: SessionCloser, R: RenderEngine, B: BatchHost> Ma
         let same_file = key(&output) == key(&target);
         // The output holds all the copy does.
         let mut whole = Path::new(&output).extension().map(js_extension) == Path::new(&target).extension().map(js_extension);
-        if format == "hwp" {
+        if format == "hwp" && hwp::is_pdf(&output) {
+            // A PDF cannot take the next edit. Never settle the session on it or discard the working copy.
+            let mut pages = hwp::pages(lane, Path::new(&target))?;
+            hwp::export_pdf(lane, self.note(), &mut pages, Path::new(&output))?;
+            whole = false;
+        } else if format == "hwp" {
             let mut known = lock(handle).known_files.clone();
             let lost = hwp::save_as(lane, self.note(), &mut known, Path::new(&target), Path::new(&output))?;
             lock(handle).known_files = known;

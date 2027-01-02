@@ -18,7 +18,7 @@ pub mod tabular;
 pub mod xlsx;
 
 use mixdog_js::{json_number, json_stringify, math, to_number, to_number_of, value_to_string};
-use mixdog_office_base::formats::{is_tabular_format, is_unpaged_format};
+use mixdog_office_base::formats::is_tabular_format;
 use mixdog_office_base::values::truthy;
 use serde_json::Value;
 
@@ -587,9 +587,8 @@ pub fn finalize_office_result(value: Value, options: FinalizeOptions<'_>) -> Val
             remove(&mut value, "backgroundIsolation");
         }
     }
-    // A delimited file or a Hangul document has no pages or composition here: the design a session carries by default describes
-    // nothing in it, and its review is structural: the verdict, what remains, and that the structural read covered it.
-    if session.as_deref().is_some_and(|session| is_unpaged_format(&session.format)) {
+    // Neither a delimited file nor a Hangul form is designed here. Only the delimited file lacks a visual review.
+    if session.as_deref().is_some_and(|session| is_tabular_format(&session.format) || session.format == "hwp") {
         remove(&mut value, "design");
         // `design: undefined` serialises as absent.
         with_object(&mut value, "batch", |batch| {
@@ -597,7 +596,7 @@ pub fn finalize_office_result(value: Value, options: FinalizeOptions<'_>) -> Val
                 remove(batch, "design");
             }
         });
-        if finalizing {
+        if finalizing && session.as_deref().is_some_and(|session| is_tabular_format(&session.format)) {
             structural_review(&mut value);
         }
     }
@@ -713,6 +712,9 @@ fn structural_review(value: &mut Object) {
 
 /// The file an action produced or edited, named as an artifact of the result.
 fn attach_office_artifacts(value: &mut Object, action: &str, session: Option<&ResultSession>) {
+    let hangul_pdf = matches!(action, "save" | "render")
+        && session.is_some_and(|session| session.format == "hwp")
+        && value.get("output").and_then(Value::as_str).is_some_and(crate::hwp::is_pdf);
     let operation = if action == "create" || (action == "author" && is_truthy(value.get("output"))) {
         "create"
     } else if action == "render" {
@@ -722,7 +724,7 @@ fn attach_office_artifacts(value: &mut Object, action: &str, session: Option<&Re
     } else {
         ""
     };
-    let path = if matches!(action, "render" | "secure") {
+    let path = if hangul_pdf || matches!(action, "render" | "secure") {
         value.get("output").cloned()
     } else if !operation.is_empty() {
         session.map(|session| Value::from(session.target.as_str()))
@@ -735,6 +737,7 @@ fn attach_office_artifacts(value: &mut Object, action: &str, session: Option<&Re
     }
     let fallback = if action == "secure" { "pdf" } else { "" };
     let pick = |own: Option<&str>| match own {
+        _ if hangul_pdf => "pdf".to_owned(),
         Some(own) if !own.is_empty() => own.to_owned(),
         _ => fallback.to_owned(),
     };

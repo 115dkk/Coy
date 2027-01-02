@@ -471,6 +471,11 @@ impl ExtensionsPage {
         }
     }
 
+    pub fn show_office(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn(List::Skills, cx);
+        self.skills.update(cx, |panel, cx| panel.show_office(window, cx));
+    }
+
     /// The page goes off the screen, or another of its lists comes.
     pub fn left(&mut self, cx: &mut Context<Self>) {
         if self.on == List::Hooks {

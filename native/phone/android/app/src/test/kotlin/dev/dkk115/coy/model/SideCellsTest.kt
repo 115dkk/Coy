@@ -1,5 +1,7 @@
 package dev.dkk115.coy.model
 
+import dev.dkk115.coy.markdown.Block
+import dev.dkk115.coy.markdown.Span
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -31,6 +33,15 @@ class SideCellsTest {
         assertEquals(SideState.Running, end.exchange.state)
         assertFalse(end.answered)
         assertTrue((cells[2] as SideCell.End).answered)
+    }
+
+    @Test
+    fun `what is shown has links, and what is copied has not`() {
+        val cells = SideCells().of(SideChat(listOf(exchange("one", "See `a.pdf`").copy(linked = "See [`a.pdf`](<a.pdf>)"))))
+        val words = ((cells[1] as SideCell.Prose).block as Block.Paragraph).words
+        assertEquals("See a.pdf", words.text)
+        assertTrue(words.spans.any { it.style == Span.Style.Link("a.pdf") })
+        assertEquals("See `a.pdf`", (cells[2] as SideCell.End).exchange.answer)
     }
 
     @Test

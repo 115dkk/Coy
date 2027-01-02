@@ -79,7 +79,7 @@ fn a_preview_render_writes_nothing_beside_the_users_pdf() {
     let before = names();
     let raster = RasterPages::new(mixdog_rt::testing::tokens(), Arc::new(Registry::new()), Arc::new(Noted(Mutex::new(Vec::new()))));
     let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
-    let pages = runtime.block_on(raster.render_pages(path, vec![1], 400, mixdog_rt::CancellationToken::new())).expect("rendered");
+    let pages = runtime.block_on(raster.render_pages(path, vec![1], 400, String::new(), mixdog_rt::CancellationToken::new())).expect("rendered");
     assert_eq!(pages.images.len(), 1);
     assert!(!pages.images[0].data.is_empty(), "the page comes back in the reply");
     assert_eq!(std::fs::read(&mine).expect("still there"), b"mine", "the user's file beside the PDF is left alone");

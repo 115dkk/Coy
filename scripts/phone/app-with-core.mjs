@@ -28,9 +28,13 @@ import { startCore } from '../rust-core/lib/core-session.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'native', 'phone', 'android');
 
+/** Whether the answer that the person stops has begun. */
+let held = false;
+
 /**
  * A model that sets itself steps and runs a command when it is asked to build, and leaves two of the steps undone. When it is asked to send, it
- * sends the phone two files, one of them not there. When it is asked to write, it changes a file of the project.
+ * sends the phone two files, one of them not there. When it is asked to write, it changes a file of the project. When it is asked which files there
+ * are, it names two of the project. The second side question is the one that the person stops: its first answer does not end by itself.
  */
 async function model(request, response) {
   let body = '';
@@ -62,8 +66,15 @@ async function model(request, response) {
   // A side question gets a distinct streamed answer, never a tool call even when the record mentions the scripted tasks.
   if (!tools?.length && asked.includes('Side question')) {
     say({ role: 'assistant', content: 'Beside ' });
+    if (!held && asked.includes('Side question 둘')) {
+      held = true;
+      return once(response, 'close');
+    }
     await new Promise((done) => setTimeout(done, 300));
     say({ content: 'the task.' });
+    say({}, 'stop');
+  } else if (asked.includes('Which files')) {
+    say({ role: 'assistant', content: '안내는 `docs/안내.md`에 있습니다.\n\n보고서는 `report.pdf`입니다.' });
     say({}, 'stop');
   } else if (begins && asked.includes('Build'))
     use('todo', { op: 'set', items: ['명령 실행하기', '결과 알리기', '정리하기'] });
@@ -116,6 +127,27 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (told.type === 'bye') process.exit(0);
 }).on('close', () => process.exit(0));
 `;
+}
+
+/** A PDF of one page with a word on it. */
+function pdf(word) {
+  const drawn = `BT /F 48 Tf 72 700 Td (${word}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>',
+    `<< /Length ${drawn.length} >>\nstream\n${drawn}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let text = '%PDF-1.4\n';
+  const places = objects.map((object, at) => {
+    const place = text.length;
+    text += `${at + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(place).padStart(10, '0')} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  const table = `xref\n0 ${size}\n0000000000 65535 f \n${places.join('')}`;
+  return `${text}${table}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${text.length}\n%%EOF\n`;
 }
 
 /** A port that nobody listens on: another core of this machine may have the usual one. */
@@ -188,10 +220,12 @@ try {
   const { id } = await core.call('account/saveCustomProvider', { input: { ...provider, baseURL } });
   await core.call('config/completeOnboarding', { payload: {} });
   await core.call('route/set', { route: { provider: id, model: 'm', keepMainModel: false } });
-  // A project with a file that a message can name, and a commit to tell changes from.
+  // A project with a file that a message can name, two that an answer names, and a commit to tell changes from.
   const work = join(root, 'work');
   mkdirSync(join(work, 'docs'), { recursive: true });
   writeFileSync(join(work, 'docs', '설계 문서.md'), '# 설계');
+  writeFileSync(join(work, 'docs', '안내.md'), '# 안내\n\n**첫 줄**입니다.\n');
+  writeFileSync(join(work, 'report.pdf'), pdf('Coy'));
   // A harmless project hook, separate from the person's approval hook above.
   mkdirSync(join(work, '.coy'));
   const project = { hooks: { PreToolUse: [{ matcher: 'read', hooks: [{ type: 'command', command: 'true' }] }] } };

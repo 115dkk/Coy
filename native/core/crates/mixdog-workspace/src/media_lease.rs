@@ -954,7 +954,7 @@ mod tests {
         };
         let scope = crate::visualize_pane::PaneScope { root: root.clone(), panes: vec![pane("image", "a.png"), pane("html", "index.html")] };
         std::fs::write(root.join("index.html"), b"<p>").unwrap();
-        let fit = crate::fitted::FitAsk { width: 100, height: 100, known: None };
+        let fit = crate::fitted::FitAsk { width: 100, height: 100, known: None, drawn: false };
         let minted = std::cell::Cell::new(0);
         // The first lease asked for finds another file, or the same one rewritten, in the place of the one answered.
         let mint = |file: LeaseOf<'_>| {

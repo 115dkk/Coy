@@ -66,7 +66,6 @@ pub fn open(folder: &Folder, path: FilePath, at: Option<Spot>, core: Option<Core
 
 /// Whether the file is a document that is seen as its pages.
 pub use pages::has_pages;
-pub use picture::is_picture;
 
 /// A picture as the page draws it.
 type Drawing = Result<Arc<RenderImage>, ImageCacheError>;

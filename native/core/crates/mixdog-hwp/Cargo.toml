@@ -16,14 +16,19 @@ path = "tests/features/main.rs"
 # The container readers are the versions `rhwp` itself links.
 cfb = "0.17"
 flate2 = { workspace = true, features = ["zlib-rs"] }
+imagesize = "0.13"
+pdf-writer = "0.12"
+resvg = { version = "=0.45.1", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 mixdog-ooxml-text = { workspace = true }
 quick-xml = "0.42"
 rhwp = { workspace = true }
 thiserror = { workspace = true }
+ttf-parser = { workspace = true }
 zip = { workspace = true }
 mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [dev-dependencies]
+image = { workspace = true }
 aes = { workspace = true }
 # Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
 # whatever packages are selected (<build-tools>\unify-test-features.py).

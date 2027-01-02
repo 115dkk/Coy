@@ -1841,11 +1841,12 @@ impl WorkspaceService {
     }
 
     /// A paired phone's file named by its path: a file this device holds a live one-file grant for, or an entry of a registered
-    /// project confined to it. The refusals are `PROJECT_UNAVAILABLE` "Project is not available." for a folder that is no project
+    /// project, or of the checkout of its worktree, confined to it. The refusals are `PROJECT_UNAVAILABLE` "Project is not available." for a folder that is no project
     /// and "Path is outside the project." (no code) for an entry beyond it. The answer is the file as admitted, and the caller
     /// acts on it in place of what the phone sent.
     pub async fn relay_file(&self, req: &CoreRequest, root: &str, rel: &str) -> Result<RelayTarget, CoreError> {
-        self.relay_target(req, root, rel).await.map_err(|error| self.map_error(req, error))
+        let folder = async { self.scope(root).await.map(|(project, worktree)| worktree.unwrap_or(project)) };
+        self.relay_target(req, root, rel, folder).await.map_err(|error| self.map_error(req, error))
     }
 
     /// A paired phone's range read of a visualize pane's file (`visualize_pane::range`): the tab's own panes decide what is
@@ -1936,7 +1937,8 @@ impl WorkspaceService {
         .map_err(|error| self.map_error(req, error))
     }
 
-    async fn relay_target(&self, req: &CoreRequest, root: &str, rel: &str) -> WsResult<RelayTarget> {
+    /// `folder`: the one that `root` names, where no grant holds the file.
+    async fn relay_target(&self, req: &CoreRequest, root: &str, rel: &str, folder: impl Future<Output = WsResult<PathBuf>>) -> WsResult<RelayTarget> {
         if let (Some(grants), mixdog_core_api::call::Caller::Connection(id)) = (self.phone_grants.get(), &req.ctx.caller)
             && let Some(credential) = (grants.credential_of)(*id).filter(|credential| !credential.is_empty())
             && let Ok(base) = std::path::absolute(root)
@@ -1951,10 +1953,10 @@ impl WorkspaceService {
                 return Ok(RelayTarget { root: folder, rel: name, absolute });
             }
         }
-        let project = self.catalog.resolve(root).await?;
-        let absolute = project_entry_path(&project, rel).map_err(beyond_plain)?;
+        let folder = folder.await?;
+        let absolute = project_entry_path(&folder, rel).map_err(beyond_plain)?;
         self.hide_from_device(req, vec![absolute.clone()]).await?;
-        Ok(RelayTarget { root: project, rel: rel.to_owned(), absolute })
+        Ok(RelayTarget { root: folder, rel: rel.to_owned(), absolute })
     }
 
     async fn relay_backup(&self, req: &CoreRequest, source: String) -> WsResult<String> {
@@ -1970,7 +1972,7 @@ impl WorkspaceService {
                 file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
             ),
         };
-        Ok(self.relay_target(req, &root, &rel).await?.absolute.to_string_lossy().into_owned())
+        Ok(self.relay_target(req, &root, &rel, self.catalog.resolve(&root)).await?.absolute.to_string_lossy().into_owned())
     }
 
     fn owner(req: &CoreRequest) -> Owner {

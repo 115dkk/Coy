@@ -20,6 +20,9 @@ pub struct SideExchange {
     pub state: SideState,
     pub trouble: Option<SideTrouble>,
     pub model: String,
+    /// As `linked` of a reply.
+    #[uniffi(default = None)]
+    pub linked: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -92,6 +95,7 @@ impl From<core::SideItem> for SideExchange {
             question: exchange.asked.clone(),
             asked_at: exchange.asked_at,
             answer: exchange.answer.clone(),
+            linked: crate::files_seen::linked(&exchange.answer, state == SideState::Running),
             state,
             trouble: side::SideTrouble::in_exchange(&exchange).map(Into::into),
             model: item.name,

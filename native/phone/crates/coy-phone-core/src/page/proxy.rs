@@ -57,6 +57,28 @@ fn refused(reason: PageRefusal) -> Reply {
     response
 }
 
+/// A bare port in code could be any number. A local address with a port names the computer's page.
+pub fn in_code(code: &str) -> Option<String> {
+    if code.contains(char::is_whitespace) {
+        return None;
+    }
+    let (scheme, rest) = if let Some(rest) = code.strip_prefix("https://") {
+        ("https", rest)
+    } else if let Some(rest) = code.strip_prefix("http://") {
+        ("http", rest)
+    } else if ["localhost:", "127.0.0.1:", "[::1]:"].iter().any(|prefix| code.starts_with(prefix)) {
+        ("http", code)
+    } else {
+        return None;
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (host, path) = rest.split_at(end);
+    let address = format!("http://{host}/").parse().ok()?;
+    destination(&address, false)?;
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    Some(format!("{scheme}://{host}{slash}{path}"))
+}
+
 fn destination(uri: &Uri, connect: bool) -> Option<u16> {
     let authority = uri.authority()?;
     if authority.as_str().contains('@') || if connect { uri.scheme().is_some() } else { uri.scheme_str() != Some("http") } {

@@ -404,6 +404,9 @@ impl SessionActor {
         // mode, working folder, setup): told where the message that carries them stays in the conversation, answered or not. A
         // prompt put back as it was typed, or handed back, leaves them pending for the next turn.
         let carried = slot.notice.take();
+        if stays_carried && carried.start {
+            self.start_owed = false;
+        }
         if stays_carried && let Some(change) = super::super::reminders::acknowledge(&self.projected.header, &carried, self.deps.clock.now_ms()) {
             let meta = Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) });
             self.accept_record(meta, Class::Normal, Display::None, Vec::new(), Vec::new());

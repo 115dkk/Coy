@@ -331,6 +331,8 @@ impl SessionActor {
         let replacement = start.into_iter().map(|row| (ItemId::from(new_id()), row)).collect();
         let change = ContextChange { replacement, row, first: true, reading: Some(Reading { ratio, tokens: None }) };
         let (ack, durable) = oneshot::channel();
+        // The clear was the start the hooks were owed.
+        self.start_owed = false;
         self.disarm_idle_prep();
         self.write_context_change(None, change, Effect::AfterPublish(ack), Some((op, goal.clone())));
         // The goal has its own store. Order its reset before any later goal command and keep turns behind the save.

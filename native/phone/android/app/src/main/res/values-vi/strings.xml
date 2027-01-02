@@ -1186,7 +1186,6 @@
     <string name="file_no_session">Cuộc trò chuyện đã được lưu trữ hoặc xóa. Hãy gửi tệp vào cuộc trò chuyện khác hoặc thư mục tải xuống.</string>
     <string name="file_no_space_here">Điện thoại không còn đủ dung lượng. Hãy giải phóng dung lượng rồi thử lại.</string>
     <string name="file_no_space_there">Máy tính không còn đủ dung lượng. Hãy giải phóng dung lượng rồi thử lại.</string>
-    <string name="file_open">Mở</string>
     <string name="file_phone_removed">Điện thoại này đã bị gỡ trên máy tính. Hãy kết nối lại rồi gửi lại tệp.</string>
     <string name="file_protocol">Không thể hoàn tất việc truyền tệp. Hãy kiểm tra ứng dụng này và Coy trên máy tính đã được cập nhật rồi thử lại.</string>
     <string name="file_refused">Đã từ chối</string>
@@ -1446,6 +1445,7 @@
     <string name="ok">OK</string>
     <string name="older_tasks">Xem các tác vụ trước</string>
     <string name="open_conversation">Mở cuộc trò chuyện</string>
+    <string name="open_file">Mở tệp</string>
     <string name="opening">Đang mở cuộc trò chuyện</string>
     <string name="other_choices">Lựa chọn khác</string>
     <string name="other_phone">Điện thoại khác</string>
@@ -1571,6 +1571,27 @@
     <plurals name="questions_left">
         <item quantity="other">Còn %1$d câu hỏi bạn chưa trả lời. Agent sẽ tự quyết định.</item>
     </plurals>
+    <string name="reader_copy">Sao chép tất cả</string>
+    <string name="reader_damaged">Không thể xem trước tệp này.</string>
+    <string name="reader_denied">Hệ thống không cho phép. Hãy kiểm tra quyền của tệp và thư mục chứa tệp.</string>
+    <string name="reader_empty">Tệp trống</string>
+    <string name="reader_failed">Không mở được tệp</string>
+    <string name="reader_locked">Tệp này được bảo vệ bằng mật khẩu nên không thể xem trước.</string>
+    <string name="reader_no_office">Cần có Microsoft Office hoặc LibreOffice để xem tệp này.</string>
+    <string name="reader_not_a_file">Đây không phải là tệp.</string>
+    <string name="reader_old">Phiên bản cài ở đó không thể hiển thị tệp của máy tính trên điện thoại.</string>
+    <string name="reader_outside">Tệp không nằm trong dự án nào trên máy tính này</string>
+    <string name="reader_page">Trang %1$s trên tổng số %2$d trang</string>
+    <string name="reader_page_unshown">Không thể hiển thị trang này</string>
+    <string name="reader_picture_unshown">Không thể hiển thị hình ảnh này.</string>
+    <string name="reader_preparing">Đang chuẩn bị các trang</string>
+    <string name="reader_protected">Tài liệu này được bảo vệ bằng mật khẩu.</string>
+    <string name="reader_read">Đọc</string>
+    <string name="reader_rest_failed">Không tải được phần còn lại</string>
+    <string name="reader_source">Nguồn</string>
+    <string name="reader_too_large">Tệp này quá lớn để hiển thị ở đây.</string>
+    <string name="reader_unshown">Không thể hiển thị tệp này trên điện thoại</string>
+    <string name="reader_wrong_password">Mật khẩu không đúng.</string>
     <string name="reapply">Áp dụng lại</string>
     <string name="reason_hint">Giải thích cho agent lý do bạn từ chối</string>
     <string name="receive_always">Luôn luôn</string>

@@ -18,7 +18,7 @@ use crate::workbench::side::{reachable, small_button};
 
 const TITLE: &str = "Gecko engine";
 const HELP: &str = "For sites that the standard engine cannot show";
-const NEEDED_TO_DESIGN_DOCUMENTS: &str = "Needed to design new Word, PowerPoint and Excel documents.";
+const NEEDED_TO_DESIGN_DOCUMENTS: &str = "Needed to design new Word, PowerPoint, Excel and PDF documents.";
 const SITES: &str = "Sites that open with it";
 const WHOSE: &str = "The Gecko engine is made by Mozilla.";
 /// The licence by its short name, which is the same in every language.

@@ -6,6 +6,7 @@ mod edit;
 mod fixture;
 mod names;
 mod order;
+mod pages;
 mod read;
 mod refuse;
 

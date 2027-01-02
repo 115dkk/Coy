@@ -20,6 +20,7 @@ mixdog-fonts = { workspace = true }
 skrifa = { workspace = true }
 write-fonts = { workspace = true }
 unicode-script = { workspace = true }
+unicode-normalization = { workspace = true }
 mixdog-fsio = { workspace = true }
 url = { workspace = true }
 flate2 = { workspace = true }

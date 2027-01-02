@@ -24,6 +24,8 @@ import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SeenException
+import dev.dkk115.coy.model.SeenTrouble
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.SettingsAnswer
@@ -67,6 +69,10 @@ import dev.dkk115.coy.model.HookFailure as ModelHookFailure
 import dev.dkk115.coy.model.HookTarget as ModelHookTarget
 import dev.dkk115.coy.model.HookView as ModelHookView
 import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
+import dev.dkk115.coy.model.SeenFile as ModelSeenFile
+import dev.dkk115.coy.model.SeenPage as ModelSeenPage
+import dev.dkk115.coy.model.SeenPicture as ModelSeenPicture
+import dev.dkk115.coy.model.SeenText as ModelSeenText
 import dev.dkk115.coy.model.SettingChange as Change
 import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
 import dev.dkk115.coy.model.SideWhy as ModelSideWhy
@@ -1038,6 +1044,29 @@ class Cores(
         throw PageException(refusal.toModel())
     } catch (_: RefusedException) {
         throw PageException(PageTrouble.Away)
+    }
+
+    /** The file at [path], which an answer in the conversation [ref] names. */
+    suspend fun findFile(ref: SessionRef, path: String): ModelSeenFile = seeing { connection(ref.computer).findFile(ref.session, path).toModel() }
+
+    /** A part of a text, from where the part before it says that it goes on; 0 is its beginning. */
+    suspend fun fileText(computer: String, file: ModelSeenFile, from: Int): ModelSeenText =
+        seeing { connection(computer).fileText(file.toCore(), from.toUInt()).toModel() }
+
+    /** A picture as it fits into [width] and [height]. */
+    suspend fun filePicture(computer: String, file: ModelSeenFile, width: Int, height: Int): ModelSeenPicture =
+        seeing { connection(computer).filePicture(file.toCore(), width.toUInt(), height.toUInt()).toModel() }
+
+    /** A [page] of a document, from 0. It is [width] points wide, or narrower where more would show nothing more. */
+    suspend fun filePage(computer: String, file: ModelSeenFile, page: Int, width: Int, password: String?): ModelSeenPage =
+        seeing { connection(computer).filePage(file.toCore(), page.toUInt(), width.toUInt(), password).toModel() }
+
+    private inline fun <T> seeing(call: () -> T): T = try {
+        call()
+    } catch (failure: SeenFailure) {
+        throw SeenException(failure.toModel())
+    } catch (_: RefusedException) {
+        throw SeenException(SeenTrouble.Away)
     }
 
     private inline fun <T> looking(call: () -> T): T = try {

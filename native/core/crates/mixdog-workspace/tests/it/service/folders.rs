@@ -2,6 +2,11 @@ use super::*;
 use mixdog_workspace::error::WsResult;
 use mixdog_workspace::service::{ManagedProjects, RecoveryUse};
 
+fn code(error: CoreError) -> String {
+    let CoreError::DomainError { code, .. } = error else { panic!("{error:?}") };
+    code.unwrap().to_string()
+}
+
 struct Managed(PathBuf, PathBuf);
 
 #[async_trait::async_trait]
@@ -100,10 +105,6 @@ async fn relay_makes_one_portable_folder_and_looks_inside() {
     let created = make(&name).await.unwrap();
     assert_eq!(created, call(&env, "projectFs/look", json!({"path":parent.join(&name)})).await.unwrap());
     assert_eq!(created["folders"], json!([]));
-    let code = |error| {
-        let CoreError::DomainError { code, .. } = error else { panic!("{error:?}") };
-        code.unwrap().to_string()
-    };
     for used in [name.as_str(), "a.txt", "src"] {
         assert_eq!(code(make(used).await.unwrap_err()), "alreadyExists");
     }
@@ -146,4 +147,19 @@ async fn relay_makes_one_portable_folder_and_looks_inside() {
         let error = call(&env, "projectFs/makeFolder", json!({"parent":parent.join("link"),"name":"child"})).await.unwrap_err();
         assert!(matches!(error, CoreError::PermissionDenied { .. }));
     }
+}
+
+/// The pages of a document are drawn from the folders whose texts a phone reads: a project, and the checkout of a worktree of one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phones_document_may_stand_in_the_checkout_of_a_worktree() {
+    let env = env();
+    let checkout = env.root.with_file_name("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join("a.docx"), "a").unwrap();
+    let ask = request("document/previewPages", json!({}));
+    let admitted = async |folder: &Path| env.service.relay_file(&ask, folder.to_str().unwrap(), "a.docx").await;
+    assert_eq!(code(admitted(&checkout).await.unwrap_err()), "PROJECT_UNAVAILABLE");
+    env.service.set_managed_projects(Arc::new(Managed(env.root.clone(), checkout.clone())));
+    assert_eq!(admitted(&checkout).await.unwrap().absolute, checkout.join("a.docx"));
+    assert_eq!(code(admitted(&env.root.with_file_name("elsewhere")).await.unwrap_err()), "PROJECT_UNAVAILABLE");
 }

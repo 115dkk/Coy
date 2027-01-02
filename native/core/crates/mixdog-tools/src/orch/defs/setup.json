@@ -510,7 +510,47 @@
       },
       "filename": {
         "type": "string",
-        "description": "GGUF filename (omit to list)."
+        "description": "Base GGUF filename (omit to list). For a two-part model, name the first shard here and supply secondShard."
+      },
+      "secondShard": {
+        "type": "object",
+        "description": "Paired second GGUF for a two-part model, e.g. a Qwen4 external ngram table. Requires the base filename.",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "filename"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "pattern": "^[\\w.-]+/[\\w.-]+$",
+            "description": "HF owner/name."
+          },
+          "filename": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      },
+      "adapter": {
+        "type": "object",
+        "description": "LoRA GGUF to load with the base model. Requires the base filename.",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "filename"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "pattern": "^[\\w.-]+/[\\w.-]+$",
+            "description": "HF owner/name."
+          },
+          "filename": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
       },
       "contextWindow": {
         "type": "integer",
@@ -521,7 +561,8 @@
         "type": "string"
       },
       "licenseAccepted": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "The user accepted the licenses for all files in this preview."
       },
       "operation": {
         "type": "string",

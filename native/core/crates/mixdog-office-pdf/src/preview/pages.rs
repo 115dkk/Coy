@@ -1,4 +1,4 @@
-//! `documentPreviewPages`: rasterised pages of a converted document. A page is served from memory, else from the disk cache
+//! `documentPreviewPages`: rasterised pages of a PDF or Hangul document. A page is served from memory, else from the disk cache
 //! `<cacheRoot>/document-preview-pages/<revision>/<page>-<width>.json`, else rasterised. Pages of a document opened with its
 //! password never reach the disk.
 
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use mixdog_fsio::WriteProof;
+use mixdog_hwp::HangulFormat;
 use mixdog_rt::{DurabilityIo, InLane, InteractiveIo};
 use serde_json::{Value, json};
 
@@ -221,7 +222,7 @@ fn fresh(image: RawImage) -> PreviewPage {
 }
 
 /// Whether the PDF still has the identity it was stat'ed with: only pixels of the revision that was stat'ed may be stored under it.
-async fn unchanged_since(preview: &DocumentPreview, pdf: &Path, before: Identity) -> Result<bool, PreviewError> {
+pub(super) async fn unchanged_since(preview: &DocumentPreview, pdf: &Path, before: Identity) -> Result<bool, PreviewError> {
     let target = pdf.to_path_buf();
     let after = job(preview.lanes.interactive_io, move |lane: &InLane<InteractiveIo>| mixdog_fsio::metadata(lane, &target).ok()).await?;
     Ok(after.is_some_and(|details| {
@@ -231,19 +232,23 @@ async fn unchanged_since(preview: &DocumentPreview, pdf: &Path, before: Identity
 }
 
 pub(super) async fn preview_pages(preview: &DocumentPreview, pdf: &Path, options: PagesOptions) -> Result<PreviewPages, PreviewError> {
-    // Pages of a document opened with its password stay in memory only, like its PDF.
-    let cache_root = if in_scratch(pdf) { String::new() } else { options.cache_root.clone() };
+    let hangul = HangulFormat::of_name(&pdf.to_string_lossy()).is_some();
+    // A Hangul password unlocks this request only. No revision means no lookup or storage, even in memory.
+    let cache_root = if in_scratch(pdf) || !options.password.is_empty() { String::new() } else { options.cache_root.clone() };
     let wanted = if options.pages.is_empty() { vec![1] } else { options.pages.clone() };
     let target = pdf.to_path_buf();
     let info = job(preview.lanes.interactive_io, move |lane: &InLane<InteractiveIo>| mixdog_fsio::metadata(lane, &target).ok())
         .await?
         .filter(|details| details.is_file());
-    let identity = info.as_ref().map(identity_of);
+    let identity = info.as_ref().filter(|_| !hangul || options.password.is_empty()).map(identity_of);
     let revision = identity.map(|identity| revision_of(pdf, identity));
     let mut found: HashMap<u64, PreviewPage> = HashMap::new();
     let mut missing = Vec::new();
     let mut page_count = 0;
     for page in &wanted {
+        if options.cancel.is_cancelled() {
+            return Err(PreviewError::aborted());
+        }
         let hit = match &revision {
             Some(revision) => cached_page(preview, revision, &cache_root, *page, options.max_width).await?,
             None => None,
@@ -257,7 +262,11 @@ pub(super) async fn preview_pages(preview: &DocumentPreview, pdf: &Path, options
         }
     }
     if !missing.is_empty() {
-        let rendered = preview.renderer.render_pages(pdf.to_path_buf(), missing, options.max_width, options.cancel.clone()).await?;
+        let rendered = if hangul {
+            super::hangul::pictures(preview, pdf, identity, missing, &options).await?
+        } else {
+            preview.renderer.render_pages(pdf.to_path_buf(), missing, options.max_width, options.password.clone(), options.cancel.clone()).await?
+        };
         page_count = rendered.page_count;
         let images: Vec<PreviewPage> = rendered.images.into_iter().map(fresh).collect();
         let unchanged = match (&revision, identity) {

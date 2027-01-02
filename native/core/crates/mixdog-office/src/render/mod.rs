@@ -1,5 +1,5 @@
 //! The render action of the office engine (`render` of `core/office-actions-render.mjs` and what it calls): a session's document
-//! exported to a PDF, drawn as page images and handed back with the review token that names those pixels.
+//! drawn as page images and handed back with the review token that names those pixels. Hangul pages need no intermediate PDF.
 //!
 //! - [`preview`]: the export and the page images, the whole-result cache and the page-by-page reuse of a deck
 //!   (`core/office-render-preview.mjs`).
@@ -11,6 +11,7 @@
 //! is the one a process uses, and a test supplies its own. The functions are async only for those calls and, like the snapshot,
 //! their futures are driven by the caller.
 
+mod hangul;
 pub mod page_cache;
 pub mod preview;
 pub mod toc_pages;
@@ -63,6 +64,8 @@ pub trait RenderEngine {
     /// own documents, LibreOffice the portable ones; a portable Word document is drawn twice so its contents field learns its
     /// page numbers from the PDF layout). Answers whether the document itself was written for that.
     fn export_document(&self, session: &View, output: &Path) -> impl Future<Output = Result<bool, String>>;
+    /// Draw directly from the Hangul working copy. Only an explicit PDF export needs the whole document printed.
+    fn draw_hangul(&self, session: &View, output: &Path, pages: Option<&[f64]>, max_width: f64, export: bool) -> impl Future<Output = Result<Value, String>>;
     /// `renderPdfPages(output, { pages, maxWidth, signal })`: `{ pageCount, images, visualCoverage }` as Node returns it.
     fn rasterize(&self, output: &Path, pages: Option<&[f64]>, max_width: f64, cancel: Option<CancellationToken>)
     -> impl Future<Output = Result<Value, String>>;
@@ -146,6 +149,11 @@ pub async fn render<E: RenderEngine, P: WriteProof>(
     cwd: &Path,
     receipts: &dyn Receipts,
 ) -> Result<Value, String> {
+    if lock(handle).backend == Backend::MixdogHwp
+        && let Some(output) = args.get("output").and_then(Value::as_str).filter(|name| !name.is_empty())
+    {
+        crate::hwp::check_pdf_output(output)?;
+    }
     recalculate_for_review(engine, handle).await?;
     let preview = render_office_preview(engine, handle, args, cwd, PreviewOptions::default()).await?;
     let (reviewed, session) = {
@@ -285,6 +293,17 @@ impl RenderEngine for SystemRender {
             return host_rendered(&self.office.call(&request, options).await.value);
         }
         self.draw_portable(&target, output, session.format == "docx").await
+    }
+
+    async fn draw_hangul(&self, session: &View, output: &Path, pages: Option<&[f64]>, max_width: f64, export: bool) -> Result<Value, String> {
+        let (fonts, note) = (Arc::clone(&self.fonts), Arc::clone(&self.note));
+        let (target, output, pages) = (PathBuf::from(&session.target), output.to_path_buf(), pages.map(<[f64]>::to_vec));
+        let cancel = session.cancel.clone().unwrap_or_default();
+        lane_job(self.lanes.maintenance_io, move |lane| {
+            let run = hangul::Preview { proof: lane, fonts: &fonts, note: note.as_ref(), cancel: &cancel, output: &output };
+            run.draw(&target, pages.as_deref(), max_width, export)
+        })
+        .await?
     }
 
     async fn rasterize(&self, output: &Path, pages: Option<&[f64]>, max_width: f64, cancel: Option<CancellationToken>) -> Result<Value, String> {

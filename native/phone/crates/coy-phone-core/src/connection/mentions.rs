@@ -12,6 +12,7 @@ use serde_json::json;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
+use super::files_seen::paths;
 use super::{Connection, Inner, find, lock};
 use crate::{LinkState, PhoneError};
 
@@ -144,7 +145,11 @@ impl Place {
                     return Ok(works_in(session));
                 }
                 let client = inner.client().await?;
-                Ok(works_in(&find::read_session(&client, id).await?))
+                let session = find::read_session(&client, id).await?;
+                let works = works_in(&session);
+                // The core names a checkout in the list alone. Here it is a folder that lies outside the project.
+                let outside = |project: &String| !session.cwd.is_empty() && paths::inside(project, &session.cwd.replace('\\', "/")).is_none();
+                Ok(if session.workspace.is_none() && works.as_ref().is_some_and(outside) { Some(session.cwd) } else { works })
             }
         }
     }

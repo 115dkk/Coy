@@ -17,6 +17,10 @@ pub(super) fn cache_width(arch: &str, numbers: &HashMap<String, f64>, layers: &H
     let mut width = 0.0;
     for i in 0..if uniform { 1 } else { blocks as usize } {
         let [embedding, heads, kv, key, value] = fields.map(|(scalar, array)| array.map(|a| a[i]).or(scalar).unwrap_or(0.0));
+        // NemoChonk marks recurrent layers with zero KV heads. They have no per-token attention cache.
+        if arch == "nemochonk" && fields[2].1.is_some() && kv == 0.0 {
+            continue;
+        }
         let valid = |v: f64| v.fract() == 0.0 && v > 0.0 && v < 9e15;
         let dimension = |n: f64| if n == 0.0 || n.is_nan() { embedding / heads } else { n };
         let (key, value) = (dimension(key), dimension(value));
@@ -24,6 +28,9 @@ pub(super) fn cache_width(arch: &str, numbers: &HashMap<String, f64>, layers: &H
             return Err(GgufError::Invalid("Unsupported GGUF attention dimensions".into()));
         }
         width += kv * (key + value);
+    }
+    if width == 0.0 {
+        return Err(GgufError::Invalid("Unsupported GGUF attention dimensions".into()));
     }
     Ok(if uniform { width * blocks as f64 } else { width })
 }
@@ -50,5 +57,12 @@ mod tests {
         let header = parse_gguf_header(&bytes).unwrap();
         let plan = gguf_memory_plan(&header, 100, 32768).unwrap();
         assert_eq!(plan["memoryEstimate"]["kvBytes"], 32768i64 * 16 * ((512 + 128) + 8 * (256 + 128)) * 34 / 32);
+    }
+
+    #[test]
+    fn only_attention_layers_in_nemochonk_grow_a_kv_cache() {
+        let numbers = [("embedding_length", 4096.), ("attention.head_count", 32.)].map(|(key, value)| (format!("nemochonk.{key}"), value)).into();
+        let layers = [("nemochonk.attention.head_count_kv".to_owned(), vec![0., 1., 0.])].into();
+        assert_eq!(super::cache_width("nemochonk", &numbers, &layers, 3).unwrap(), 256.);
     }
 }

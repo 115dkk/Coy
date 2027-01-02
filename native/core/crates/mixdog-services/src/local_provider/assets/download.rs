@@ -10,8 +10,9 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use super::super::catalog::{ensure_disk_space, exact_file};
-use super::super::installations::{IN_PROGRESS_PERCENT_CAP, Progress, progress_percent};
+use super::super::catalog::{Catalog, ensure_disk_space, exact_file};
+use super::super::installations::{BeginCommit, IN_PROGRESS_PERCENT_CAP, Progress, progress_percent};
+use super::super::registered_models::model_files;
 use super::is_valid_sha256;
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
@@ -174,6 +175,7 @@ fn report(on_progress: &Option<Progress>, stage: Option<&str>, received: i64, to
 /// Received bytes are written and flushed in batches of this size, one lane job per batch.
 const WRITE_BATCH: usize = 1024 * 1024;
 
+#[derive(Clone)]
 pub struct DownloadOptions {
     pub on_progress: Option<Progress>,
     pub cancel: CancellationToken,
@@ -334,6 +336,7 @@ pub(super) fn users_of(partial: &Path) -> usize {
 
 enum Existing {
     Complete,
+    VerifiedPartial,
     ResumeFrom(i64),
 }
 
@@ -349,7 +352,6 @@ async fn settle_existing(
     if !options.force {
         let (path, expected) = (destination.to_owned(), size);
         if probe(lane, move || exact_file(&path, expected)).await? && sha256_file(lane, destination, deadline).await? == sha256 {
-            report(&options.on_progress, None, size, size, Some(100));
             return Ok(Existing::Complete);
         }
     }
@@ -360,9 +362,7 @@ async fn settle_existing(
     }
     if received == size {
         if sha256_file(lane, partial, deadline).await? == sha256 {
-            rename(lane, partial, destination).await?;
-            report(&options.on_progress, None, size, size, Some(100));
-            return Ok(Existing::Complete);
+            return Ok(Existing::VerifiedPartial);
         }
         remove_file(lane, partial).await?;
         received = 0;
@@ -370,11 +370,110 @@ async fn settle_existing(
     Ok(Existing::ResumeFrom(received))
 }
 
+struct PreparedAsset {
+    _owner: Ownership,
+    partial: PathBuf,
+    destination: PathBuf,
+    existing: Existing,
+    size: i64,
+    url: String,
+    sha256: String,
+    name: String,
+}
+
+impl PreparedAsset {
+    async fn prepare(asset: &Value, destination: &Path, options: &DownloadOptions, cancel: &CancellationToken) -> Result<Self, AssetError> {
+        let (size, url, sha256) = check_asset(asset)?;
+        let name = asset["name"].as_str().map_or_else(|| destination.display().to_string(), str::to_owned);
+        if cancel.is_cancelled() {
+            return Err(AssetError::Aborted);
+        }
+        let partial = part_path(destination);
+        let Some(owner) = own(&partial, cancel).await else { return Err(AssetError::Aborted) };
+        let existing = settle_existing(options, destination, &partial, size, &sha256, cancel).await?;
+        Ok(Self { _owner: owner, partial, destination: destination.to_owned(), existing, size, url, sha256, name })
+    }
+
+    fn received(&self) -> i64 {
+        match self.existing {
+            Existing::ResumeFrom(n) => n,
+            _ => self.size,
+        }
+    }
+
+    async fn install(self, lane: DurabilityIo) -> Result<(), AssetError> {
+        rename(lane, &self.partial, &self.destination).await
+    }
+}
+
+/// Keep verified components in their resumable `.part` files until the entire model is ready.
+pub(in crate::local_provider) async fn download_model_files(
+    catalog: &Arc<Catalog>,
+    fetcher: &dyn Fetcher,
+    entry: &Value,
+    options: DownloadOptions,
+    commit: BeginCommit,
+) -> Result<(), AssetError> {
+    let files = model_files(entry);
+    if files.len() == 1 {
+        download_verified_asset(fetcher, &files[0], &catalog.model_path(entry), options).await?;
+        return Ok(());
+    }
+    let total = entry["size"].as_i64().filter(|&n| n > 0).ok_or(AssetError::NoSize)?;
+    let lane = options.durability;
+    let mut prepared = Vec::new();
+    for file in files {
+        prepared.push(PreparedAsset::prepare(file, &catalog.model_path(file), &options, &options.cancel).await?);
+    }
+    let mut received = prepared.iter().map(PreparedAsset::received).sum::<i64>();
+    check_disk(lane, options.check_disk && total > received, &catalog.model_root(), total - received).await?;
+    report(&options.on_progress, Some("downloading"), received, total, progress_percent(received, total));
+    for file in &prepared {
+        let Existing::ResumeFrom(previous) = file.existing else { continue };
+        let base = received - previous;
+        let progress = options.on_progress.clone();
+        let on_progress: Progress = Arc::new(move |update| {
+            let got = base + update["receivedBytes"].as_i64().unwrap_or(0);
+            let stage = if update.get("stage").is_some_and(|s| s == "downloading") { "downloading" } else { "verifying" };
+            report(&progress, Some(stage), got, total, progress_percent(got, total));
+        });
+        let component = DownloadOptions { on_progress: Some(on_progress), ..options.clone() };
+        transfer(fetcher, file, &component, download_deadline(&component)).await?;
+        received = base + file.size;
+    }
+    if options.cancel.is_cancelled() || !commit() {
+        return Err(AssetError::Aborted);
+    }
+    for file in prepared {
+        if matches!(file.existing, Existing::Complete) {
+            remove_file(lane, &file.partial).await?;
+        } else {
+            file.install(lane).await?;
+        }
+    }
+    report(&options.on_progress, Some("complete"), total, total, Some(100));
+    Ok(())
+}
+
 /// Downloads `asset` (`url`, `size`, `sha256`, optional `name`) to `destination`.
-#[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the file calls are durability-lane jobs")]
 pub async fn download_verified_asset(fetcher: &dyn Fetcher, asset: &Value, destination: &Path, options: DownloadOptions) -> Result<PathBuf, AssetError> {
-    let (size, url, sha256) = check_asset(asset)?;
-    let name = asset["name"].as_str().map_or_else(|| destination.display().to_string(), str::to_owned);
+    let deadline = download_deadline(&options);
+    let file = PreparedAsset::prepare(asset, destination, &options, &deadline).await?;
+    let size = file.size;
+    let stage = if matches!(file.existing, Existing::ResumeFrom(_)) {
+        transfer(fetcher, &file, &options, deadline).await?;
+        Some("complete")
+    } else {
+        None
+    };
+    if !matches!(file.existing, Existing::Complete) {
+        file.install(options.durability).await?;
+    }
+    report(&options.on_progress, stage, size, size, Some(100));
+    Ok(destination.to_owned())
+}
+
+fn download_deadline(options: &DownloadOptions) -> CancellationToken {
     let deadline = options.cancel.child_token();
     {
         let deadline = deadline.clone();
@@ -384,37 +483,35 @@ pub async fn download_verified_asset(fetcher: &dyn Fetcher, asset: &Value, desti
             deadline.cancel();
         });
     }
-    if deadline.is_cancelled() {
-        return Err(AssetError::Aborted);
-    }
+    deadline
+}
+
+#[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the file calls are durability-lane jobs")]
+async fn transfer(fetcher: &dyn Fetcher, asset: &PreparedAsset, options: &DownloadOptions, deadline: CancellationToken) -> Result<(), AssetError> {
     let lane = options.durability;
-    let partial = part_path(destination);
-    let Some(_owner) = own(&partial, &deadline).await else { return Err(AssetError::Aborted) };
-    let dir = destination.parent().expect("destination has a parent");
+    let dir = asset.destination.parent().expect("destination has a parent");
     create_dir_all(lane, dir).await?;
-    let mut received = match settle_existing(&options, destination, &partial, size, &sha256, &deadline).await? {
-        Existing::Complete => return Ok(destination.to_owned()),
-        Existing::ResumeFrom(received) => received,
-    };
+    let size = asset.size;
+    let mut received = asset.received();
     check_disk(lane, options.check_disk, dir, size - received).await?;
     let mut response = tokio::select! {
-        r = fetcher.get(&url, received) => r.map_err(AssetError::Other)?,
+        r = fetcher.get(&asset.url, received) => r.map_err(AssetError::Other)?,
         _ = deadline.cancelled() => return Err(AssetError::Aborted),
     };
     if !(200..300).contains(&response.status) {
-        return Err(AssetError::Http(response.status, url));
+        return Err(AssetError::Http(response.status, asset.url.clone()));
     }
     if !response.https {
         return Err(AssetError::RedirectNotHttps);
     }
     let resumed = received > 0 && response.status == 206;
     if received > 0 && !resumed {
-        remove_file(lane, &partial).await?;
+        remove_file(lane, &asset.partial).await?;
         received = 0;
         check_disk(lane, options.check_disk, dir, size).await?;
     }
     let opened = {
-        let partial = partial.clone();
+        let partial = asset.partial.clone();
         on_durability_lane(lane, &deadline, move || fs::OpenOptions::new().create(true).write(true).append(resumed).truncate(!resumed).open(&partial)).await?
     };
     let mut file = Some(opened);
@@ -431,7 +528,7 @@ pub async fn download_verified_asset(fetcher: &dyn Fetcher, asset: &Value, desti
             let Some(chunk) = chunk else { break };
             total += chunk.len() as i64;
             if total > size {
-                return Err(AssetError::Oversize(name.clone()));
+                return Err(AssetError::Oversize(asset.name.clone()));
             }
             pending.extend_from_slice(&chunk);
             report(&options.on_progress, Some("downloading"), total, size, progress_percent(total, size));
@@ -476,17 +573,15 @@ pub async fn download_verified_asset(fetcher: &dyn Fetcher, asset: &Value, desti
     }
     streamed?;
     if total != size {
-        return Err(AssetError::Incomplete(name, total, size));
+        return Err(AssetError::Incomplete(asset.name.clone(), total, size));
     }
     report(&options.on_progress, Some("verifying"), total, size, Some(IN_PROGRESS_PERCENT_CAP));
-    if sha256_file(lane, &partial, &deadline).await? != sha256 {
-        remove_file(lane, &partial).await?;
-        return Err(AssetError::DigestMismatch(name));
+    if sha256_file(lane, &asset.partial, &deadline).await? != asset.sha256 {
+        remove_file(lane, &asset.partial).await?;
+        return Err(AssetError::DigestMismatch(asset.name.clone()));
     }
     if deadline.is_cancelled() {
         return Err(AssetError::Aborted);
     }
-    rename(lane, &partial, destination).await?;
-    report(&options.on_progress, Some("complete"), total, size, Some(100));
-    Ok(destination.to_owned())
+    Ok(())
 }

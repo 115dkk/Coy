@@ -446,12 +446,25 @@ impl DocumentService {
     /// One pool call to completion. `cancel`: dropping the stream cancels the worker's call; an
     /// install passes `None` (an admitted mutation completes even if its caller leaves).
     async fn ext(&self, thread: ThreadId, method: &str, params: Value, paths: Vec<AbsPath>, cancel: Option<&CancellationToken>) -> Result<Value, CoreError> {
+        // A CPU job cannot interrupt the layout engine. Drop the call here so the pool ends a stuck worker after CANCEL_GRACE.
+        let hangul = params.get("rel").and_then(Value::as_str).and_then(mixdog_protocol::hangul::HangulFormat::of_name).is_some();
         let mut stream = self.pool.call(ExtCall { thread, method: method.to_owned(), params, paths }).map_err(map_error)?;
+        let deadline = async {
+            if hangul {
+                mixdog_rt::time::sleep(std::time::Duration::from_secs(300)).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::pin!(deadline);
         loop {
             let frame = match cancel {
                 Some(token) => tokio::select! {
                     biased;
                     () = token.cancelled() => return Err(CoreError::Cancelled { by: "caller".into() }),
+                    () = &mut deadline => return Err(map_error(ExtError::Failed {
+                        code: "failed".into(), message: "Hangul preview timed out.".into(),
+                    })),
                     frame = stream.next() => frame,
                 },
                 None => stream.next().await,

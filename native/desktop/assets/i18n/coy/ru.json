@@ -1960,7 +1960,7 @@
   "Detected as soon as llama.cpp is installed": "Определится сразу после установки llama.cpp",
   "Documents": "Документы",
   "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Нужен для просмотра страниц документов. Установите его с помощью менеджера пакетов вашего дистрибутива.",
-  "Needed to design new Word, PowerPoint and Excel documents.": "Нужен для оформления новых документов Word, PowerPoint и Excel.",
+  "Needed to design new Word, PowerPoint, Excel and PDF documents.": "Нужен для оформления новых документов Word, PowerPoint, Excel и PDF.",
   "Needed to see the pages of documents where Microsoft Office is not installed.": "Нужен для просмотра страниц документов, если Microsoft Office не установлен.",
   "Microsoft Office or LibreOffice is needed to show this file.": "Для просмотра этого файла нужен Microsoft Office или LibreOffice.",
   "Preparing the pages": "Подготовка страниц",

@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,8 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
@@ -32,19 +29,6 @@ import dev.dkk115.coy.model.browsable
 import dev.dkk115.coy.model.localPort
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.Places
-
-/** An address that [computer] has for itself opens here. On the phone it would lead to the phone. All others go to the browser, as anywhere. */
-@Composable
-internal fun Links(places: Places, computer: String, content: @Composable () -> Unit) {
-    val usual = LocalUriHandler.current
-    val here =
-        remember(usual, places, computer) {
-            object : UriHandler {
-                override fun openUri(uri: String) = if (localPort(uri) != null) places.go(Place.Page(computer, uri)) else usual.openUri(uri)
-            }
-        }
-    CompositionLocalProvider(LocalUriHandler provides here, content = content)
-}
 
 @Composable
 internal fun PageRoute(app: CoyApp, places: Places, place: Place.Page) {

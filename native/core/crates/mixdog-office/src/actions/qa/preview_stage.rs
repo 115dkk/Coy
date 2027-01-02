@@ -30,10 +30,10 @@ pub struct Compared {
 
 /// The preview stand-in when nothing is rendered: a structural read or a measure-only pass.
 pub fn unrendered_preview(target: &str, format: &str, measure_only: bool) -> Value {
-    let (mode, reason) = if measure_only {
+    let (mode, reason) = if format == "hwp" {
+        ("measure-only", "The Hangul form was checked without drawing its pages. Use render to check the layout.")
+    } else if measure_only {
         ("measure-only", "render: false \u{2014} fit, bounds, contrast, and facts were measured without rendering; render before the visual read.")
-    } else if format == "hwp" {
-        ("structural", "The layout of a Hangul document cannot be seen here: ask the user to open the saved file in Hangul to check it.")
     } else {
         ("structural", "Delimited text has no paginated visual layout.")
     };
@@ -99,15 +99,14 @@ impl<P: WriteProof, H: Host, C: SessionCloser, R: RenderEngine, B: BatchHost> Ma
         if transaction.checkpoint.is_empty() || !engine.exists(Path::new(&transaction.checkpoint)).await {
             return Ok(json!({ "available": false, "reason": "The transaction backend has no renderable checkpoint." }));
         }
-        let baseline_output = before_name(current_output);
         let mut copy = lock(handle).clone();
+        // The checkpoint has its own preview name. Never print it just to compare the two sets of pixels.
+        let output = if copy.backend == Backend::MixdogHwp { Value::Null } else { Value::String(before_name(current_output)) };
         copy.target = transaction.checkpoint.clone();
         copy.mode = if copy.backend == Backend::MicrosoftOfficeCom { Mode::Background } else { Mode::Portable };
         copy.state = SessionState::Idle;
         let baseline_session = Arc::new(Mutex::new(copy));
-        let rendered =
-            render_office_preview(engine, &baseline_session, &with_field(args, "output", Value::String(baseline_output)), cwd, PreviewOptions::default())
-                .await?;
+        let rendered = render_office_preview(engine, &baseline_session, &with_field(args, "output", output), cwd, PreviewOptions::default()).await?;
         Ok(json!({
             "available": true,
             "output": rendered.get("output").cloned().unwrap_or(Value::Null),
@@ -164,7 +163,7 @@ impl<P: WriteProof, H: Host, C: SessionCloser, R: RenderEngine, B: BatchHost> Ma
         let mut visual_diff = json!({ "available": false, "pages": [], "changedPercent": 0 });
         let mut diff_images: Vec<Value> = Vec::new();
         if !structural && !measure_only {
-            let output = preview.get("output").map(value_to_string).unwrap_or_default();
+            let output = preview.get("output").or_else(|| preview.pointer("/images/0/path")).map(value_to_string).unwrap_or_default();
             let attempt: Result<(Value, Option<Value>, Vec<Value>), String> = async {
                 let rendered = self.render_transaction_baseline(handle, args, cwd, &output).await?;
                 if !rendered.get("available").is_some_and(truthy) {

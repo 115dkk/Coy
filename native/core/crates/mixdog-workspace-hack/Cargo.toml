@@ -38,7 +38,6 @@ event-listener-strategy = { version = "0.5" }
 fastrand = { version = "2" }
 flate2 = { version = "1", features = ["zlib-rs"] }
 foldhash = { version = "0.2" }
-fontdb = { version = "0.23", default-features = false, features = ["fontconfig"] }
 form_urlencoded = { version = "1" }
 futures = { version = "0.3" }
 futures-channel = { version = "0.3", features = ["sink"] }
@@ -169,7 +168,6 @@ jiff = { version = "1" }
 jiff-core = { version = "1", default-features = false, features = ["std", "tz-fat"] }
 mio = { version = "1", features = ["net", "os-ext"] }
 num = { version = "0.4" }
-resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
@@ -192,7 +190,6 @@ getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-f
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFDate", "CFDictionary", "CFError", "CFRunLoop", "CFString", "CFURL", "CFUUID", "std"] }
-resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
 write-fonts = { version = "0.56", features = ["read"] }
@@ -210,7 +207,6 @@ getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-f
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFDate", "CFDictionary", "CFError", "CFRunLoop", "CFString", "CFURL", "CFUUID", "std"] }
-resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
 write-fonts = { version = "0.56", features = ["read"] }
@@ -225,7 +221,6 @@ fontdb = { version = "0.23" }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
-resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 toml = { version = "1" }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }

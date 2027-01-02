@@ -52,11 +52,13 @@ pub struct RenderPagesOptions {
     pub cancel: Option<CancellationToken>,
     /// `writeImages: false` returns the images in memory only.
     pub write_images: bool,
+    /// What opens an encrypted file.
+    pub password: Option<String>,
 }
 
 impl Default for RenderPagesOptions {
     fn default() -> Self {
-        RenderPagesOptions { pages: None, max_width: DEFAULT_MAX_WIDTH, maximum_scale: DEFAULT_MAXIMUM_SCALE, cancel: None, write_images: true }
+        RenderPagesOptions { pages: None, max_width: DEFAULT_MAX_WIDTH, maximum_scale: DEFAULT_MAXIMUM_SCALE, cancel: None, write_images: true, password: None }
     }
 }
 
@@ -223,7 +225,7 @@ impl RenderedPages {
 /// `requestedPages`: the pages of the call, each once, in the order given (every page when none are named). More than
 /// twelve explicit pages are refused before any is checked; a page that is not a whole number inside the document is
 /// named.
-fn requested_pages(page_count: usize, pages: Option<&[f64]>) -> Result<Vec<usize>, AnalysisError> {
+pub fn requested_pages(page_count: usize, pages: Option<&[f64]>) -> Result<Vec<usize>, AnalysisError> {
     let explicit = pages.filter(|pages| !pages.is_empty());
     let all: Vec<f64>;
     let selected = match explicit {
@@ -417,6 +419,7 @@ struct PageJob {
     target_width: f64,
     minimum_scale: f64,
     maximum_scale: f64,
+    password: Option<String>,
     cancel: CancellationToken,
 }
 
@@ -427,8 +430,8 @@ fn cancel_check(token: &CancellationToken) -> CancelCheck {
 
 /// The options a document is opened with for rendering: no system fonts (the bundled standard fonts), errors ignored as
 /// pdf.js's default does.
-fn open_options(cancel: &CancellationToken) -> OpenOptions {
-    OpenOptions { cancel: Some(cancel_check(cancel)), use_system_fonts: false, ..OpenOptions::default() }
+fn open_options(cancel: &CancellationToken, password: Option<&String>) -> OpenOptions {
+    OpenOptions { cancel: Some(cancel_check(cancel)), password: password.cloned(), use_system_fonts: false, ..OpenOptions::default() }
 }
 
 /// A failure of the reader as the render reports it: the reader's message in a plain `Error` (Node's render worker
@@ -443,7 +446,7 @@ fn paint_page(job: &PageJob) -> Result<Painted, AnalysisError> {
     if job.cancel.is_cancelled() {
         return Err(AnalysisError::plain(CANCELLED));
     }
-    let document = Document::open(Arc::clone(&job.bytes), &open_options(&job.cancel)).map_err(|error| reader(&error))?;
+    let document = Document::open(Arc::clone(&job.bytes), &open_options(&job.cancel, job.password.as_ref())).map_err(|error| reader(&error))?;
     let page = document.page(job.page - 1).map_err(|error| reader(&error))?;
     let base = page.viewport(1.0);
     let scale = scale_of(job.target_width, base.width, job.minimum_scale, job.maximum_scale);
@@ -604,12 +607,21 @@ struct PageRun<'a> {
     cancel: &'a CancellationToken,
     bytes: &'a Arc<[u8]>,
     maximum_scale: f64,
+    password: Option<&'a String>,
     beside: Beside,
 }
 
 impl PageRun<'_> {
     fn job(&self, page: usize, target_width: f64, minimum_scale: f64) -> PageJob {
-        PageJob { bytes: Arc::clone(self.bytes), page, target_width, minimum_scale, maximum_scale: self.maximum_scale, cancel: self.cancel.clone() }
+        PageJob {
+            bytes: Arc::clone(self.bytes),
+            page,
+            target_width,
+            minimum_scale,
+            maximum_scale: self.maximum_scale,
+            password: self.password.cloned(),
+            cancel: self.cancel.clone(),
+        }
     }
 
     /// Starts every page before any is awaited, so the pages draw in parallel.
@@ -689,14 +701,22 @@ pub async fn render_pdf_pages(
     let read = submit(lanes.interactive_io, &cancel, move |lane| mixdog_fsio::read(lane, &target)).await?;
     let bytes: Arc<[u8]> = Arc::from(finish(&cancel, read).await?.map_err(|error| AnalysisError::plain(error.to_string()))?);
     let opened = Arc::clone(&bytes);
-    let open_cancel = cancel.clone();
+    let (open_cancel, password) = (cancel.clone(), options.password.clone());
     let counted = submit(lanes.cpu_bulk, &cancel, move |_: &InLane<CpuBulk>| {
-        Document::open(opened, &open_options(&open_cancel)).map(|document| document.num_pages()).map_err(|error| reader(&error))
+        Document::open(opened, &open_options(&open_cancel, password.as_ref())).map(|document| document.num_pages()).map_err(|error| reader(&error))
     })
     .await?;
     let page_count = usize::try_from(finish(&cancel, counted).await??).unwrap_or(0);
     let selected = requested_pages(page_count, options.pages.as_deref())?;
-    let run = PageRun { lanes: &lanes, registry: &registry, cancel: &cancel, bytes: &bytes, maximum_scale: options.maximum_scale, beside: Beside::of(path) };
+    let run = PageRun {
+        lanes: &lanes,
+        registry: &registry,
+        cancel: &cancel,
+        bytes: &bytes,
+        maximum_scale: options.maximum_scale,
+        password: options.password.as_ref(),
+        beside: Beside::of(path),
+    };
     let mut images = if selected.len() <= MAX_RENDER_IMAGES {
         run.pages(&selected, options.max_width).await?
     } else {

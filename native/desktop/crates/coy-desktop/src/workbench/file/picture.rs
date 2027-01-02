@@ -14,17 +14,8 @@ use crate::workbench::folder::FilePath;
 use crate::workbench::fs::{Answer, Disk, Trouble};
 use crate::workbench::side;
 
-/// What the core gives as a picture (`previewRange`) and GPUI draws.
-const ENDINGS: &[(&str, ImageFormat)] = &[
-    ("png", ImageFormat::Png),
-    ("jpg", ImageFormat::Jpeg),
-    ("jpeg", ImageFormat::Jpeg),
-    ("gif", ImageFormat::Gif),
-    ("webp", ImageFormat::Webp),
-    ("bmp", ImageFormat::Bmp),
-    ("ico", ImageFormat::Ico),
-    ("svg", ImageFormat::Svg),
-];
+pub use coy_presentation::file_links::is_picture;
+use coy_presentation::file_links::{self, PictureFormat};
 
 /// How long nothing is said of a file that is still read.
 pub const PATIENCE: Duration = Duration::from_millis(500);
@@ -41,12 +32,19 @@ const MOST_POINTS: u64 = 220_000_000;
 const MOST_POINTS_MOVING: u64 = 80_000_000;
 
 pub fn format(name: &str) -> Option<ImageFormat> {
-    let ending = name.rsplit_once('.')?.1.to_lowercase();
-    ENDINGS.iter().find(|(known, _)| *known == ending).map(|(_, format)| *format)
+    file_links::picture_format(name).map(image_format)
 }
 
-pub fn is_picture(name: &str) -> bool {
-    format(name).is_some()
+fn image_format(format: PictureFormat) -> ImageFormat {
+    match format {
+        PictureFormat::Png => ImageFormat::Png,
+        PictureFormat::Jpeg => ImageFormat::Jpeg,
+        PictureFormat::Gif => ImageFormat::Gif,
+        PictureFormat::Webp => ImageFormat::Webp,
+        PictureFormat::Bmp => ImageFormat::Bmp,
+        PictureFormat::Ico => ImageFormat::Ico,
+        PictureFormat::Svg => ImageFormat::Svg,
+    }
 }
 
 /// A picture that can be read as a text as well.
@@ -147,9 +145,9 @@ pub enum InPage {
 
 pub fn in_page(address: &str) -> InPage {
     if let Some((kind, data)) = address.strip_prefix("data:image/").and_then(|data| data.split_once(";base64,")) {
-        let kind = ENDINGS.iter().find(|(ending, _)| *ending == kind.trim_end_matches("+xml"));
+        let kind = file_links::picture_ending(kind.trim_end_matches("+xml"));
         let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim());
-        return kind.zip(bytes.ok()).map_or(InPage::Elsewhere, |((_, format), bytes)| InPage::Data(*format, bytes));
+        return kind.zip(bytes.ok()).map_or(InPage::Elsewhere, |(format, bytes)| InPage::Data(image_format(format), bytes));
     }
     let path = address.split(['?', '#']).next().unwrap_or_default();
     match format(path).filter(|_| !address.contains(':') && !address.starts_with("//")) {

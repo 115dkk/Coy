@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::catalog::Catalog;
 pub use super::catalog::{PendingRuntimeDownload, RuntimeAssetSpec, RuntimeReleaseCandidate};
-use super::installations::Progress;
+use super::installations::{BeginCommit, Progress};
 
 mod download;
 mod links;
@@ -17,7 +17,7 @@ mod release;
 mod staging;
 
 pub use download::{AssetError, Body, DownloadOptions, Fetched, Fetcher, ReqwestFetcher, download_verified_asset, sha256_file};
-pub(super) use download::{part_path, probe};
+pub(super) use download::{download_model_files, part_path, probe};
 pub use paused::{DiscardError, discard_downloads, resumable_installations};
 pub(super) use receipt::{RUNTIME_RECEIPT, RuntimeVerification, verify_runtime_receipt};
 pub use release::{LLAMA_CPP_RELEASES_API_BASE, check_stable_runtime_release_from, pinned_runtime_candidate};
@@ -115,6 +115,7 @@ pub async fn install_model(
     entry: &Value,
     progress: Progress,
     cancel: CancellationToken,
+    commit: BeginCommit,
 ) -> Result<Value, AssetError> {
     let hardware = catalog.hardware.detect(!super::platform::vulkan(&catalog.hardware.key)).await;
     if cancel.is_cancelled() {
@@ -133,13 +134,8 @@ pub async fn install_model(
         p.insert("modelId".into(), id.clone());
         progress(p);
     });
-    download_verified_asset(
-        fetcher,
-        entry,
-        &catalog.model_path(entry),
-        DownloadOptions { on_progress: Some(on_progress), cancel, ..DownloadOptions::new(durability) },
-    )
-    .await?;
+    let options = DownloadOptions { on_progress: Some(on_progress), cancel, ..DownloadOptions::new(durability) };
+    download_model_files(catalog, fetcher, entry, options, commit).await?;
     catalog.status(None).await
 }
 
@@ -353,6 +349,122 @@ mod tests {
         cancel.cancel();
         let cancelled = DownloadOptions { cancel, ..opts() };
         assert!(matches!(download_verified_asset(&fake(REFUSED), &asset(REFUSED), &dir.path().join("a.bin"), cancelled).await, Err(AssetError::Aborted)));
+    }
+
+    #[tokio::test]
+    async fn a_bundle_resumes_at_the_unfinished_adapter_and_publishes_only_verified_files() {
+        use super::super::registered_models::{bundle_filename, hugging_face_file_url, tests::model};
+        use mixdog_fsio::space::{GIB, Space, testing::set_space};
+
+        struct Mirror {
+            model: Fake,
+            shard: Fake,
+            adapter: Fake,
+        }
+
+        #[async_trait]
+        impl Fetcher for Mirror {
+            async fn get(&self, url: &str, from: i64) -> Result<Fetched, String> {
+                let route = match url.rsplit('/').next().unwrap() {
+                    "model.gguf" => &self.model,
+                    "shard.gguf" => &self.shard,
+                    "adapter.gguf" => &self.adapter,
+                    _ => panic!("unexpected URL: {url}"),
+                };
+                route.get(url, from).await
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let c = super::super::catalog::tests::catalog(dir.path());
+        let mut entry = model(1, 16384);
+        let id = entry["id"].as_str().unwrap().to_owned();
+        let file = |role: &str, bytes: &[u8]| {
+            let remote = format!("{role}.gguf");
+            let url = hugging_face_file_url("owner/name", &"a".repeat(40), &remote);
+            json!({
+                "role": role, "filename": bundle_filename(&id, role, true), "remoteFilename": remote, "url": url,
+                "repository": "owner/name", "revision": "a".repeat(40), "size": bytes.len(), "sha256": digest(bytes)
+            })
+        };
+        entry["files"] = json!([file("model", b"weights"), file("shard", b"ngram"), file("adapter", b"lora")]);
+        entry["size"] = json!(16);
+        for field in ["url", "sha256", "remoteFilename"] {
+            entry[field] = entry["files"][0][field].clone();
+        }
+        c.registry.register(&entry).await.unwrap();
+        let mut mirror = Mirror { model: fake(b"weights"), shard: fake(b"ngram"), adapter: fake(b"lo") };
+        let primary = c.model_path(&entry);
+        let shard = c.model_path(&entry["files"][1]);
+        let adapter = c.model_path(&entry["files"][2]);
+        let disk = |extra: u64| set_space(dir.path(), Some(Space { free: GIB + extra, total: 10 * GIB }));
+        let options = || DownloadOptions::new(c.lane());
+        disk(15);
+        let error = download_model_files(&c, &mirror, &entry, options(), Box::new(|| true)).await.unwrap_err();
+        assert!(error.to_string().contains("not enough free disk space"));
+        assert!(mirror.model.requested_from.lock().unwrap().is_empty());
+        disk(16);
+        let error = download_model_files(&c, &mirror, &entry, options(), Box::new(|| true)).await.unwrap_err();
+        assert!(matches!(error, AssetError::Incomplete(_, 2, 4)));
+        assert!(!primary.exists() && !shard.exists());
+        let status = c.status(None).await.unwrap();
+        let paused = resumable_installations(&c, &c.hardware.key, &status, vec![]).await.unwrap();
+        let row = paused.iter().find(|r| r["modelId"] == id).unwrap();
+        assert_eq!(row["receivedBytes"], 14);
+        assert_eq!(row["totalBytes"], 16);
+        assert!(c.installed_models().await.unwrap().is_empty());
+
+        disk(2);
+        mirror.adapter = fake(b"lora");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let updates = events.clone();
+        let on_progress: Progress = Arc::new(move |p| updates.lock().unwrap().push(Value::Object(p)));
+        let tracked = DownloadOptions { on_progress: Some(on_progress), ..options() };
+        download_model_files(&c, &mirror, &entry, tracked.clone(), Box::new(|| true)).await.unwrap();
+        assert_eq!(*mirror.model.requested_from.lock().unwrap(), [0]);
+        assert_eq!(*mirror.shard.requested_from.lock().unwrap(), [0]);
+        assert_eq!(*mirror.adapter.requested_from.lock().unwrap(), [2]);
+        {
+            let mut events = events.lock().unwrap();
+            assert!(events.iter().all(|p| p["totalBytes"] == 16 && p["receivedBytes"].as_i64().unwrap() >= 14));
+            assert!(events[..events.len() - 1].iter().all(|p| p["stage"] != "complete" && p["percent"] != 100));
+            assert_eq!(events.last().unwrap()["percent"], 100);
+            events.clear();
+        }
+        assert_eq!(fs::read(&primary).unwrap(), b"weights");
+        assert_eq!(fs::read(shard).unwrap(), b"ngram");
+        assert_eq!(fs::read(&adapter).unwrap(), b"lora");
+        assert!(c.model_installed(&entry));
+
+        fs::write(&primary, b"damaged").unwrap();
+        fs::write(&adapter, b"oops").unwrap();
+        fs::write(part_path(&primary), b"wei").unwrap();
+        fs::write(part_path(&adapter), b"lo").unwrap();
+        let status = c.status(None).await.unwrap();
+        let model = status["models"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(model["installed"], true);
+        assert_eq!(model["remainingDownloadBytes"], 6);
+        let paused = resumable_installations(&c, &c.hardware.key, &status, vec![]).await.unwrap();
+        let row = paused.iter().find(|r| r["modelId"] == id).unwrap();
+        assert_eq!(row["phase"], "repair");
+        assert_eq!(row["receivedBytes"], 10);
+        disk(5);
+        let error = download_model_files(&c, &mirror, &entry, options(), Box::new(|| true)).await.unwrap_err();
+        assert!(error.to_string().contains("not enough free disk space"));
+        assert_eq!(*mirror.model.requested_from.lock().unwrap(), [0]);
+
+        disk(6);
+        let error = download_model_files(&c, &mirror, &entry, tracked, Box::new(|| false)).await.unwrap_err();
+        assert!(matches!(error, AssetError::Aborted));
+        assert_eq!(events.lock().unwrap()[0]["receivedBytes"], 10);
+        assert_eq!(fs::read(&primary).unwrap(), b"damaged");
+        assert_eq!(fs::read(&adapter).unwrap(), b"oops");
+        assert_eq!(fs::read(part_path(&primary)).unwrap(), b"weights");
+        assert_eq!(fs::read(part_path(&adapter)).unwrap(), b"lora");
+        discard_downloads(&c, "repair", Some(&id)).await.unwrap();
+        assert!(!part_path(&primary).exists() && !part_path(&adapter).exists());
+        fs::write(adapter, b"bad").unwrap();
+        assert!(!c.model_installed(&entry));
     }
 
     #[tokio::test]

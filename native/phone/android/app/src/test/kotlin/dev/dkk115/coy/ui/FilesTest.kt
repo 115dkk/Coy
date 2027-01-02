@@ -379,7 +379,9 @@ class FilesTest {
         card(sentFile("a.zip", "1"), sentFile("dist", kept = "folder", size = null), here = false)
         assertTrue(shows("Send to phone, Pixel") && shows("Folders cannot be sent.") && shows("look on the phone (Pixel)"))
         assertFalse("it was never told of them", shows("The outcome is no longer on record."))
-        for (act in listOf("Pause", "Receive", "Open", "Cancel", "Try again")) assertEquals(act, 0, rule.onAllNodesWithText(act).fetchSemanticsNodes().size)
+        for (act in listOf("Pause", "Receive", "Open file", "Cancel", "Try again")) {
+            assertEquals(act, 0, rule.onAllNodesWithText(act).fetchSemanticsNodes().size)
+        }
     }
 
     @Test

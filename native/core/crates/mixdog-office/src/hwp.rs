@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use mixdog_fsio::{ReadProof, WriteProof};
-use mixdog_hwp::{CellInfo, FieldInfo, FieldKind, FormInfo, FormKind, HangulFormat, HwpEditor, HwpError, Limits, Reading};
+use mixdog_hwp::{CellInfo, FieldInfo, FieldKind, FormInfo, FormKind, HangulFormat, HwpEditor, HwpError, HwpPages, Limits, Reading};
 use mixdog_js::{js_to_lowercase, js_trim, json_number, to_number_of, value_to_string};
 use mixdog_office_base::values::{sha256, truthy};
 use mixdog_office_base::write_note::WriteNote;
@@ -20,15 +20,13 @@ use serde_json::{Map, Value, json};
 
 use crate::session::{Session, SessionCaches};
 
-pub const NO_PAGES: &str =
-    "A Hangul document has no page images here: check its values with action:'snapshot', and ask the user to open the saved file in Hangul to see the layout.";
-pub const NO_WINDOW: &str = "A Hangul document cannot be attached or shown in a window here: open it with mode:'auto', edit the copy, and ask the user to open the saved file in Hangul.";
+pub const NO_WINDOW: &str = "A Hangul document cannot be attached or shown in a window here: open it with mode:'auto' and use render to check its pages.";
 pub const NO_CREATE: &str =
     "A Hangul document cannot be created from nothing here: open an existing .hwp or .hwpx form and fill it, or create a Word document (.docx) instead.";
 pub const NO_AUTHOR: &str =
     "A Hangul document takes no author script: open an existing .hwp or .hwpx form and fill it with action:'batch', or author a Word document (.docx) instead.";
-const NO_EXPORT: &str =
-    "A Hangul document is saved as .hwp or .hwpx only: for PDF or Word, ask the user to open the saved file in Hangul and save it from there in that format.";
+const NO_WORD: &str = "A Hangul document cannot be converted to Word here. Open the saved file in Hangul and save a Word copy there.";
+const NO_EXPORT: &str = "Save a Hangul document as .hwp or .hwpx, or export it as .pdf.";
 const CONTROLS_NOTE: &str = "read only: ask the user to set them in Hangul";
 
 /// How many field names a refusal lists.
@@ -405,20 +403,52 @@ fn field_address(editor: &HwpEditor, named: &str) -> Result<String, String> {
     Err(format!("no field is named \"{named}\"; the document has {}", known.join(", ")))
 }
 
+pub(crate) fn is_pdf(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+fn output_error(name: &str) -> String {
+    if mixdog_office_base::formats::document_format(name) == Ok("docx") || name.to_ascii_lowercase().ends_with(".doc") {
+        NO_WORD.to_owned()
+    } else {
+        NO_EXPORT.to_owned()
+    }
+}
+
+pub(crate) fn check_pdf_output(name: &str) -> Result<(), String> {
+    if is_pdf(name) { Ok(()) } else { Err(output_error(name)) }
+}
+
+pub(crate) fn pages<P: ReadProof>(proof: &P, target: &Path) -> Result<HwpPages, String> {
+    HwpPages::open(&read_bytes(proof, target)?, None).map_err(|error| error.to_string())
+}
+
 // saving
 
 /// The format a file is written in: the one its name says.
 fn format_of(path: &Path) -> Result<HangulFormat, String> {
-    HangulFormat::of_name(&path.to_string_lossy()).ok_or_else(|| NO_EXPORT.to_owned())
+    let name = path.to_string_lossy();
+    HangulFormat::of_name(&name).ok_or_else(|| output_error(&name))
 }
 
 fn write_whole<P: WriteProof>(proof: &P, note: &dyn WriteNote, known: &mut KnownFiles, path: &Path, bytes: &[u8]) -> Result<(), String> {
     known.assert_unchanged(proof, path)?;
+    publish(proof, note, path, bytes)?;
+    known.learn(path, bytes);
+    Ok(())
+}
+
+pub(crate) fn export_pdf<P: WriteProof>(proof: &P, note: &dyn WriteNote, document: &mut HwpPages, output: &Path) -> Result<(), String> {
+    let pages = (1..=document.count()).collect::<Vec<_>>();
+    let pdf = document.pdf(&pages).map_err(|error| error.to_string())?;
+    publish(proof, note, output, &pdf)
+}
+
+pub(crate) fn publish<P: WriteProof>(proof: &P, note: &dyn WriteNote, path: &Path, bytes: &[u8]) -> Result<(), String> {
     note.note_write(path);
     mixdog_statefile::write_file(proof, path, bytes, &Opts { mode: 0o644, ..Opts::default() }).map_err(|error| {
         format!("{} could not be written and is as it was ({error}); if it is open in Hangul, close it there and save again", path.display())
     })?;
-    known.learn(path, bytes);
     Ok(())
 }
 

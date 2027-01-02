@@ -1186,7 +1186,6 @@
     <string name="file_no_session">会話がアーカイブまたは削除されました。別の会話かダウンロードフォルダーに送信してください。</string>
     <string name="file_no_space_here">スマートフォンの空き容量が足りません。容量を空けてからもう一度お試しください。</string>
     <string name="file_no_space_there">コンピューターの空き容量が足りません。容量を空けてからもう一度お試しください。</string>
-    <string name="file_open">オープン</string>
     <string name="file_phone_removed">コンピューターでこのスマートフォンの登録が解除されました。もう一度接続してから、ファイルを送信し直してください。</string>
     <string name="file_protocol">転送を完了できませんでした。このアプリとコンピューターのCoyが最新であることを確認してから、もう一度お試しください。</string>
     <string name="file_refused">拒否しました</string>
@@ -1446,6 +1445,7 @@
     <string name="ok">OK</string>
     <string name="older_tasks">以前のタスクを表示</string>
     <string name="open_conversation">会話を開く</string>
+    <string name="open_file">ファイルを開く</string>
     <string name="opening">会話を開いています</string>
     <string name="other_choices">その他の選択肢</string>
     <string name="other_phone">別のスマートフォン</string>
@@ -1571,6 +1571,27 @@
     <plurals name="questions_left">
         <item quantity="other">回答のない%1$d件については、エージェントが判断します。</item>
     </plurals>
+    <string name="reader_copy">すべてコピー</string>
+    <string name="reader_damaged">このファイルはプレビューできません。</string>
+    <string name="reader_denied">システムで許可されていない操作です。ファイルとフォルダーのアクセス権を確認してください。</string>
+    <string name="reader_empty">ファイルは空です</string>
+    <string name="reader_failed">ファイルを開けませんでした</string>
+    <string name="reader_locked">このファイルはパスワードで保護されているため、プレビューできません。</string>
+    <string name="reader_no_office">このファイルを表示するには Microsoft Office または LibreOffice が必要です。</string>
+    <string name="reader_not_a_file">ファイルではありません。</string>
+    <string name="reader_old">インストールされているバージョンでは、スマートフォンでこのPCのファイルを表示できません。</string>
+    <string name="reader_outside">このコンピューターのどのプロジェクトにも含まれていないファイルです</string>
+    <string name="reader_page">全%2$dページ中%1$sページ目</string>
+    <string name="reader_page_unshown">このページは表示できません</string>
+    <string name="reader_picture_unshown">この画像を表示できません。</string>
+    <string name="reader_preparing">ページを準備中</string>
+    <string name="reader_protected">このドキュメントはパスワードで保護されています。</string>
+    <string name="reader_read">閲覧</string>
+    <string name="reader_rest_failed">続きを読み込めませんでした</string>
+    <string name="reader_source">ソース</string>
+    <string name="reader_too_large">このファイルは大きすぎるため、ここには表示できません。</string>
+    <string name="reader_unshown">このファイルはスマートフォンでは表示できません</string>
+    <string name="reader_wrong_password">パスワードが正しくありません。</string>
     <string name="reapply">再適用</string>
     <string name="reason_hint">エージェントに伝える理由</string>
     <string name="receive_always">常に確認</string>

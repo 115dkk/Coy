@@ -328,6 +328,17 @@
   "questions_left": {
     "other": "답하지 않은 질문 {{count}}개는 에이전트가 알아서 정합니다."
   },
+  "reader_copy": "모두 복사",
+  "reader_empty": "빈 파일입니다",
+  "reader_failed": "파일을 열지 못했습니다",
+  "reader_old": "설치된 버전에서는 휴대폰으로 이 컴퓨터의 파일을 볼 수 없습니다.",
+  "reader_outside": "이 컴퓨터의 프로젝트에 없는 파일입니다",
+  "reader_page": "{{count}}페이지 중 {{page}}페이지",
+  "reader_page_unshown": "이 페이지는 표시할 수 없습니다",
+  "reader_read": "읽기",
+  "reader_rest_failed": "나머지를 불러오지 못했습니다",
+  "reader_source": "원문",
+  "reader_unshown": "휴대폰에서 볼 수 없는 파일입니다",
   "reason_hint": "에이전트에게 전할 이유",
   "receive_always": "항상 묻기",
   "receive_always_why": "확인하기 전에는 파일을 받지 않습니다.",

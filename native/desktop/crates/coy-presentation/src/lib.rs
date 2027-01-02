@@ -10,6 +10,7 @@ pub mod compaction;
 pub mod computer_update;
 mod context_edit;
 mod diff;
+pub mod file_links;
 mod goal;
 pub mod hooks;
 mod jobs;

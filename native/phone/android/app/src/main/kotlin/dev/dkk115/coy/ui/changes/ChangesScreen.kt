@@ -3,6 +3,7 @@ package dev.dkk115.coy.ui.changes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -99,6 +100,8 @@ data class ChangesActions(
     val toggle: (String) -> Unit = {},
     /** Reads the change of a file once more. */
     val read: (String) -> Unit = {},
+    /** Shows the whole file. */
+    val open: (String) -> Unit = {},
     /** Reads which files there are once more. */
     val refresh: () -> Unit = {},
     val undo: (again: Boolean) -> Unit = {},
@@ -133,8 +136,17 @@ fun ChangesScreen(shown: ChangesShown, actions: ChangesActions, modifier: Modifi
             }
             for (file in files.orEmpty()) {
                 val lines = shown.open[file.path]
+                // A document or a picture has no lines, and is shown itself.
+                val leads = file.binary && file.isThere
                 // Whoever reads its lines sees whose they are.
-                stickyHeader("file/${file.path}", contentType = "file") { FileLine(file, lines != null) { actions.toggle(file.path) } }
+                stickyHeader("file/${file.path}", contentType = "file") {
+                    FileLine(file, lines != null, leads) { if (leads) actions.open(file.path) else actions.toggle(file.path) }
+                }
+                if (lines != null && file.isThere && lines !is Lines.Reading) {
+                    item("open/${file.path}") {
+                        Box(wide()) { Act(text(R.string.open_file), { actions.open(file.path) }, Modifier.padding(start = Edge - 16.dp), Look.Bare) }
+                    }
+                }
                 if (lines != null) lines(file, lines) { actions.read(file.path) }
             }
             if (shown.leftOut > 0) item("left out") { Note(text(R.string.files_left_out, shown.leftOut)) }
@@ -212,9 +224,9 @@ fun LineCounts(added: Int, removed: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FileLine(file: ChangedFile, open: Boolean, onClick: () -> Unit) {
+private fun FileLine(file: ChangedFile, open: Boolean, leads: Boolean, onClick: () -> Unit) {
     val colors = Coy.colors
-    val state = text(if (open) R.string.show_less else R.string.show_more)
+    val state = if (leads) null else text(if (open) R.string.show_less else R.string.show_more)
     val became =
         when (file.became) {
             Became.Added -> R.string.file_added
@@ -223,7 +235,7 @@ private fun FileLine(file: ChangedFile, open: Boolean, onClick: () -> Unit) {
             Became.Changed -> null
         }
     // What scrolls below it does not show through.
-    Pressable(onClick, wide().background(colors.sheet).semantics { stateDescription = state }) {
+    Pressable(onClick, wide().background(colors.sheet).semantics { if (state != null) stateDescription = state }) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Edge, vertical = 8.dp),
             Arrangement.spacedBy(12.dp),
@@ -242,7 +254,11 @@ private fun FileLine(file: ChangedFile, open: Boolean, onClick: () -> Unit) {
                 if (facts.isNotEmpty()) Facts(facts, color = colors.muted, style = Type.meta, lines = 1)
             }
             LineCounts(file.added, file.removed)
-            Glyph(Icons.Unfold, Modifier.rotate(if (open) 180f else 0f), size = 16.dp, tint = colors.muted)
+            if (leads) {
+                Glyph(Icons.Right, size = 16.dp, tint = colors.muted)
+            } else {
+                Glyph(Icons.Unfold, Modifier.rotate(if (open) 180f else 0f), size = 16.dp, tint = colors.muted)
+            }
         }
     }
 }

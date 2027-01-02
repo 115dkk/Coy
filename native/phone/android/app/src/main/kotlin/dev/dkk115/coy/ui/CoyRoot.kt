@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -43,13 +45,13 @@ import dev.dkk115.coy.ui.changes.ChangesRoute
 import dev.dkk115.coy.ui.files.FilesRoute
 import dev.dkk115.coy.ui.folders.FoldersRoute
 import dev.dkk115.coy.ui.hooks.HooksRoute
-import dev.dkk115.coy.ui.page.Links
 import dev.dkk115.coy.ui.page.PageRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.LocalShots
 import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.UprightHairline
+import dev.dkk115.coy.ui.reader.ReaderRoute
 import dev.dkk115.coy.ui.settings.AboutRoute
 import dev.dkk115.coy.ui.settings.ComputerRoute
 import dev.dkk115.coy.ui.settings.ConfigRoute
@@ -70,6 +72,7 @@ private val LIST = 392.dp
 /** The whole app: the way through its screens, and what they show from the state that lives longer than they do. */
 @Composable
 fun CoyRoot(app: CoyApp, places: Places = rememberPlaces()) {
+    KeptFiles(app, places)
     val locked by app.lock.closed.collectAsStateWithLifecycle()
     if (locked) {
         LockRoute(app)
@@ -106,6 +109,14 @@ fun CoyRoot(app: CoyApp, places: Places = rememberPlaces()) {
             }
         }
     }
+}
+
+/** An opened file goes with its place, and not already when the app is locked or turned. */
+@Composable
+private fun KeptFiles(app: CoyApp, places: Places) {
+    val activity = LocalActivity.current
+    LaunchedEffect(places) { snapshotFlow { places.stack.toList() }.collect(app.readers::keep) }
+    DisposableEffect(places) { onDispose { if (activity?.isFinishing == true) app.readers.keep(emptyList()) } }
 }
 
 /** Null when the computer has none, or is not there to be asked. */
@@ -193,11 +204,11 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                     }
 
                     is Place.Talk -> {
-                        Links(places, place.ref.computer) { TalkRoute(app, places, place.ref, back = !wide || places.stack.indexOf(place) > 1) }
+                        Links(app, places, place.ref) { TalkRoute(app, places, place.ref, back = !wide || places.stack.indexOf(place) > 1) }
                     }
 
                     is Place.Side -> {
-                        Links(places, place.ref.computer) { SideRoute(app, places, place.ref) }
+                        Links(app, places, place.ref) { SideRoute(app, places, place.ref) }
                     }
 
                     is Place.Starting -> {
@@ -205,7 +216,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                     }
 
                     is Place.Asked -> {
-                        Links(places, place.ref.computer) { AskedRoute(app, places, place.ref) }
+                        AskedRoute(app, places, place.ref)
                     }
 
                     is Place.Changes -> {
@@ -242,6 +253,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
 
                     is Place.Page -> {
                         PageRoute(app, places, place)
+                    }
+
+                    is Place.File -> {
+                        ReaderRoute(app, places, place)
                     }
 
                     Place.Receiving -> {

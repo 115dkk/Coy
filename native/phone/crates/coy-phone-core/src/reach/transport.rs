@@ -1,6 +1,8 @@
 //! The reader owns the clock. The client drops its `recv` future whenever it has a command to send, so the deadlines
 //! live in the reader, not in that future. A writer stalled on the old network never holds the reader up.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -13,7 +15,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::{
     Frame,
     coding::{Data, OpCode},
 };
-use tokio_tungstenite::tungstenite::{Bytes, Message, protocol::CloseFrame};
+use tokio_tungstenite::tungstenite::{Bytes, Error, Message, error::CapacityError, protocol::CloseFrame};
 
 use crate::{TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 
@@ -37,6 +39,7 @@ pub(super) fn halves<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: WebSocketStream<S>,
     network: watch::Receiver<()>,
     talk: Talk,
+    oversized: Arc<AtomicUsize>,
     online: impl FnOnce() + Send + 'static,
 ) -> TransportHalves {
     let (mut sink, stream) = socket.split();
@@ -66,6 +69,7 @@ pub(super) fn halves<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     });
     let reader = Reader {
         stream,
+        oversized,
         ping,
         network,
         ended,
@@ -155,6 +159,7 @@ enum Probe {
 }
 
 struct Reader<S> {
+    oversized: Arc<AtomicUsize>,
     stream: SplitStream<WebSocketStream<S>>,
     ping: watch::Sender<()>,
     network: watch::Receiver<()>,
@@ -217,6 +222,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Reader<S> {
                         }
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                         Some(Ok(Message::Close(Some(frame)))) => return TransportEvent::Closed { code: frame.code.into(), reason: frame.reason.to_string() },
+                        Some(Err(Error::Capacity(CapacityError::MessageTooLong { .. }))) => {
+                            // The client sees a lost connection either way. A page can be asked for again at a smaller width.
+                            self.oversized.fetch_add(1, Ordering::Relaxed);
+                            return closed("message too long");
+                        }
                         _ => return closed("connection ended"),
                     }
                 }
@@ -251,11 +261,25 @@ mod tests {
     async fn connected() -> (watch::Sender<()>, TransportHalves, DuplexStream) {
         let (phone, host) = duplex(1024);
         let (network, changes) = watch::channel(());
-        let mut halves = halves(WebSocketStream::from_raw_socket(phone, Role::Client, None).await, changes, watch::Sender::new(None), || {});
+        let mut halves = halves(WebSocketStream::from_raw_socket(phone, Role::Client, None).await, changes, watch::Sender::new(None), Arc::default(), || {});
         let mut socket = WebSocketStream::from_raw_socket(host, Role::Server, None).await;
         halves.writer.send(r#"{"method":"initialized"}"#.into()).await.unwrap();
         assert!(matches!(socket.next().await, Some(Ok(Message::Text(_)))));
         (network, halves, socket.into_inner())
+    }
+
+    #[tokio::test]
+    async fn an_answer_too_large_to_carry_is_known_apart_from_a_lost_network() {
+        let (phone, host) = duplex(1024);
+        let config = WebSocketConfig::default().max_message_size(Some(8));
+        let client = WebSocketStream::from_raw_socket(phone, Role::Client, Some(config)).await;
+        let (_network, changes) = watch::channel(());
+        let count = Arc::<AtomicUsize>::default();
+        let mut halves = halves(client, changes, watch::Sender::new(None), count.clone(), || {});
+        let mut socket = WebSocketStream::from_raw_socket(host, Role::Server, None).await;
+        socket.send(Message::text("more than eight")).await.unwrap();
+        assert!(matches!(halves.reader.recv().await, TransportEvent::Closed { .. }));
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[tokio::test(start_paused = true)]
