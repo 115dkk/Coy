@@ -1,0 +1,39 @@
+---
+status: proposed (2027-01-02), until a document has come out of `coy-gecko` itself, behind its fence
+---
+
+# Gecko lays out the HTML from which documents are written
+
+An agent writes a new Word, PowerPoint or Excel file best by way of HTML: it writes a page with its styles, a browser lays the page out, and `mixdog-office-author` turns what the browser has measured into paragraphs, tables, shapes and charts that stay editable. Mixdog starts the person's Chrome or Edge for that. Coy took this away with ADR 0002, and since then `author` has answered that the engine is not available in this build yet.
+
+A trial on 2027-01-02 has run eight documents through the real core, once with Chromium and once with the Gecko that Coy can already fetch (ADR 0040), unchanged: Firefox with its own remote agent, without a fence, opening the files by their `file:` addresses, over an adapter that was written for the trial:
+
+| Format     | With Gecko                                                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Excel      | The same sheets, formulas, merged cells and charts, and every word at the same place.                                                                                                                               |
+| Word       | The same document once scrollbars take no room, but for single twips (0.05 pt).                                                                                                                                     |
+| PowerPoint | The same shapes, text and charts, at most 0.6 pt apart. Gecko paints a picture of an element on white, where Chromium leaves the rest transparent. Two pictures, on black and on white, give the transparency back. |
+| PDF        | The pages look alike. Headers and footers of `@page`, tags and bookmarks are missing, and digits and some Hangul of one family of fonts (Noto Sans CJK, which has PostScript outlines) cannot be copied as text.    |
+
+## Decisions
+
+1. **Gecko lays the page out, for Word, PowerPoint and Excel.** Word's way prints the page as well, for the picture that stands beside the finished document, and Servo cannot print. The person's own browser is not used, as before.
+2. **PDF waits.** A document whose numbers cannot be copied is worse than none. `author` for a PDF answers that it is written from blocks. What makes the text lose its letters is to be found first: in the trial another family of fonts kept them. Coy can then draw the headers, footers and bookmarks itself.
+3. **The person installs Gecko, once.** The list Documents in Skills and plugins has a line for it beside LibreOffice, with the size. Switching the documents on does not fetch it, and `author` says where it is installed. It is the same Gecko as for pages, in the same folder.
+4. **`coy-gecko` is the browser of the office code, and answers the eighteen calls of the DevTools protocol that this code makes, and no others.** ADR 0002 wanted messages of our own in place of that protocol, for the lane between the core and its engines. Here both ends are on one computer and one of them is Mixdog's code, which changes every week: a protocol of our own would mean keeping a changed copy of it. The program is started with `--layout`, says its address in the line that the core already waits for, and the address holds a key that is new with each start.
+5. **A page for a document has no network, and no file of the person is opened by Gecko.** The program serves the document and what it shows under an address of its own, and its proxy lets nothing else through. It serves pictures, fonts and stylesheets, which it knows by their content, and refuses the rest. What the scripts measure names the files by their real addresses again. So Gecko stays behind the same fence as for a page of the web, and neither the fence nor the rule that no page loads `file:` changes.
+6. **Each document has a container of its own**, without cookies or storage that outlive it, and a profile that is thrown away with the browser. The profile of the pages is not touched.
+7. **The browser stays for a minute after the last document**, as the core has always kept it. It took about 430 MB when it was ready and 730 MB at most in the trial.
+8. **`web_fetch` does not use it yet.** Its renderer hands every request of a page to the core and needs calls that are not among the eighteen. Until they are there it answers as before.
+
+## Considered
+
+- **A page of Coy's own engines over the lane for agents (ADR 0055).** It has pages, scripts and pictures, and no printing, no second size, no page without a network, and it belongs to an agent's tab.
+- **LibreOffice reads HTML.** It knows little of today's CSS, and the result is not what was written.
+- **Gecko reads the files itself.** It would need a wider fence on Linux, whose list cannot leave a folder out, and a process that may read everything.
+
+## Not known yet
+
+- Whether Servo would do for PowerPoint and Excel, whose ways do not print. It was not tried. It would spare the download.
+- Whether Gecko prints behind the fence, and with `print.enabled` off.
+- Filters, blend modes and elements whose look depends on what lies behind them, when they are photographed twice. Large decks. Windows and ARM.
