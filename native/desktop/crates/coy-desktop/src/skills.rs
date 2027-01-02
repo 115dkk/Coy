@@ -202,10 +202,10 @@ pub struct SkillsPanel {
     view: View,
     /// The reads of a skill's file so far.
     reads: usize,
-    /// As it was when the list was last shown with the documents switched on.
+    /// As it was when the page last came on the screen with the documents switched on.
     libre_office: Option<LibreOffice>,
-    /// The list for which that was asked, by [`Self::listed`].
-    libre_office_asked: Option<usize>,
+    /// It has been looked for since then. Looking starts the program, so it is not done with each read of the lists.
+    libre_office_asked: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -238,7 +238,7 @@ impl SkillsPanel {
             view: View::List,
             reads: 0,
             libre_office: None,
-            libre_office_asked: None,
+            libre_office_asked: false,
         }
     }
 
@@ -251,6 +251,8 @@ impl SkillsPanel {
     /// The panel comes on the screen: what is open has the keys. The list leaves them to the page, whose first control is above it.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.refocus = !matches!(self.view, View::List);
+        self.libre_office_asked = false;
+        self.find_libre_office(cx);
         cx.notify();
     }
 
@@ -522,12 +524,12 @@ impl SkillsPanel {
         self.lists.update(cx, |lists, cx| lists.switch(&feature_key(feature), on, method, params, cx));
     }
 
-    /// Looks for LibreOffice, once each time that the list comes on the screen, while the documents are switched on.
+    /// Looks for LibreOffice, once each time that the page comes on the screen, and when the documents are switched on.
     fn find_libre_office(&mut self, cx: &mut Context<Self>) {
         let lists = self.lists.read(cx);
         let wanted = lists.skills.iter().flatten().any(|skill| skill.feature == Some(Feature::Documents) && skill.is_on());
-        let Some(core) = lists.core().cloned().filter(|_| wanted && self.libre_office_asked != Some(self.listed)) else { return };
-        self.libre_office_asked = Some(self.listed);
+        let Some(core) = lists.core().cloned().filter(|_| wanted && !self.libre_office_asked) else { return };
+        self.libre_office_asked = true;
         let answer = core.spawn(call(core.client.clone(), "document/libreOfficeStatus", json!({ "refresh": true })));
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
