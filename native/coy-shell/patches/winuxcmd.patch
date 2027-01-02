@@ -156,6 +156,21 @@ index 811498a..49e72a1 100644
      #[test]
      fn default_blocks_match_cluster_allocation() {
          // probed d1: a 5-byte regular file answers one 4K unit -> "4"
+diff --git a/rust2/crates/winux-cmds/src/fs_win.rs b/rust2/crates/winux-cmds/src/fs_win.rs
+index c28785c..5756074 100644
+--- a/rust2/crates/winux-cmds/src/fs_win.rs
++++ b/rust2/crates/winux-cmds/src/fs_win.rs
+@@ -764,7 +764,9 @@ pub mod imp {
+             let w = wide(&extended);
+             CreateFileW(
+                 w.as_ptr(),
+-                GENERIC_READ | FILE_READ_ATTRIBUTES,
++                // Metadata needs no right to the contents. With one, a virus
++                // scanner reads each file before it opens.
++                FILE_READ_ATTRIBUTES,
+                 FILE_SHARE_ALL,
+                 std::ptr::null_mut(),
+                 OPEN_EXISTING,
 diff --git a/rust2/crates/winux-cmds/src/grep/mod.rs b/rust2/crates/winux-cmds/src/grep/mod.rs
 index 3d3f25c..7f5eb49 100644
 --- a/rust2/crates/winux-cmds/src/grep/mod.rs
@@ -334,10 +349,10 @@ index 75c5747..2ffe463 100644
  pub mod head;
 diff --git a/rust2/crates/winux-cmds/src/lines.rs b/rust2/crates/winux-cmds/src/lines.rs
 new file mode 100644
-index 0000000..8276347
+index 0000000..6a6dec4
 --- /dev/null
 +++ b/rust2/crates/winux-cmds/src/lines.rs
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,149 @@
 +// Coy builds just these commands, not the WinuxCmd registry or its ABI.
 +#![allow(dead_code)]
 +mod argopt;
@@ -347,10 +362,13 @@ index 0000000..8276347
 +mod du;
 +mod fs_win;
 +mod fsutil;
++mod glob;
 +mod gnuhelp;
 +mod grep;
 +mod messages;
++mod modemap;
 +mod sed;
++mod stat;
 +
 +use std::io::{self, IsTerminal, Write};
 +use std::path::Path;
@@ -445,12 +463,12 @@ index 0000000..8276347
 +        Some("fgrep") => grep::fgrep_cmd,
 +        Some("sed") => sed::sed_cmd,
 +        Some("du") => du::du_cmd,
++        Some("stat") => stat::stat_cmd,
 +        _ => return ExitCode::from(127),
 +    };
 +    // The Rust matcher has no PCRE2. Keep WinuxCmd's own routing for
 +    // -P, including option permutation, -- and POSIXLY_CORRECT.
-+    if name != "sed"
-+        && name != "du"
++    if ["grep", "egrep", "fgrep"].iter().any(|one| name == *one)
 +        && grep::uses_perl_with(&args[1..], std::env::var_os("POSIXLY_CORRECT").is_some())
 +    {
 +        let result = std::env::current_exe().and_then(|exe| {
@@ -727,6 +745,184 @@ index 6134891..8b529cd 100644
              self.append.push(AppendItem::Text(text));
          }
          Ok(())
+diff --git a/rust2/crates/winux-cmds/src/stat-help.txt b/rust2/crates/winux-cmds/src/stat-help.txt
+new file mode 100644
+index 0000000..d85ddde
+--- /dev/null
++++ b/rust2/crates/winux-cmds/src/stat-help.txt
+@@ -0,0 +1,92 @@
++Usage: stat [OPTION]... FILE...
++
++Display file or file system status.
++
++Mandatory arguments to long options are mandatory for short options too.
++
++The MODE argument of --cached can be: always, never, or default.
++'always' will use cached attributes if available, while
++'never' will try to synchronize with the latest attributes, and
++'default' will leave it up to the underlying file system.  On
++Windows attributes are queried fresh, so --cached is accepted as
++a hint only.
++
++The valid format sequences for files (without --file-system):
++
++  %a   permission bits in octal (note '#' and '0' printf flags)
++  %A   permission bits and file type in human readable form
++  %b   number of blocks allocated (see %B)
++  %B   the size in bytes of each block reported by %b
++  %d   device number in decimal (st_dev)
++  %D   device number in hex (st_dev)
++  %Hd  major device number in decimal
++  %Ld  minor device number in decimal
++  %f   raw mode in hex
++  %F   file type
++  %g   group ID of owner
++  %G   group name of owner
++  %h   number of hard links
++  %i   inode number
++  %m   mount point
++  %n   file name
++  %N   quoted file name with dereference if symbolic link
++  %o   optimal I/O transfer size hint
++  %s   total size, in bytes
++  %r   device type in decimal (st_rdev)
++  %R   device type in hex (st_rdev)
++  %Hr  major device type in decimal, for character/block device special files
++  %Lr  minor device type in decimal, for character/block device special files
++  %t   major device type in hex, for character/block device special files
++  %T   minor device type in hex, for character/block device special files
++  %u   user ID of owner
++  %U   user name of owner
++  %w   time of file birth, human-readable; - if unknown
++  %W   time of file birth, seconds since Epoch; 0 if unknown
++  %x   time of last access, human-readable
++  %X   time of last access, seconds since Epoch
++  %y   time of last data modification, human-readable
++  %Y   time of last data modification, seconds since Epoch
++  %z   time of last status change, human-readable
++  %Z   time of last status change, seconds since Epoch
++
++Valid format sequences for file systems:
++
++  %a   free blocks available to non-superuser
++  %b   total data blocks in file system
++  %c   total file nodes in file system
++  %d   free file nodes in file system
++  %f   free blocks in file system
++  %i   file system ID in hex
++  %l   maximum length of filenames
++  %n   file name
++  %s   block size (for faster transfers)
++  %S   fundamental block size (for block counts)
++  %t   file system type in hex
++  %T   file system type in human readable form
++
++--terse is equivalent to the following FORMAT:
++    %n %s %b %f %u %g %D %i %h %t %T %X %Y %Z %W %o
++--terse --file-system is equivalent to the following FORMAT:
++    %n %i %l %t %s %S %b %f %a %c %d
++
++OPTIONS:
++  -L, --dereference  follow links
++  -f, --file-system  display file system status instead of file status
++  -c, --format ARG   use the specified FORMAT instead of the default; output a
++                     newline after each use of FORMAT
++  -t, --terse        print the information in terse form
++      --printf ARG   like --format, but interpret backslash escapes, and do not
++                     output a mandatory trailing newline; if you want a newline,
++                     include \n in FORMAT
++      --cached ARG   specify how to use cached attributes; see MODE below (hint
++                     only; attributes are always queried fresh on Windows)
++      --help         display this help and exit
++      --version      output version information and exit
++
++EXIT STATUS:
++  0  if OK,
++  1  if minor problems,
++  2  if serious trouble.
++
++WinuxCmd is a Windows implementation of GNU CoreUtils for Linux-Windows developers and AI coding assistants.
++Home: <https://unixwin.dev>
+diff --git a/rust2/crates/winux-cmds/src/stat.rs b/rust2/crates/winux-cmds/src/stat.rs
+index 227b749..41a7704 100644
+--- a/rust2/crates/winux-cmds/src/stat.rs
++++ b/rust2/crates/winux-cmds/src/stat.rs
+@@ -882,6 +882,16 @@ fn render_default(
+     Ok(false)
+ }
+ 
++/// What the driver of WinuxCmd answers in the place of this command.
++const HELP: &str = include_str!("stat-help.txt");
++const VERSION: &str = "stat (WinuxCmd) 1.2.11\n\
++    Copyright (C) 2026 WinuxCmd\n\
++    License MIT <https://opensource.org/license/mit>.\n\
++    This is free software: you are free to change and redistribute it.\n\
++    There is NO WARRANTY, to the extent permitted by law.\n\
++    \n\
++    Written by WinuxCmd contributors.\n";
++
+ pub fn stat_cmd(args: &[OsString], io: &mut Io, ctx: &Ctx) -> CmdResult {
+     let mut follow = false;
+     let mut terse = false;
+@@ -1016,7 +1026,14 @@ pub fn stat_cmd(args: &[OsString], io: &mut Io, ctx: &Ctx) -> CmdResult {
+                         return Ok(1);
+                     }
+                 }
+-                "help" | "version" => return Ok(0),
++                "help" => {
++                    io.stdout.write_all(HELP.as_bytes())?;
++                    return Ok(0);
++                }
++                "version" => {
++                    io.stdout.write_all(VERSION.as_bytes())?;
++                    return Ok(0);
++                }
+                 _ => {
+                     let _ = usage_error(ctx, io, "stat", &argopt::unrecognized_option(ctx, &arg));
+                     return Ok(1);
+@@ -1280,6 +1297,29 @@ mod tests {
+         sc
+     }
+ 
++    /// stat asks for no right to a file's contents, so it tells the same
++    /// of one that another program has open for itself alone.
++    #[cfg(windows)]
++    #[test]
++    fn a_file_in_use_is_told_as_any_other() {
++        use std::os::windows::fs::OpenOptionsExt as _;
++        let sc = ScratchCtx::new("stat-in-use");
++        std::fs::write(sc.path("a"), "12345").unwrap();
++        std::fs::hard_link(sc.path("a"), sc.path("b")).unwrap();
++        for follow in [&["-c", "%h %i %s %F", "a"][..], &["-L", "-c", "%h %i %s %F", "a"]] {
++            let free = run_sc(&sc, follow);
++            assert!(free.0 == 0 && free.1.starts_with("2 "), "{free:?}");
++            let used = std::fs::OpenOptions::new()
++                .read(true)
++                .share_mode(0)
++                .open(sc.path("a"))
++                .unwrap();
++            let in_use = run_sc(&sc, follow);
++            drop(used);
++            assert_eq!(in_use, free);
++        }
++    }
++
+     #[test]
+     fn issue1872_dotdot_operands() {
+         // #1872: any ".." component in the operand failed with Invalid
+@@ -1433,8 +1473,10 @@ mod tests {
+         assert_eq!(r, 1);
+         assert!(e.contains("missing operand"));
+         assert_eq!(run_sc(&sc, &["--bogus"]).0, 1);
+-        assert_eq!(run_sc(&sc, &["--help"]).0, 0);
+-        assert_eq!(run_sc(&sc, &["--version"]).0, 0);
++        for (option, start) in [("--help", "Usage: stat "), ("--version", "stat (")] {
++            let (rc, out, _) = run_sc(&sc, &[option]);
++            assert!(rc == 0 && out.starts_with(start), "{out}");
++        }
+     }
+ 
+     #[test]
 diff --git a/rust2/lines/Cargo.toml b/rust2/lines/Cargo.toml
 new file mode 100644
 index 0000000..b597365

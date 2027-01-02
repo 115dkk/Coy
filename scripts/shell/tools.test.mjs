@@ -37,7 +37,7 @@ test('every source is held to a commit or a hash', () => {
 });
 
 test('the names are those of tools, without the package manager and what has a program of its own', () => {
-  assert.deepEqual(LINES, ['grep', 'egrep', 'fgrep', 'sed', 'du']);
+  assert.deepEqual(LINES, ['grep', 'egrep', 'fgrep', 'sed', 'du', 'stat']);
   assert.equal(new Set(NAMES).size, NAMES.length);
   for (const name of NAMES) assert.match(name, /^([a-z0-9]+|\[)$/);
   // Bash has some of these itself, but `find -exec test` and `xargs kill` start a program.
