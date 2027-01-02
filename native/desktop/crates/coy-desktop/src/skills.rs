@@ -699,7 +699,7 @@ impl SkillsPanel {
         let mut notes = Vec::new();
         match &skill.state {
             State::Hidden(by) => notes.push(t_with(cx, "In use: {{source}}", &[("source", Arg::Str(&by.title(plugins, cx)))])),
-            State::Off { for_feature: true } if skill.feature.is_none() => notes.push(t(cx, "It needs a built-in feature that is off or not installed.")),
+            State::Off { for_feature: true } if skill.feature.is_none() => notes.push(t(cx, WITH_THE_BROWSER)),
             State::InUse if skill.replaces => notes.push(t(cx, "Replaces the built-in skill")),
             _ => {}
         }
@@ -752,7 +752,7 @@ impl SkillsPanel {
             .checked(lists.on(&skill.key, skill.is_on()))
             .accessibility_label(&skill.name)
             .disabled(!idle || !skill.switchable)
-            .when(!skill.switchable, |switch| switch.tooltip(t(cx, "It goes on and off with a built-in feature.")))
+            .when(!skill.switchable, |switch| switch.tooltip(t(cx, WITH_THE_BROWSER)))
             .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch(&key, *on, cx)));
         Some(switch)
     }
@@ -861,6 +861,9 @@ impl SkillsPanel {
 }
 
 /// The key of the change that hides a skill from the model, apart from that of its switch.
+/// The one skill that goes with a feature and has no switch here (browser-use).
+const WITH_THE_BROWSER: &str = "You can turn it on and off in Settings → Browser.";
+
 /// Under which its installation is on its way.
 const LIBRE_OFFICE: &str = "LibreOffice";
 
