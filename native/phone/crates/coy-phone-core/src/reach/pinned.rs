@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 use std::net::SocketAddr;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use crate::{Connector, Target, TransportHalves};
 /// One association, for one connection and its reconnects. Keep this handle for address and network changes.
 pub struct PinnedConnector {
     pub(crate) pages: Arc<crate::page::Places>,
+    pub(crate) oversized: Arc<AtomicUsize>,
     signer: Arc<dyn Signer>,
     hosts: Hosts,
     state: Mutex<State>,
@@ -71,7 +73,15 @@ impl PinnedConnector {
     pub fn new(mut host: Association, hosts: Hosts, signer: Arc<dyn Signer>) -> Self {
         host.addresses.sort_by_key(|a| Reverse(a.last_worked));
         let state = State { host, writer: None, hints: Vec::new(), version: None, own: Vec::new(), connected_from: ConnectedFrom::Home, failure: None };
-        Self { pages: crate::page::Places::new(), signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
+        Self {
+            pages: crate::page::Places::new(),
+            oversized: Arc::default(),
+            signer,
+            hosts,
+            state: Mutex::new(state),
+            network: watch::Sender::new(()),
+            talk: watch::Sender::new(None),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -211,7 +221,7 @@ impl PinnedConnector {
         state.discard(opened.endpoint);
         state.host.worked(opened.endpoint, hosts::now());
         let (hosts, id, key) = (self.hosts.clone(), state.host.id.clone(), state.host.host);
-        Ok(transport::halves(opened.socket, network, self.talk.clone(), move || {
+        Ok(transport::halves(opened.socket, network, self.talk.clone(), self.oversized.clone(), move || {
             // A slow disk must not hold up the greeting. A failed write leaves the previous good addresses in place.
             let _ = hosts.online(&id, key, opened.endpoint, hosts::now());
         }))

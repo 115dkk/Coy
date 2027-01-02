@@ -1,6 +1,7 @@
 //! A page keeps its address in the browser. Only its way to the computer changes (ADR 0066).
 
 mod proxy;
+pub use proxy::in_code;
 
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr};

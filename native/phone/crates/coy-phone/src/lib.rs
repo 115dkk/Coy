@@ -8,6 +8,7 @@
 
 mod computer_update;
 mod files;
+mod files_seen;
 mod page;
 pub use page::{PageRefusal, PageWay};
 mod folders;
@@ -35,6 +36,7 @@ pub use computer_update::{ComputerUpdate, UpdateAct, UpdateStand, UpdateTrouble,
 pub use files::{
     CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
 };
+pub use files_seen::{FileLink, SeenFailure, SeenFile, SeenKind, SeenPage, SeenPicture, SeenText, file_link};
 pub use folders::{FolderFailure, FolderInside, FolderPlace, FolderPlaceKind, FolderShown};
 pub use going_back::{About, Asked, Back, Branch, GoingBack, Left, Returned, ReturnedFile, Told, Undo, WayBack, WentBack};
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};

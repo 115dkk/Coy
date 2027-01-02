@@ -9,6 +9,7 @@ mod direct;
 mod files;
 mod local;
 mod print;
+mod seen;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -49,6 +50,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   runs <session>          the current run strip, oldest first
   ultracode <session> on|off
   stop-run <session> <run>
+  see <session> <path>    the file, or add text | picture <width> <height> | page <number> <width> [password] for its contents (pages from zero)
   thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
@@ -93,6 +95,7 @@ enum Command {
     Switch(String, bool),
     Runs(String),
     StopRun(String, String),
+    See(String, String, seen::What),
     Thumbnail(String),
     TakeBack(String, String),
     Stop(String),
@@ -206,6 +209,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["runs", session] => Command::Runs(session.into()),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
+            ["see", session, path, ref rest @ ..] => Command::See(session.into(), path.into(), seen::What::parse(rest)?),
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
@@ -426,6 +430,10 @@ impl Screen {
                 let (phone, to) = (self.phone.clone(), session.clone());
                 let name = self.meanwhile(&session, async move { phone.send(&to, message).await }).await?;
                 self.turn(&session, &name).await
+            }
+            Command::See(session, path, what) => {
+                self.known().await?;
+                what.show(&self.phone, &session, &path).await
             }
             Command::Thumbnail(reference) => {
                 use std::io::Write;

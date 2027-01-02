@@ -26,6 +26,7 @@ mod usage;
 
 pub use change::{Change, ChangeLine, Hunk, LineKind};
 pub use connection::changes::{Became, ChangedFile, ChangesOf, ProjectChanges, TurnChanges, UndoTold};
+pub use connection::files_seen::{SeenFailure, SeenFile, SeenKind, SeenPage, SeenPicture, SeenText};
 pub use connection::folders::{FolderFailure, FolderInside, FolderPlace, FolderPlaceKind, FolderShown};
 pub use connection::goals::GoalAct;
 pub use connection::going_back::{Branch, GoingBack, Returned, ReturnedFile, Undo, WentBack};

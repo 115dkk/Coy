@@ -67,6 +67,7 @@
     "config/testNetworkProxy": ["options", "options.provider"],
     "config/value/write": ["mode", "opId", "path", "value"],
     "desktop/attachment/thumbnail": ["attachmentRef"],
+    "document/previewPages": ["options", "options.maxWidth", "options.pages", "options.password", "rel", "root"],
     "feed/subscribe": ["feedId"],
     "feed/unsubscribe": ["feedId"],
     "files/answer": ["accept", "id", "opId"],
@@ -156,6 +157,10 @@
     "projectFs/look": ["path"],
     "projectFs/makeFolder": ["name", "opId", "parent"],
     "projectFs/places": [],
+    "projectFs/previewFile": ["fit", "fit.drawn", "fit.height", "fit.width", "rel", "root"],
+    "projectFs/previewRange": ["length", "offset", "rel", "root"],
+    "projectFs/readText": ["authorized", "fromChar", "maxChars", "readId", "rel", "root"],
+    "projectFs/stat": ["rel", "root"],
     "review/diff/get": ["checkpointId", "patch", "path", "scope", "threadId"],
     "route/set": [
       "opId",

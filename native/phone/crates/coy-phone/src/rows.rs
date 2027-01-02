@@ -30,10 +30,13 @@ pub enum RowContent {
     Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment>, can_go_back: bool, skills: Vec<String>, from: Option<Sender> },
     /// A part of the reply, as Markdown. It grows while the turn runs. `can_branch`: it is saved, so a new conversation can go on from
     /// it once its turn has ended.
+    /// `linked`: what is shown of it once it is finished, with links on the files and pages that it names; null where that is `text`.
     Reply {
         text: String,
         #[uniffi(default = false)]
         can_branch: bool,
+        #[uniffi(default = None)]
+        linked: Option<String>,
     },
     /// The reply of an automation's run that has nothing to tell.
     NothingNew,
@@ -234,7 +237,9 @@ impl RowContent {
                     .collect(),
             },
             Row::AgentMessage { text, .. } if presentation::sender::says_nothing(text) => Self::NothingNew,
-            Row::AgentMessage { text, position, .. } => Self::Reply { text: text.clone(), can_branch: position.is_some() },
+            Row::AgentMessage { text, position, .. } => {
+                Self::Reply { text: text.clone(), linked: crate::files_seen::linked(text, running), can_branch: position.is_some() }
+            }
             Row::Reasoning { .. } => Self::Thought { line: reading::reasoning_summary(row), text: reading::reasoning_text(row), running },
             Row::ToolCall { name, card, verdict, .. } => Self::tool(name, card, verdict.as_deref()),
             Row::TurnEnd { status, elapsed_ms, tool_count, checkpoint_id, changes, failure, .. } => Self::TurnEnd {

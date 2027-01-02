@@ -36,6 +36,7 @@ use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Sessi
 
 pub(crate) mod changes;
 mod computer_update;
+pub(crate) mod files_seen;
 mod find;
 pub(crate) mod folders;
 pub(crate) mod goals;
@@ -108,6 +109,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "config/setWhenStopped",
     "config/testNetworkProxy",
     "config/value/write",
+    "document/previewPages",
     "feed/subscribe",
     "feed/unsubscribe",
     "git/diff",
@@ -149,6 +151,10 @@ const OPTIONAL_METHODS: &[&str] = &[
     "projectFs/look",
     "projectFs/makeFolder",
     "projectFs/places",
+    "projectFs/previewFile",
+    "projectFs/previewRange",
+    "projectFs/readText",
+    "projectFs/stat",
     "review/diff/get",
     "search/start",
     "search/stop",
@@ -312,6 +318,7 @@ pub struct Connection {
     pub(crate) inner: Arc<Inner>,
     keeper: JoinHandle<()>,
     searches: mentions::Searches,
+    reads: Mutex<files_seen::Reads>,
     pub(crate) pinned: Option<Arc<PinnedConnector>>,
 }
 
@@ -489,7 +496,7 @@ impl Connection {
         let core = options.core.clone();
         let keeper = tokio::spawn(keep(inner.clone(), options, pinned.clone()));
         let searches = mentions::Searches::new(inner.clone());
-        (Self { core, inner: inner.clone(), keeper, pinned, searches }, Updates::new(inner, changes))
+        (Self { core, inner: inner.clone(), keeper, pinned, searches, reads: Mutex::default() }, Updates::new(inner, changes))
     }
 
     /// Starts a direct connection. Reads the association once; a hint can never replace its key.

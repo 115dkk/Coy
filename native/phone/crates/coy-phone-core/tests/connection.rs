@@ -6,6 +6,7 @@
 mod commands;
 mod computer_update;
 mod contract;
+mod files_seen;
 mod folders;
 mod goals;
 mod going_back;
@@ -576,7 +577,7 @@ async fn project_changes_follow_the_worktree_and_name_each_file_once_in_the_desk
     assert_eq!(project.files[3].before.as_deref(), Some("was"));
     let plain = tokio::spawn(async move { phone.project_changes("plain").await });
     let call = core.asked("thread/read").await;
-    core.answer(&call, json!({ "thread": summary("plain", 1, json!({ "projectPath": "/one" })) }));
+    core.answer(&call, json!({ "thread": summary("plain", 1, json!({ "projectPath": "/one", "cwd": "/one" })) }));
     let call = core.asked("git/status").await;
     assert_eq!(call["params"], json!({"cwd":"/one"}));
     core.answer(&call, json!({"repository":false}));
