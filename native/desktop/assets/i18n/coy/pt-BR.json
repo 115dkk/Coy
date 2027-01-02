@@ -1957,6 +1957,8 @@
   "Could not be checked": "Não foi possível verificar",
   "Detected as soon as llama.cpp is installed": "Será detectada assim que o llama.cpp for instalado",
   "Documents": "Documentos",
+  "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Necessário para ver as páginas dos documentos. Instale-o com o gerenciador de pacotes da sua distribuição.",
+  "Needed to see the pages of documents where Microsoft Office is not installed.": "Necessário para ver as páginas dos documentos quando o Microsoft Office não está instalado.",
   "Downloaded with the first model": "Baixado junto com o primeiro modelo",
   "Downloading…": "Baixando…",
   "Find on Hugging Face": "Buscar no Hugging Face",

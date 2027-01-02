@@ -1946,6 +1946,8 @@
   "Could not be checked": "Không thể kiểm tra",
   "Detected as soon as llama.cpp is installed": "Sẽ được phát hiện ngay sau khi cài đặt llama.cpp",
   "Documents": "Tài liệu",
+  "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Cần thiết để xem các trang của tài liệu. Hãy cài đặt bằng trình quản lý gói của bản phân phối.",
+  "Needed to see the pages of documents where Microsoft Office is not installed.": "Cần thiết để xem các trang của tài liệu khi chưa cài đặt Microsoft Office.",
   "Downloaded with the first model": "Được tải xuống cùng với mô hình đầu tiên",
   "Downloading…": "Đang tải xuống…",
   "Find on Hugging Face": "Tìm trên Hugging Face",

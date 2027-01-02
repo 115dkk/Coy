@@ -1960,6 +1960,8 @@
   "Could not be checked": "Не удалось проверить",
   "Detected as soon as llama.cpp is installed": "Определится сразу после установки llama.cpp",
   "Documents": "Документы",
+  "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Нужен для просмотра страниц документов. Установите его с помощью менеджера пакетов вашего дистрибутива.",
+  "Needed to see the pages of documents where Microsoft Office is not installed.": "Нужен для просмотра страниц документов, если Microsoft Office не установлен.",
   "Downloaded with the first model": "Скачивается вместе с первой моделью",
   "Downloading…": "Скачивание…",
   "Find on Hugging Face": "Поиск на Hugging Face",

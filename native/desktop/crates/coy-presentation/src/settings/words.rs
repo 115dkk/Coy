@@ -427,6 +427,8 @@ keys! {
     HOST_CANNOT_BE_REACHED => "{{host}} cannot be reached.",
     HOST_IS_REACHED_WITHOUT_A_PROXY => "{{host}} is reached without a proxy.",
     HOUR_BEFORE_THE_END_OF_AN_HOUR => "{{hour}} before the end of an hour, {{five}} before the end of 5 minutes.",
+    NEEDED_TO_SEE_PAGES_INSTALL_IT_WITH_THE => "Needed to see the pages of documents. Install it with the package manager of your distribution.",
+    NEEDED_TO_SEE_PAGES_WITHOUT_MICROSOFT_OFFICE => "Needed to see the pages of documents where Microsoft Office is not installed.",
     NAME_INSTRUCTIONS_RETURN_TO_THE_BUILT_IN => "{{name}} instructions return to the built-in text. Your edits are removed.",
     NAME_WILL_BE_REMOVED => "{{name}} will be removed.",
     NAME_SAYS_AGAIN_WHAT_COY_SHIPS_YOUR => "“{{name}}” says again what Coy ships. Your changes are deleted.",

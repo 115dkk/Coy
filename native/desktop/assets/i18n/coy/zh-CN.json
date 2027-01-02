@@ -1945,6 +1945,8 @@
   "Could not be checked": "检测失败",
   "Detected as soon as llama.cpp is installed": "安装 llama.cpp 后将自动检测",
   "Documents": "文档",
+  "Needed to see the pages of documents. Install it with the package manager of your distribution.": "查看文档页面时需要。请使用发行版的软件包管理器安装。",
+  "Needed to see the pages of documents where Microsoft Office is not installed.": "未安装 Microsoft Office 时，查看文档页面需要它。",
   "Downloaded with the first model": "随第一个模型一起下载",
   "Downloading…": "正在下载…",
   "Find on Hugging Face": "在 Hugging Face 上搜索",

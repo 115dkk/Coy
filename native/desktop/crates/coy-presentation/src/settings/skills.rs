@@ -85,6 +85,24 @@ impl Feature {
     }
 }
 
+/// LibreOffice on this computer, by which a document's pages are seen where there is no Microsoft Office.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LibreOffice {
+    Missing,
+    /// With its version, where it says one.
+    Installed(Option<String>),
+}
+
+impl LibreOffice {
+    /// From an answer of `document/libreOfficeStatus` or `document/installLibreOffice`.
+    pub fn read(status: &Value) -> LibreOffice {
+        match status["installed"] == true {
+            true => LibreOffice::Installed(status["version"].as_str().map(str::to_owned)),
+            false => LibreOffice::Missing,
+        }
+    }
+}
+
 /// Skills for what Coy does not have yet: no switch anywhere brings them.
 const NOT_YET: [&str; 2] = ["computer-use", "visualize"];
 

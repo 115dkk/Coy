@@ -1951,6 +1951,8 @@
   "Could not be checked": "Prüfung fehlgeschlagen",
   "Detected as soon as llama.cpp is installed": "Wird erkannt, sobald llama.cpp installiert ist",
   "Documents": "Dokumente",
+  "Needed to see the pages of documents. Install it with the package manager of your distribution.": "Wird benötigt, um die Seiten von Dokumenten anzuzeigen. Installieren Sie es mit der Paketverwaltung Ihrer Distribution.",
+  "Needed to see the pages of documents where Microsoft Office is not installed.": "Wird benötigt, um die Seiten von Dokumenten anzuzeigen, wenn Microsoft Office nicht installiert ist.",
   "Downloaded with the first model": "Wird mit dem ersten Modell heruntergeladen",
   "Downloading…": "Wird heruntergeladen…",
   "Find on Hugging Face": "Auf Hugging Face suchen",

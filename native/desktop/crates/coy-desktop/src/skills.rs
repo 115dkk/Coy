@@ -202,6 +202,10 @@ pub struct SkillsPanel {
     view: View,
     /// The reads of a skill's file so far.
     reads: usize,
+    /// As it was when the list was last shown with the documents switched on.
+    libre_office: Option<LibreOffice>,
+    /// The list for which that was asked, by [`Self::listed`].
+    libre_office_asked: Option<usize>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -216,6 +220,7 @@ impl SkillsPanel {
                     if std::mem::replace(&mut this.listed, shown) != shown {
                         this.read_again(cx);
                     }
+                    this.find_libre_office(cx);
                     cx.notify();
                 }),
                 cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
@@ -232,6 +237,8 @@ impl SkillsPanel {
             filter,
             view: View::List,
             reads: 0,
+            libre_office: None,
+            libre_office_asked: None,
         }
     }
 
@@ -515,6 +522,45 @@ impl SkillsPanel {
         self.lists.update(cx, |lists, cx| lists.switch(&feature_key(feature), on, method, params, cx));
     }
 
+    /// Looks for LibreOffice, once each time that the list comes on the screen, while the documents are switched on.
+    fn find_libre_office(&mut self, cx: &mut Context<Self>) {
+        let lists = self.lists.read(cx);
+        let wanted = lists.skills.iter().flatten().any(|skill| skill.feature == Some(Feature::Documents) && skill.is_on());
+        let Some(core) = lists.core().cloned().filter(|_| wanted && self.libre_office_asked != Some(self.listed)) else { return };
+        self.libre_office_asked = Some(self.listed);
+        let answer = core.spawn(call(core.client.clone(), "document/libreOfficeStatus", json!({ "refresh": true })));
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |panel, cx| {
+                match answer {
+                    Some(Ok(status)) => panel.libre_office = Some(LibreOffice::read(&status)),
+                    Some(Err(error)) => log::warn!("looking for LibreOffice: {error}"),
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn install_libre_office(&mut self, cx: &mut Context<Self>) {
+        let installed = self.lists.update(cx, |lists, cx| lists.change(LIBRE_OFFICE, None, "document/installLibreOffice", json!({}), cx));
+        cx.spawn(async move |this, cx| {
+            let answer = installed.await;
+            let _ = this.update(cx, |panel, cx| match answer {
+                Some(Ok(status)) => {
+                    panel.libre_office = Some(LibreOffice::read(&status));
+                    cx.notify();
+                }
+                Some(Err(error)) => panel.lists.update(cx, |lists, cx| {
+                    lists.fail(t(cx, "LibreOffice could not be installed"), Some(error_text(&error).into()), cx);
+                }),
+                None => {}
+            });
+        })
+        .detach();
+    }
+
     /// Hides the skill from the model, or not. A choice that is also the file's own is not kept beside it.
     fn only_when_asked(&mut self, skill: &Skill, on: bool, cx: &mut Context<Self>) {
         let chosen = (on != skill.only_asked_by_file).then_some(on);
@@ -572,7 +618,9 @@ impl SkillsPanel {
     fn feature(&self, feature: Feature, found: &[&Skill], plugins: &[Plugin], app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let mine: Vec<&Skill> = found.iter().copied().filter(|skill| skill.feature == Some(feature)).collect();
         let is_on = mine.first()?.is_on();
-        let rows = mine.iter().enumerate().map(|(at, skill)| self.row(skill, plugins, at + 1 == mine.len(), app, cx)).collect();
+        let office = (feature == Feature::Documents && is_on).then(|| self.libre_office(app, cx)).flatten();
+        let last = mine.len() - usize::from(office.is_none());
+        let rows = mine.iter().enumerate().map(|(at, skill)| self.row(skill, plugins, at == last, app, cx)).chain(office).collect();
         let title = t(cx, feature.title());
         let heading = h_flex()
             .w_full()
@@ -582,6 +630,26 @@ impl SkillsPanel {
             // In line with the switches on the cards.
             .child(div().flex_none().pr(px(21.)).child(self.feature_switch(feature, is_on, &title, cx)));
         Some(widgets::group_under(heading, rows, app).gap(px(10.)))
+    }
+
+    /// The program that shows the pages of a document: which one is here, or how to get it. Only Windows has a way to install it from here.
+    fn libre_office(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let lists = self.lists.read(cx);
+        let (here, busy) = (self.libre_office.as_ref()?, lists.changing(LIBRE_OFFICE));
+        let ready = lists.core().is_some() && !busy;
+        let (about, control) = match here {
+            LibreOffice::Installed(version) => (None, version.as_ref().map(|version| widgets::muted(version.clone(), app).into_any_element())),
+            LibreOffice::Missing if cfg!(windows) => {
+                let words = t(cx, if busy { "Installing…" } else { "Install" });
+                let install = button("install-libre-office", words, Look::Plain, ready, app)
+                    .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.install_libre_office(cx))));
+                (Some(settings_words::NEEDED_TO_SEE_PAGES_WITHOUT_MICROSOFT_OFFICE), Some(install.into_any_element()))
+            }
+            LibreOffice::Missing => (Some(settings_words::NEEDED_TO_SEE_PAGES_INSTALL_IT_WITH_THE), None),
+        };
+        let text =
+            v_flex().flex_1().min_w_0().py(px(6.)).gap(px(4.)).child(title("LibreOffice", app)).children(about.map(|about| widgets::muted(t(cx, about), app)));
+        Some(line(text, control, true, app).into_any_element())
     }
 
     /// Said while the core fetches what the feature needs, which takes a while.
@@ -662,6 +730,14 @@ impl SkillsPanel {
         line(opens, self.on_switch(skill, cx).map(IntoElement::into_any_element), last, app).into_any_element()
     }
 
+    /// For a skill that goes on and off with others, with the name of what the switch is for.
+    fn switch_of_several(&self, skill: &Skill, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let feature = skill.feature.filter(|feature| feature.is_shared())?;
+        let title = t(cx, feature.title());
+        let switch = self.feature_switch(feature, skill.is_on(), &title, cx);
+        Some(h_flex().flex_none().gap(px(8.)).child(self.installing(feature, app, cx).unwrap_or_else(|| widgets::muted(title, app))).child(switch))
+    }
+
     /// `None` for a skill whose switch is that of several.
     fn on_switch(&self, skill: &Skill, cx: &mut Context<Self>) -> Option<Switch> {
         if let Some(feature) = skill.feature {
@@ -702,6 +778,7 @@ impl SkillsPanel {
             .child(back_button(cx.listener(|this, _, window, cx| this.back(window, cx)), app, cx))
             .child(h_flex().flex_1().min_w_0().gap(px(8.)).child(head(&skill.name, app)).children(self.pills(skill, app, cx)))
             .children(actions)
+            .children(self.switch_of_several(skill, app, cx))
             .children(self.on_switch(skill, cx));
         let notes = self.notes(skill, &plugins, cx).into_iter().map(|note| widgets::muted(note, app));
         let mut facts = vec![fact(t(cx, "Description"), skill.about(cx), app)];
@@ -782,6 +859,9 @@ impl SkillsPanel {
 }
 
 /// The key of the change that hides a skill from the model, apart from that of its switch.
+/// Under which its installation is on its way.
+const LIBRE_OFFICE: &str = "LibreOffice";
+
 fn feature_key(feature: Feature) -> String {
     format!("feature {}", feature.id())
 }
@@ -851,7 +931,9 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{DESCRIPTIONS, Draft, FAULTS, Feature, Opened, Skill, SkillWords, Source, State, Unreadable, by_source, in_the_way, nameable, refusal};
+    use super::{
+        DESCRIPTIONS, Draft, FAULTS, Feature, LibreOffice, Opened, Skill, SkillWords, Source, State, Unreadable, by_source, in_the_way, nameable, refusal,
+    };
 
     fn row(key: &str, more: Value) -> Value {
         let (source, name) = key.rsplit_once(':').unwrap();
@@ -882,6 +964,10 @@ mod tests {
         let rows = [row("builtin:computer-use", tool("computer")), row("builtin:visualize", tool("visualize")), row("builtin:image", tool("media"))];
         let listed = Skill::list(&json!({ "skills": rows }));
         assert_eq!(listed.iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>(), ["image"], "what Coy has no switch for is not shown");
+
+        let found = |status: Value| LibreOffice::read(&status);
+        assert_eq!(found(json!({ "installed": true, "version": "26.2.1" })), LibreOffice::Installed(Some("26.2.1".into())));
+        assert_eq!((found(json!({ "installed": true })), found(json!({ "installed": false }))), (LibreOffice::Installed(None), LibreOffice::Missing));
 
         let off = skill(
             "builtin:pdf",

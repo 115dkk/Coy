@@ -1947,6 +1947,8 @@
   "Could not be checked": "確認できませんでした",
   "Detected as soon as llama.cpp is installed": "llama.cpp のインストール後に自動検出されます",
   "Documents": "ドキュメント",
+  "Needed to see the pages of documents. Install it with the package manager of your distribution.": "ドキュメントのページを確認するために必要です。ディストリビューションのパッケージマネージャーでインストールしてください。",
+  "Needed to see the pages of documents where Microsoft Office is not installed.": "Microsoft Office がない場合に、ドキュメントのページを確認するために必要です。",
   "Downloaded with the first model": "最初のモデルと一緒にダウンロードされます",
   "Downloading…": "ダウンロード中…",
   "Find on Hugging Face": "Hugging Face で検索",
