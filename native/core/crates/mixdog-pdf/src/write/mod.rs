@@ -348,6 +348,29 @@ impl PdfDocument {
         None
     }
 
+    fn content_streams(&self, page: Ref) -> Result<Vec<Obj>, WriteError> {
+        let dict = self.store.dict(page).ok_or_else(|| pages::invalid("Expected a page"))?;
+        Ok(match dict.get_raw("Contents") {
+            Some(raw) => match self.store.resolve(raw) {
+                Some(Obj::Array(items)) => (**items).clone(),
+                Some(Obj::Stream(_)) => vec![raw.clone()],
+                Some(Obj::Null) => Vec::new(),
+                _ => return Err(pages::invalid("Expected page contents")),
+            },
+            None => Vec::new(),
+        })
+    }
+
+    fn page_bytes(&self, page: Ref, options: &LoadOptions) -> Result<Vec<u8>, WriteError> {
+        let mut bytes = Vec::new();
+        for item in self.content_streams(page)? {
+            let stream = self.store.resolve(&item).and_then(Obj::as_stream).ok_or_else(|| pages::invalid("Expected a content stream"))?;
+            bytes.extend(stream.decode(&*options.filters, &options.guard)?);
+            bytes.push(b'\n');
+        }
+        Ok(bytes)
+    }
+
     fn rectangle(&self, array: &Obj) -> Result<Rect, WriteError> {
         let Obj::Array(items) = array else {
             return Err(WriteError::Invalid("a page box is not an array".to_owned()));

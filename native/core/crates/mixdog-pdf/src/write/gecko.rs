@@ -5,7 +5,7 @@ mod tests;
 
 use super::pages::invalid;
 use super::{LoadOptions, PdfDocument, WriteError, flate_stream};
-use crate::{ByteStream, Dict, Lexer, Obj, Ref};
+use crate::{ByteStream, Dict, Lexer, Obj, Parser, Ref};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -111,62 +111,103 @@ type Glyph = (Ref, u16);
 type Line = Vec<(Glyph, bool)>;
 type Maps = BTreeMap<Ref, Map>;
 
-fn read_page(pdf: &PdfDocument, page: Ref, maps: &mut Maps, options: &LoadOptions) -> Result<Vec<Line>> {
-    let dict = pdf.store.dict(page).ok_or_else(mismatch)?;
-    let resources = pdf.store.lookup(dict, "Resources").and_then(Obj::as_dict).ok_or_else(mismatch)?;
-    let contents = dict.get_raw("Contents").and_then(Obj::as_ref_value).ok_or_else(mismatch)?;
-    let mut lexer = Lexer::new(ByteStream::from_vec(decode(pdf, contents, options)?), options.guard.clone());
-    let mut lines = Vec::<Line>::new();
-    let (mut name, mut font) = (None, None);
-    let (mut inside, mut gap) = (false, false);
-    let (mut baseline, mut scale, mut last) = (0.0, 1.0, f64::INFINITY);
-    let mut numbers = Vec::new();
-    loop {
-        match lexer.get_obj()? {
-            Obj::Eof => return Ok(lines),
-            Obj::Name(value) => name = Some(value),
-            Obj::Num(n) if inside => numbers.push(n),
-            Obj::Str(value) if inside => {
-                let key = font.ok_or_else(mismatch)?;
-                let width = if maps[&key].wide { 2 } else { 1 };
-                if (baseline - last).abs() > 0.01 {
-                    lines.push(Vec::new());
-                    last = baseline;
-                }
-                let line = lines.last_mut().ok_or_else(mismatch)?;
-                // Cairo can place two table cells in one TJ with a large advance.
-                gap |= numbers.last().is_some_and(|n| *n < -200.0);
-                for bytes in value.chunks(width) {
-                    line.push(((key, code(bytes)?), gap && !line.is_empty()));
-                    gap = false;
-                }
-                numbers.clear();
+struct Reader<'a> {
+    pdf: &'a PdfDocument,
+    options: &'a LoadOptions,
+    maps: &'a mut Maps,
+    forms: HashSet<Ref>,
+    lines: Vec<Line>,
+}
+
+impl Reader<'_> {
+    fn font(&mut self, resources: &Dict, name: &str) -> Option<Ref> {
+        let store = &self.pdf.store;
+        let fonts = store.lookup(resources, "Font")?.as_dict()?;
+        let face = store.lookup(fonts, name)?.as_dict()?;
+        let key = face.get_raw("ToUnicode")?.as_ref_value()?;
+        if let Entry::Vacant(slot) = self.maps.entry(key) {
+            let bytes = decode(self.pdf, key, self.options).ok()?;
+            let map = Map::read(bytes, self.options).ok()?;
+            if map.original.is_empty() {
+                return None;
             }
-            Obj::Cmd(cmd) => {
-                match &*cmd {
-                    "BT" => inside = true,
-                    "ET" => inside = false,
-                    "Tf" if inside => {
-                        let fonts = pdf.store.lookup(resources, "Font").and_then(Obj::as_dict).ok_or_else(mismatch)?;
-                        let face = pdf.store.lookup(fonts, name.as_deref().ok_or_else(mismatch)?).and_then(Obj::as_dict).ok_or_else(mismatch)?;
-                        let key = face.get_raw("ToUnicode").and_then(Obj::as_ref_value).ok_or_else(mismatch)?;
-                        if let Entry::Vacant(slot) = maps.entry(key) {
-                            slot.insert(Map::read(decode(pdf, key, options)?, options)?);
+            slot.insert(map);
+        }
+        Some(key)
+    }
+
+    fn form(&mut self, resources: &Dict, name: &str, depth: usize) -> Option<()> {
+        let store = &self.pdf.store;
+        let objects = store.lookup(resources, "XObject")?.as_dict()?;
+        let key = objects.get_raw(name)?.as_ref_value()?;
+        let form = store.get(key)?.as_stream()?;
+        if !form.dict.get_raw("Subtype")?.is_name("Form") || depth >= 64 || !self.forms.insert(key) {
+            return None;
+        }
+        let local = store.lookup(&form.dict, "Resources").and_then(Obj::as_dict);
+        let bytes = decode(self.pdf, key, self.options).ok()?;
+        self.read(bytes, local.map_or(resources, AsRef::as_ref), depth + 1);
+        Some(())
+    }
+
+    fn read(&mut self, bytes: Vec<u8>, resources: &Dict, depth: usize) {
+        let lexer = Lexer::new(ByteStream::from_vec(bytes), self.options.guard.clone());
+        let Ok(mut parser) = Parser::new(lexer, None, false, false) else { return };
+        let mut operands = Vec::new();
+        let (mut inside, mut font) = (false, None);
+        let mut stack = Vec::new();
+        let (mut baseline, mut scale, mut last) = (0.0, 1.0, f64::INFINITY);
+        while let Ok(token) = parser.get_obj(None) {
+            let Obj::Cmd(cmd) = token else {
+                if token.is_eof() {
+                    break;
+                }
+                operands.push(token);
+                continue;
+            };
+            match (&*cmd, operands.as_slice()) {
+                ("q", _) => stack.push(font),
+                ("Q", _) => font = stack.pop().flatten(),
+                ("Do", [Obj::Name(name)]) => {
+                    self.form(resources, name, depth);
+                    last = f64::INFINITY;
+                }
+                ("BT", _) => inside = true,
+                ("ET", _) => inside = false,
+                ("Tf", [Obj::Name(name), _]) => font = self.font(resources, name),
+                ("Tm", [_, _, _, Obj::Num(d), _, Obj::Num(y)]) => {
+                    scale = *d;
+                    baseline = *y;
+                }
+                ("Td" | "TD", [_, Obj::Num(y)]) => baseline += y * scale,
+                ("T*", _) => last = f64::INFINITY,
+                ("Tj" | "TJ" | "'" | "\"", [.., value]) if inside => {
+                    if (baseline - last).abs() > 0.01 || matches!(&*cmd, "'" | "\"") || font.is_none() {
+                        self.lines.push(Vec::new());
+                        last = baseline;
+                    }
+                    if let (Some(key), Some(line)) = (font, self.lines.last_mut()) {
+                        let width = if self.maps[&key].wide { 2 } else { 1 };
+                        let items = value.as_array().map_or(std::slice::from_ref(value), |a| a.as_slice());
+                        let mut gap = true;
+                        for item in items {
+                            if let Some(bytes) = item.as_str() {
+                                for chunk in bytes.chunks_exact(width) {
+                                    if let Ok(c) = code(chunk) {
+                                        line.push(((key, c), gap && !line.is_empty()));
+                                        gap = false;
+                                    }
+                                }
+                            } else if item.as_num().is_some_and(|n| n < -200.0) {
+                                // A cell boundary or just letter spacing: the space is optional.
+                                gap = true;
+                            }
                         }
-                        font = Some(key);
                     }
-                    "Tm" if numbers.len() == 6 => {
-                        scale = numbers[3];
-                        baseline = numbers[5];
-                    }
-                    "Td" | "TD" if numbers.len() == 2 => baseline += numbers[1] * scale,
-                    "Tj" | "TJ" => gap = true,
-                    "BI" | "'" | "\"" => return Err(mismatch()),
-                    _ => {}
                 }
-                numbers.clear();
+                _ => {}
             }
-            _ => {}
+            operands.clear();
         }
     }
 }
@@ -202,7 +243,7 @@ impl Dictionary {
         let mut text = Vec::new();
         let mut offsets = Vec::new();
         let mut index = HashMap::<_, Vec<_>>::new();
-        for mut c in document.chars() {
+        for mut c in document.chars().filter(|&c| c != '\u{ad}') {
             if c.is_whitespace() {
                 c = ' ';
                 if source.last() == Some(&c) {
@@ -347,10 +388,16 @@ impl Dictionary {
     }
 }
 
-fn solve(maps: &mut Maps, pages: &[Vec<Line>], dictionary: &Dictionary) {
+fn expands_rtl(s: &str) -> bool {
+    s.chars().count() > 1 && s.contains(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'))
+}
+
+fn solve(maps: &mut Maps, pages: &[Vec<Line>], dictionary: &Dictionary, margin_boxes: bool) {
     for map in maps.values_mut() {
         for old in map.original.values_mut() {
-            if let Some(new) = dictionary.spelling(old) {
+            if let Some(new) = dictionary.spelling(old)
+                && !expands_rtl(&new)
+            {
                 *old = new;
                 map.changed = true;
             }
@@ -383,7 +430,8 @@ fn solve(maps: &mut Maps, pages: &[Vec<Line>], dictionary: &Dictionary) {
                     holes.push(key);
                 }
             }
-            if count < 3 {
+            // A folio like “1 / 6” has only two known digits. In the separate print there is no hidden body text.
+            if count < 3 && !margin_boxes {
                 continue;
             }
             let sets = cache.entry(pattern).or_insert_with_key(|p| dictionary.matches(p));
@@ -396,6 +444,7 @@ fn solve(maps: &mut Maps, pages: &[Vec<Line>], dictionary: &Dictionary) {
             if set.len() == 1
                 && let Some(s) = set.into_iter().next()
                 && !s.contains('�')
+                && !expands_rtl(&s)
                 && let Some(map) = maps.get_mut(&font)
             {
                 map.original.insert(code, s);
@@ -412,12 +461,32 @@ fn solve(maps: &mut Maps, pages: &[Vec<Line>], dictionary: &Dictionary) {
 impl PdfDocument {
     /// Restore the characters of Gecko's painted glyphs from the document's text, without changing the paint.
     pub fn solve_gecko_letters(&mut self, document: &str, options: &LoadOptions) -> Result<Letters> {
-        if self.is_encrypted() {
+        self.solve_print(document, options, false)
+    }
+
+    /// The source here consists only of the margin boxes made for this print, not arbitrary DOM text.
+    pub fn solve_gecko_margins(&mut self, boxes: &str, options: &LoadOptions) -> Result<Letters> {
+        self.solve_print(boxes, options, true)
+    }
+
+    fn solve_print(&mut self, document: &str, options: &LoadOptions, margin_boxes: bool) -> Result<Letters> {
+        let refs = self.pages();
+        if refs.is_empty() {
             return Err(mismatch());
         }
         let mut maps = Maps::new();
-        let pages = self.pages().into_iter().map(|p| read_page(self, p, &mut maps, options)).collect::<Result<Vec<_>>>()?;
-        solve(&mut maps, &pages, &Dictionary::new(document));
+        let mut pages = Vec::new();
+        for page in refs {
+            let mut reader = Reader { pdf: self, options, maps: &mut maps, forms: HashSet::new(), lines: Vec::new() };
+            if !self.is_encrypted()
+                && let Ok(bytes) = self.page_bytes(page, options)
+            {
+                let resources = self.inherited(page, "Resources").and_then(Obj::as_dict);
+                reader.read(bytes, resources.map_or(&Dict::new(), AsRef::as_ref), 0);
+            }
+            pages.push(reader.lines);
+        }
+        solve(&mut maps, &pages, &Dictionary::new(document), margin_boxes);
         let mut lost = 0;
         let pages = pages
             .iter()

@@ -1,38 +1,9 @@
-// Gecko discards margin boxes when it parses a sheet. Read the source, including imported sheets.
-async function marginBox() {
-  const seen = new Set();
-  async function visit(sheet) {
-    if (!sheet || seen.has(sheet)) return;
-    seen.add(sheet);
-    const source = sheet.href ? await (await fetch(sheet.href)).text() : sheet.ownerNode?.textContent;
-    const tokens = (source || '').match(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[@\w-]+|[^\s]/g) || [];
-    const stack = [];
-    let rule = '', content = false;
-    for (const token of tokens) {
-      if (token.startsWith('/*')) continue;
-      const word = token.toLowerCase();
-      if (word.startsWith('@')) rule = word;
-      if (word === '{') { stack.push(rule); rule = ''; }
-      if (word === '}') { stack.pop(); content = false; }
-      if (word === ';') rule = '';
-      if (content && ![':', '""', "''"].includes(word)) {
-        if (!['none', 'normal', 'initial', 'unset', ';'].includes(word)) return stack.at(-1);
-        content = false;
-      }
-      if (word === 'content' && stack.at(-2) === '@page' && stack.at(-1).startsWith('@')) content = true;
-    }
-    for (const rule of sheet.cssRules) {
-      if (rule instanceof CSSImportRule) {
-        const box = await visit(rule.styleSheet);
-        if (box) return box;
-      }
-    }
-  }
-  for (const sheet of document.styleSheets) {
-    const box = await visit(sheet);
-    if (box) return box;
-  }
-  return null;
+function cssString(token) {
+  return token.slice(1, -1).replace(/\\(?:([\da-f]{1,6})\s?|\r?\n|(.))/gi, (_, hex, c) => {
+    if (!hex) return c || '';
+    const n = parseInt(hex, 16);
+    return String.fromCodePoint(n > 0 && n <= 0x10ffff ? n : 0xfffd);
+  });
 }
 
 // Intl rejects private-use, extlang and grandfathered tags that BCP 47 permits.
@@ -66,25 +37,56 @@ function printText() {
   const parts = [], hidden = [];
   // The decimal marker of an ordered list can have its own subset in the PDF.
   const counters = new Map();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      parts.push(node.data);
-    } else if (node.localName === 'li' && node.parentNode.localName === 'ol') {
+  const numbers = new Map();
+  function count(style) {
+    for (const [key, initial] of [['counterReset', 0], ['counterSet', 0], ['counterIncrement', 1]]) {
+      if (style[key] === 'none') continue;
+      for (const [, name, n] of style[key].matchAll(/([^\s]+)(?:\s+(-?\d+))?/g)) {
+        const start = key === 'counterIncrement' ? numbers.get(name) ?? 0 : 0;
+        numbers.set(name, start + Number(n ?? initial));
+      }
+    }
+  }
+  function generated(node, pseudo) {
+    const style = getComputedStyle(node, pseudo);
+    if (style.content === 'none' || style.content === 'normal') return;
+    count(style);
+    for (const [token, name] of style.content.matchAll(/"(?:\\.|[^"\\])*"|counter\(([\w-]+)\)/g)) {
+      parts.push(name ? String(numbers.get(name) ?? 0) : cssString(token));
+    }
+  }
+  function visit(node) {
+    if (node.nodeType === Node.TEXT_NODE) return parts.push(node.data);
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    count(getComputedStyle(node));
+    generated(node, '::before');
+    if (node.localName === 'li' && node.parentNode.localName === 'ol') {
       const list = node.parentNode;
       const start = list.reversed && !list.hasAttribute('start') ? list.children.length : list.start;
       const n = node.hasAttribute('value') ? node.value : (counters.get(list) ?? start);
       counters.set(list, n + (list.reversed ? -1 : 1));
       if (getComputedStyle(node).listStyleType === 'decimal') parts.push(`${n}. `);
     }
+    for (const child of node.childNodes) visit(child);
+    generated(node, '::after');
   }
+  visit(document.body);
   // innerText already excludes display:none and visibility:hidden, but not opacity:0.
   const heads = [...document.querySelectorAll('h1,h2,h3')].filter(visible);
   for (const e of document.body.querySelectorAll('*')) {
     if (!visible(e) && getComputedStyle(e).opacity === '0') hidden.push([e, e.getAttribute('style')]);
   }
   for (const [e] of hidden) e.style.setProperty('display', 'none', 'important');
+  // innerText skips the control but would run the words on either side together.
+  const spaces = [];
+  for (const control of document.body.querySelectorAll('select,input,textarea')) {
+    if (!visible(control)) continue;
+    const space = document.createTextNode(' ');
+    control.before(space);
+    spaces.push(space);
+  }
   const shown = visible(document.body) ? document.body.innerText : '';
+  for (const space of spaces) space.remove();
   const headings = heads.map(h => ({level: Number(h.localName[1]), title: h.innerText.replace(/\s+/g, ' ').trim()}));
   for (const [e, style] of hidden) {
     if (style === null) e.removeAttribute('style');
@@ -97,6 +99,7 @@ function printText() {
 // Empty links print as annotations without a text show. Use distinct positions even for identical headings.
 function markHeadings(columns) {
   const box = document.createElement('div');
+  const markers = box.attachShadow({mode:'closed'});
   const reset = 'all:initial!important;position:absolute!important;';
   box.style.cssText = reset + 'top:0!important;left:0!important;width:1px!important;height:1px!important;';
   const heads = [...document.querySelectorAll('h1,h2,h3')].filter(h => h.checkVisibility({opacityProperty:true, visibilityProperty:true}));
@@ -109,8 +112,15 @@ function markHeadings(columns) {
     const a = document.createElement('a');
     a.href = location.href.split('#')[0] + '#' + encodeURIComponent(h.id);
     a.style.cssText = reset + `left:${4*(i%columns)}px!important;top:${4*Math.floor(i/columns)}px!important;` +
-      'width:2px!important;height:2px!important;color:transparent!important;';
-    box.append(a);
+      'width:2.5px!important;height:1.5px!important;color:transparent!important;';
+    markers.append(a);
   }
-  if (heads.length) document.body.append(box);
+  if (heads.length) {
+    const transform = getComputedStyle(document.documentElement).transform;
+    if (transform !== 'none') {
+      const inverse = new DOMMatrix(transform).inverse();
+      if (inverse.is2D) box.style.setProperty('transform', inverse.toString(), 'important');
+    }
+    document.body.before(box);
+  }
 }

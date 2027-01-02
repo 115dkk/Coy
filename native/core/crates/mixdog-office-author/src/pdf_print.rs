@@ -47,6 +47,7 @@ use crate::page::WaitUntil;
 use crate::page::page_function;
 
 const PRINT_TEXT: &str = include_str!("../assets/page/pdf-print.js");
+const MARGINS: &str = concat!(include_str!("../assets/page/pdf-print.js"), include_str!("../assets/page/pdf-margins.js"));
 const PRINT_SCRIPT: &str = r###"
 // Runs inside the page: the unnamed @page rules that apply to print, later declarations winning.
 function readPageRule() {
@@ -60,6 +61,8 @@ function readPageRule() {
           const value = rule.style.getPropertyValue(`margin-${side}`);
           if (value) out.margin[side] = value;
         }
+      } else if (rule instanceof CSSImportRule && rule.styleSheet && (!rule.media.length || matchMedia(rule.media.mediaText).matches)) {
+        visit(rule.styleSheet.cssRules);
       } else if (rule instanceof CSSMediaRule && window.matchMedia(rule.conditionText).matches) {
         visit(rule.cssRules);
       }
@@ -67,7 +70,7 @@ function readPageRule() {
   };
   for (const sheet of document.styleSheets) {
     try {
-      visit(sheet.cssRules);
+      if (!sheet.disabled && (!sheet.media.length || matchMedia(sheet.media.mediaText).matches)) visit(sheet.cssRules);
     } catch {}
   }
   return out;
@@ -358,26 +361,23 @@ impl<'a> PrintOptions<'a> {
     }
 }
 
-/// What the browser printed, before the PDF is read back.
+/// The print and the details that did not go into the page streams.
 struct Printed {
     area: PrintableArea,
     text: Value,
     port: Option<u16>,
-    columns: usize,
     charts: u64,
     warnings: Vec<Value>,
-    pdf: Vec<u8>,
+    pdf: PdfDocument,
 }
 
 /// The browser's work: `Err(findings)` is a layout the check refused.
-async fn lay_out_and_print(browser: Arc<HtmlBrowser>, source_path: &Path, frame: bool) -> Result<Result<Printed, Vec<Value>>, String> {
+async fn lay_out_and_print(browser: Arc<HtmlBrowser>, source_path: &Path, frame: bool, timeout: Duration) -> Result<Result<Printed, Vec<Value>>, String> {
+    let started = Instant::now();
     let page = browser.new_page().await?;
     page.emulate_media_type("print").await?;
     page.goto(&file_url(source_path)?, WaitUntil::Load).await?;
-    let margin = page.evaluate(&page_function(PRINT_TEXT, "marginBox"), &[]).await?;
-    if let Some(name) = margin.as_str() {
-        return Err(format!("@page {name} sets content, but headers, footers and page numbers are not available for PDF from HTML yet."));
-    }
+    let margin = page.evaluate(&page_function(MARGINS, "marginBox"), &[json!(frame)]).await?;
     let area = read_printable_area(&page).await?;
     if frame {
         // The names the icon set does not have are left as they are; the print route does not report them.
@@ -399,10 +399,38 @@ async fn lay_out_and_print(browser: Arc<HtmlBrowser>, source_path: &Path, frame:
     let columns = ((area.width / 4.0) as usize).max(1);
     page.evaluate(&page_function(PRINT_TEXT, "markHeadings"), &[json!(columns)]).await?;
     let options = PdfOptions { prefer_css_page_size: true, print_background: true, tagged: false, outline: false, ..PdfOptions::default() };
-    let pdf = page.pdf(&options).await?;
+    let mut pdf = PdfDocument::load(page.pdf(&options).await?, &load_options()).map_err(|e| e.to_string())?;
     let mut warnings = charts.warnings;
     warnings.extend(rest);
-    Ok(Ok(Printed { area, text, columns, port: browser.port, charts: charts.drawn, warnings, pdf }))
+    let letters = pdf.solve_gecko_letters(text["source"].as_str().unwrap_or_default(), &load_options()).map_err(|e| e.to_string())?;
+    warn_about_text(&letters, text["shown"].as_str().unwrap_or_default(), &mut warnings);
+    if !margin.is_null() {
+        // Leave time to return the first print even if Gecko never finishes the second.
+        let remaining = timeout.saturating_sub(started.elapsed() + Duration::from_millis(100));
+        let work = print_margins(&page, &options, margin, area, &mut pdf);
+        match mixdog_rt::time::timeout(remaining, work).await.unwrap_or_else(|_| Err("Gecko timed out.".into())) {
+            Ok(letters) => warn_about_text(&letters, "", &mut warnings),
+            Err(error) => warnings.push(json!({"code":"page_margins", "severity":"warning", "element":"@page",
+                "message":format!("Could not add margin boxes: {error}")})),
+        }
+    }
+    Ok(Ok(Printed { area, text, port: browser.port, charts: charts.drawn, warnings, pdf }))
+}
+
+async fn print_margins(page: &Page, options: &PdfOptions, rules: Value, area: PrintableArea, pdf: &mut PdfDocument) -> Result<Letters, String> {
+    let pages = pdf.pages();
+    let Margins { top, right, bottom, left } = area.margin;
+    let margins = json!({"top":top,"right":right,"bottom":bottom,"left":left});
+    let args = [rules, json!(pages.len()), json!(area.sheet.width), json!(area.sheet.height), margins];
+    let source = page.evaluate(&page_function(MARGINS, "marginSheets"), &args).await?;
+    let mut overlay = PdfDocument::load(page.pdf(options).await?, &load_options()).map_err(|e| e.to_string())?;
+    let sheets = overlay.pages();
+    if sheets.len() != pages.len() {
+        return Err(format!("Gecko printed {} sheets for {} pages.", sheets.len(), pages.len()));
+    }
+    let letters = overlay.solve_gecko_margins(source.as_str().unwrap_or_default(), &load_options()).map_err(|e| e.to_string())?;
+    pdf.overlay_pages(&overlay, sheets.into_iter().zip(pages), &load_options()).map_err(|e| e.to_string())?;
+    Ok(letters)
 }
 
 /// `rm(path, { force: true })`: a file that is not there is not an error.
@@ -432,32 +460,53 @@ fn warn_about_text(letters: &Letters, shown: &str, warnings: &mut Vec<Value>) {
         let noun = if lost == 1 { "character" } else { "characters" };
         warn("lost_letters", format!("{lost} printed {noun} cannot be copied ({})", samples.join(", ")));
     }
-    let normalized = |s: &str| s.nfkc().flat_map(char::to_lowercase).filter(|c| !c.is_whitespace()).collect::<String>();
+    let normalized = |s: &str| s.nfkc().flat_map(char::to_lowercase).filter(|c| !c.is_whitespace() && *c != '\u{ad}').collect::<String>();
     let mut ids = HashMap::new();
     let mut words = Vec::new();
     for word in shown.split_whitespace() {
+        let key = normalized(word);
+        if key.is_empty() {
+            continue;
+        }
         let next = ids.len();
-        let id = *ids.entry(normalized(word)).or_insert(next);
+        let id = *ids.entry(key).or_insert(next);
         words.push((word, id));
     }
     if words.is_empty() {
         return;
     }
-    let mut patterns = vec![""; ids.len()];
+    let mut patterns = Vec::new();
+    let mut owners = Vec::new();
     for (word, &id) in &ids {
-        patterns[id] = word;
+        if word.contains(|c| matches!(c, '\u{590}'..='\u{8ff}')) {
+            patterns.push(word.chars().rev().collect::<String>());
+            owners.push(id);
+        }
+        patterns.push(word.clone());
+        owners.push(id);
     }
-    let mut found = vec![false; patterns.len()];
+    let mut found = vec![false; ids.len()];
+    let mut pages = letters.pages.iter().map(|p| normalized(p)).collect::<Vec<_>>();
+    // Reverse the glyphs before normalization too: lam-alef is one glyph, not two.
+    for page in &letters.pages {
+        for run in page.split(|c| !matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')) {
+            if run.contains(|c| matches!(c, '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')) {
+                pages.push(normalized(&run.chars().rev().collect::<String>()));
+            }
+        }
+    }
+    if letters.pages.iter().any(|p| p.contains(['-', '‐'])) {
+        pages.push(normalized(&letters.pages.join(" ").replace("- ", "").replace("‐ ", "")));
+    }
     if let Ok(search) = AhoCorasick::new(&patterns) {
-        for page in &letters.pages {
-            for m in search.find_overlapping_iter(&normalized(page)) {
-                found[m.pattern().as_usize()] = true;
+        for page in pages {
+            for m in search.find_overlapping_iter(&page) {
+                found[owners[m.pattern().as_usize()]] = true;
             }
         }
     } else {
-        let pages = letters.pages.iter().map(|page| normalized(page)).collect::<Vec<_>>();
-        for (index, word) in patterns.into_iter().enumerate() {
-            found[index] = pages.iter().any(|page| page.contains(word));
+        for (word, id) in patterns.iter().zip(owners) {
+            found[id] |= pages.iter().any(|page| page.contains(word));
         }
     }
     let missing = words.into_iter().filter_map(|(word, id)| (!found[id]).then_some(word)).collect::<Vec<_>>();
@@ -494,7 +543,7 @@ pub async fn print_html_pdf(
         Ok(browser) => browser,
         Err(message) => return Ok(html_failure(&message, started_at, None)),
     };
-    let work = |browser: Arc<HtmlBrowser>| lay_out_and_print(browser, source_path, frame);
+    let work = |browser: Arc<HtmlBrowser>| lay_out_and_print(browser, source_path, frame, timeout);
     let mut printed = match run_in_browser(browser, &cancel, timeout, work).await {
         Ok(Ok(printed)) => printed,
         Ok(Err(refused)) => {
@@ -505,11 +554,10 @@ pub async fn print_html_pdf(
         Err(RunError::Cancelled) => return Err(RunError::Cancelled),
         Err(RunError::Failed(message)) => return Ok(html_failure(&message, started_at, None)),
     };
-    // Like Node, the printed file is read back as a PDF: one the browser wrote that cannot be read is a failure.
-    let mut document = match PdfDocument::load(std::mem::take(&mut printed.pdf), &load_options()) {
-        Ok(document) => document,
-        Err(error) => return Ok(html_failure(&error.to_string(), started_at, None)),
-    };
+    if let Err(error) = links::finish(&mut printed) {
+        printed.warnings.push(json!({"code":"missing_bookmarks","severity":"warning","element":"h1–h3","message":error}));
+    }
+    let document = &mut printed.pdf;
     let text = &printed.text;
     if properties.title.is_none() {
         properties.title = text["title"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
@@ -519,14 +567,6 @@ pub async fn print_html_pdf(
         && let Some(root) = document.catalog_ref()
     {
         document.store_mut().modify_dict(root, |d| d.set("Lang", Obj::string(lang.as_bytes())));
-    }
-    let letters = match document.solve_gecko_letters(text["source"].as_str().unwrap_or_default(), &load_options()) {
-        Ok(letters) => letters,
-        Err(error) => return Ok(html_failure(&error.to_string(), started_at, None)),
-    };
-    warn_about_text(&letters, text["shown"].as_str().unwrap_or_default(), &mut printed.warnings);
-    if let Err(error) = links::finish(&mut document, &mut printed) {
-        return Ok(html_failure(&error, started_at, None));
     }
     let bytes = document.save(SaveOptions::default());
     lanes.write_file(output, bytes.clone()).await?;
@@ -558,5 +598,14 @@ mod tests {
         assert!(warnings[0]["message"].as_str().unwrap().contains("2 printed characters cannot be copied (a�, b�)"));
         assert_eq!(warnings[1]["code"], "missing_words");
         assert!(warnings[1]["message"].as_str().unwrap().contains("7 visible words are missing from the PDF text (one, two, three, four, five)"));
+    }
+
+    #[test]
+    fn printed_words_survive_hyphens_spacing_case_and_either_direction() {
+        let letters = Letters { lost: 0, pages: vec!["in‐ ter‐ national ver-".into(), "trag A B C םולש مﻼس 한국 日本 中文".into()] };
+        let mut warnings = Vec::new();
+        warn_about_text(&letters, "inter\u{ad}national vertrag abc שלום سلام 한국 日本 中文 absent", &mut warnings);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0]["message"].as_str().unwrap().starts_with("1 visible word is missing from the PDF text (absent)"));
     }
 }

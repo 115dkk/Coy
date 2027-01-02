@@ -17,11 +17,11 @@ fn local(address: &[u8], port: Option<u16>) -> bool {
     host == "document.coy" || (matches!(host, "localhost" | "127.0.0.1" | "[::1]") && port.is_some() && url.port() == port)
 }
 
-fn marker(dict: &Dict) -> Option<(f64, f64)> {
+fn marker(dict: &Dict) -> Option<()> {
     let quad = dict.get_raw("QuadPoints")?.as_array()?;
     let [x, y, right, _, _, bottom, _, _] = quad.as_slice() else { return None };
     let (x, y) = (x.as_num()?, y.as_num()?);
-    ((right.as_num()? - x - 1.5).abs() < 0.01 && (y - bottom.as_num()? - 1.5).abs() < 0.01).then_some((x, y))
+    ((right.as_num()? - x - 1.875).abs() < 0.01 && (y - bottom.as_num()? - 1.125).abs() < 0.01).then_some(())
 }
 
 // The writer serializes even unreferenced objects. Dropping /Annots alone would leave the addresses in the file.
@@ -46,18 +46,17 @@ fn discard_unreachable(pdf: &mut PdfDocument) {
     }
 }
 
-pub(super) fn finish(pdf: &mut PdfDocument, print: &mut Printed) -> Result<(), String> {
+pub(super) fn finish(print: &mut Printed) -> Result<(), String> {
+    let pdf = &mut print.pdf;
     let headings = print.text["headings"].as_array().map_or(&[][..], Vec::as_slice);
-    let mut entries = Vec::new();
+    let mut destinations = Vec::new();
     let mut removed = 0;
-    let left = print.area.margin.left * 0.75;
-    let top = (print.area.sheet.height - print.area.margin.top) * 0.75;
     let root = pdf.catalog_ref().ok_or("The print has no catalogue.")?;
     pdf.store_mut().modify_dict(root, |d| {
         d.delete("StructTreeRoot");
         d.delete("MarkInfo");
     });
-    for (index, page) in pdf.pages().into_iter().enumerate() {
+    for page in pdf.pages() {
         let mut seen = HashSet::new();
         let mut keep = Vec::new();
         for annotation in pdf.page_annotations(page) {
@@ -68,19 +67,13 @@ pub(super) fn finish(pdf: &mut PdfDocument, print: &mut Printed) -> Result<(), S
                 let dest = pdf.store().lookup(&dict, "Dest");
                 let action = pdf.store().lookup(&dict, "A").and_then(Obj::as_dict);
                 let uri = action.and_then(|a| pdf.store().lookup(a, "URI")).and_then(Obj::as_str);
-                let i = entries.len();
-                if index == 0
-                    && let Some(heading) = headings.get(i)
-                    && let Some((x, y)) = marker(&dict)
-                    && let Some(dest) = dest
-                    && dest.as_array().and_then(|a| a.get(1)).is_some_and(|v| v.is_name("XYZ"))
-                {
-                    let dx = (i % print.columns) as f64 * 3.0;
-                    let dy = (i / print.columns) as f64 * 3.0;
-                    if (x - left - dx).abs() < 1.0 && (top - y - dy).abs() < 1.0 {
-                        entries.push((heading["level"].as_u64().unwrap_or(1) as u8, heading["title"].as_str().unwrap_or_default(), dest.clone()));
-                        continue;
+                if !headings.is_empty() && marker(&dict).is_some() && uri.is_none() {
+                    if let Some(dest) = dest
+                        && dest.as_array().and_then(|a| a.get(1)).is_some_and(|v| v.is_name("XYZ"))
+                    {
+                        destinations.push(dest.clone());
                     }
+                    continue;
                 }
                 let rect = dict.get_raw("Rect");
                 if !seen.insert(format!("{rect:?} {dest:?} {uri:?}")) {
@@ -107,11 +100,20 @@ pub(super) fn finish(pdf: &mut PdfDocument, print: &mut Printed) -> Result<(), S
             }
         });
     }
-    if entries.len() != headings.len() {
-        return Err("Gecko did not print a destination for each heading.".into());
+    if destinations.len() == headings.len() {
+        let entries = headings
+            .iter()
+            .zip(destinations)
+            .filter_map(|(h, dest)| {
+                let title = h["title"].as_str()?;
+                (!title.is_empty()).then_some((h["level"].as_u64().unwrap_or(1) as u8, title, dest))
+            })
+            .collect::<Vec<_>>();
+        pdf.add_bookmarks(&entries).map_err(|e| e.to_string())?;
+    } else {
+        print.warnings.push(json!({"code":"missing_bookmarks", "severity":"warning", "element":"h1–h3",
+            "message":"Gecko did not print a destination for each heading; the PDF has no bookmarks."}));
     }
-    entries.retain(|(_, title, _)| !title.is_empty());
-    pdf.add_bookmarks(&entries).map_err(|e| e.to_string())?;
     discard_unreachable(pdf);
     if removed != 0 {
         let noun = if removed == 1 { "link" } else { "links" };
@@ -129,4 +131,26 @@ fn only_the_engine_port_is_private_on_localhost() {
     for address in ["http://localhost:8080/", "https://example.org/", "https://document.coy.example.org/"] {
         assert!(!local(address.as_bytes(), Some(7891)));
     }
+}
+
+#[test]
+fn missing_destination_drops_all_markers_but_not_the_authors_link() {
+    let mut pdf = PdfDocument::create_at(0);
+    let page = pdf.add_page(200., 300.).unwrap();
+    let link = |width| {
+        let mut d = Dict::new();
+        d.set("Subtype", Obj::name("Link"));
+        let coords = [71., 92., 71. + width, 92., 71. + width, 90.875, 71., 90.875];
+        d.set("QuadPoints", Obj::Array(Arc::new(coords.into_iter().map(Obj::Num).collect())));
+        d.set("Dest", Obj::Array(Arc::new(vec![Obj::Ref(page), Obj::name("XYZ"), Obj::Num(0.), Obj::Num(200.), Obj::Null])));
+        Obj::Dict(Arc::new(d))
+    };
+    pdf.store_mut().modify_dict(page, |d| d.set("Annots", Obj::Array(Arc::new(vec![link(1.875), link(80.)]))));
+    let area = super::printable_area(&json!({"size":"A4"})).unwrap();
+    let text = json!({"headings":[{"level":1,"title":"One"},{"level":1,"title":"Two"}]});
+    let mut print = Printed { area, text, pdf, port: None, charts: 0, warnings: Vec::new() };
+    finish(&mut print).unwrap();
+    assert_eq!(print.warnings[0]["code"], "missing_bookmarks");
+    assert_eq!(print.pdf.page_annotations(page).len(), 1);
+    assert!(!print.pdf.store().dict(print.pdf.catalog_ref().unwrap()).unwrap().has("Outlines"));
 }
