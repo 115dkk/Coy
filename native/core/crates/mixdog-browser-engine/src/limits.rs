@@ -11,6 +11,8 @@ pub const CDP_REQUEST_TIMEOUT: Duration = Duration::from_millis(12_000);
 pub const ACTION_SETTLE_QUIET: Duration = Duration::from_millis(350);
 pub const ACTION_SETTLE_LOAD_TIMEOUT: Duration = Duration::from_millis(8_000);
 pub const ACTION_SETTLE_DOM_TIMEOUT: Duration = Duration::from_millis(1_500);
+/// A page that a click has changed nothing of is watched this long for the load of the next one.
+pub const LATE_LOAD: Duration = Duration::from_millis(2_500);
 pub const NAVIGATE_SETTLE_TIMEOUT: Duration = Duration::from_millis(20_000);
 pub const OPEN_SURFACE_TIMEOUT: Duration = Duration::from_millis(8_000);
 pub const BACKGROUND_RECLAIM_INTERVAL: Duration = Duration::from_millis(60_000);

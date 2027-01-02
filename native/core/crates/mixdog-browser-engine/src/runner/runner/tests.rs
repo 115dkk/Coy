@@ -1,6 +1,7 @@
 mod agent_pages;
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use bytes::Bytes;
 
@@ -1297,6 +1298,59 @@ async fn the_agents_own_input_does_not_hold_back_its_next_command() {
     run(&engine, "press", json!({"key": "Enter"})).await.expect("first press");
     run(&engine, "press", json!({"key": "Tab"})).await.expect("second press");
     assert_eq!(inputs_sent(&host), 2);
+}
+
+/// What Enter on a link has answered when the page is as it was, and begins to load the next one `late` after that. Also how often it was read.
+async fn enter_on_a_link(late: Option<Duration>) -> (String, usize) {
+    let pages = two_page_host(Arc::new(Mutex::new("p1")));
+    let moved = Arc::new(AtomicBool::new(false));
+    let gone = moved.clone();
+    let host = DynamicHost::new(move |method, params| {
+        let mut answer = (pages.handler)(method, params)?;
+        if method == "host/browser/snapshot" {
+            let (document, url, title) = if gone.load(Ordering::SeqCst) { (2, "https://a.test/next", "Next") } else { (1, "https://a.test/", "First") };
+            answer["observation"] = json!(format!("{document}:1:800:600:0:0:1"));
+            answer["payload"]["url"] = json!(url);
+            answer["payload"]["title"] = json!(title);
+        }
+        Ok(answer)
+    });
+    let engine = engine_for_host(host.clone());
+    run(&engine, "snapshot", json!({})).await.expect("snapshot");
+    let facts = |seq: u64, loading: bool, url: &str| {
+        let mut facts = page_facts("p1", seq);
+        (facts["loading"], facts["url"]) = (json!(loading), json!(url));
+        serde_json::from_value::<PageFacts>(facts).expect("facts")
+    };
+    let (store, began, ended) = (engine.inner.store.clone(), facts(1000, true, "https://a.test/"), facts(1001, false, "https://a.test/next"));
+    let leaves = async {
+        match late {
+            Some(late) => mixdog_rt::time::sleep(late).await,
+            None => std::future::pending().await,
+        }
+        store.record(&began);
+        mixdog_rt::time::sleep(Duration::from_millis(300)).await;
+        moved.store(true, Ordering::SeqCst);
+        store.record(&ended);
+        std::future::pending::<()>().await;
+    };
+    let pressed = run(&engine, "press", json!({"key": "Enter"}));
+    let reply = tokio::select! {
+        reply = pressed => reply.expect("pressed"),
+        () = leaves => unreachable!(),
+    };
+    assert_eq!(inputs_sent(&host), 1, "the key is sent once");
+    (reply.text, host.calls().iter().filter(|(method, _)| method == "host/browser/snapshot").count() - 1)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_that_leaves_late_is_not_told_as_one_that_ignored_the_key() {
+    let (text, reads) = enter_on_a_link(Some(Duration::from_millis(1_500))).await;
+    assert!(text.contains("a.test/next") && !text.contains("No observable change"), "{text}");
+    assert_eq!(reads, 2);
+    let (text, reads) = enter_on_a_link(None).await;
+    assert!(text.contains("No observable change"), "{text}");
+    assert_eq!(reads, 1);
 }
 
 #[tokio::test]

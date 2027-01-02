@@ -23,7 +23,7 @@ use crate::queue::barrier::Either;
 use crate::queue::barrier::race;
 
 /// How often the page's `loading` fact is read while a load is awaited.
-const LOAD_POLL: Duration = Duration::from_millis(25);
+pub const LOAD_POLL: Duration = Duration::from_millis(25);
 /// How often the network observer reads the ledger.
 const NETWORK_POLL: Duration = Duration::from_millis(75);
 /// How long the host may take to confirm a render checkpoint (`CHECKPOINT_DEADLINE_MS`): an unconfirmed frame is not a failure.
