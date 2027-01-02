@@ -1,10 +1,10 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::super::catalog::{Catalog, exact_file, partial_asset_bytes};
+use super::super::catalog::{Catalog, downloaded_bytes};
 use super::super::installations::progress_percent;
+use super::super::registered_models::model_files;
 use super::download::{AssetError, part_path, probe, remove_forced};
 
 fn paused_entry(phase: &str, model_id: Option<&str>, kind: Option<&str>, received: i64, total: Option<i64>) -> Value {
@@ -34,10 +34,26 @@ fn resumable_blocking(catalog: &Catalog, platform_key: &str, status: &Value, liv
     for model in status["models"].as_array().into_iter().flatten() {
         let size = model["sizeBytes"].as_i64().unwrap_or(0);
         let received = size - model["remainingDownloadBytes"].as_i64().unwrap_or(0);
-        if model["installed"] == true || received <= 0 || entries.iter().any(|e| e["phase"] == "model" && e["modelId"] == model["id"]) {
+        if entries.iter().any(|e| matches!(e["phase"].as_str(), Some("model" | "repair")) && e["modelId"] == model["id"]) {
             continue;
         }
-        entries.push(paused_entry("model", model["id"].as_str(), None, received, (size > 0).then_some(size)));
+        let installed = model["installed"] == true;
+        if !installed && received <= 0 {
+            continue;
+        }
+        if installed || model["present"] == true {
+            let Some(entry) = model["id"].as_str().and_then(|id| catalog.model_entry(id)) else { continue };
+            let files = model_files(&entry);
+            if files.len() > 1 {
+                if !files.iter().any(|file| catalog.model_partial_size(file).is_some()) {
+                    continue;
+                }
+            } else if installed {
+                continue;
+            }
+        }
+        let phase = if installed { "repair" } else { "model" };
+        entries.push(paused_entry(phase, model["id"].as_str(), None, received, (size > 0).then_some(size)));
     }
     if !entries.iter().any(|e| e["phase"] == "runtime") {
         let active_version = (status["runtime"]["installed"] == true).then(|| status["runtime"]["version"].as_str()).flatten();
@@ -72,11 +88,6 @@ fn resumable_blocking(catalog: &Catalog, platform_key: &str, status: &Value, liv
     entries
 }
 
-/// The bytes of a runtime archive already on disk: all of them once complete, else its partial file's.
-fn downloaded_bytes(path: &Path, size: i64) -> i64 {
-    if exact_file(path, size) { size } else { partial_asset_bytes(path, size) }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum DiscardError {
     #[error("[local-provider] stop the installation before discarding it")]
@@ -104,7 +115,9 @@ fn discard_blocking(catalog: &Catalog, phase: &str, model_id: Option<&str>) -> R
         }
         "model" | "repair" => {
             let entry = model_id.and_then(|id| catalog.model_entry(id)).ok_or(DiscardError::UnknownModel)?;
-            remove_forced(&part_path(&catalog.model_path(&entry)), false).map_err(|e| DiscardError::Lane(e.to_string()))?;
+            for file in model_files(&entry) {
+                remove_forced(&part_path(&catalog.model_path(file)), false).map_err(|e| DiscardError::Lane(e.to_string()))?;
+            }
         }
         "verify" | "tune" => {}
         _ => return Err(DiscardError::BadPhase),

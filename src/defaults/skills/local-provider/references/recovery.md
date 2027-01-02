@@ -23,8 +23,9 @@ to stop, pause or resume a download, or when a model fails to start or load.
   installer. Never bypass a checksum failure.
 - Startup failure: use the `starting`, `lastError` and `lastExit` diagnostics.
   Do not print authentication keys or attempt unmanaged server commands.
-- Check `fit` and `hardware.memory`. Apple Silicon and Windows x64 with CUDA
-  need a GPU with enough free memory. On Linux x64 and Windows x64 with
-  Vulkan, `split` shares work and `cpu` works alone but reads long texts
-  slowly. Check again after runtime installation. For `tooLarge`, choose a
-  smaller model. Never bypass the check.
+- Check `fit` and `hardware.memory`. Apple Silicon requires `gpu`. On Windows
+  x64 with CUDA, `split` can use dedicated video memory and system RAM
+  together. Vulkan on Linux x64 and Windows x64 also supports `split`, but
+  the memory figures may overlap, so do not add them. Vulkan can use `cpu`
+  alone, which reads long texts slowly. Check again after runtime installation.
+  For `tooLarge`, choose a smaller model. Never bypass the check.

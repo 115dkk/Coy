@@ -135,7 +135,7 @@ impl LocalModelSetupActions {
             "inspect_hf_model" => {
                 let mut options = Map::new();
                 options.insert("repository".into(), Value::String(require_text(args, "repository")?));
-                for key in ["filename", "contextWindow"] {
+                for key in ["filename", "secondShard", "adapter", "contextWindow"] {
                     if let Some(v) = args.get(key) {
                         options.insert(key.into(), v.clone());
                     }

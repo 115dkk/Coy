@@ -144,7 +144,7 @@ impl HfHttp for NoHf {
     async fn get_json(&self, _: &str, _: usize) -> Result<Value, String> {
         Err("offline".into())
     }
-    async fn get_range(&self, _: &str, _: u64) -> Result<RangeResponse, String> {
+    async fn get_range(&self, _: &str, _: u64, _: u64) -> Result<RangeResponse, String> {
         Err("offline".into())
     }
 }
@@ -901,7 +901,14 @@ async fn startup_recovers_interrupted_replace_and_cleans_leftover_staging_archiv
     };
     fs::write(rt_root.join("state.json"), serde_json::to_vec_pretty(&state).unwrap()).unwrap();
 
-    let provider = build_provider(dir.path(), "win32-x64-nvidia", Arc::new(FakeFetcher::default()), FakeProcesses::new(), Arc::new(FakeLauncher::default()));
+    let provider = build_provider_with_manifest(
+        dir.path(),
+        "win32-x64-nvidia",
+        Arc::new(FakeFetcher::default()),
+        FakeProcesses::new(),
+        Arc::new(FakeLauncher::default()),
+        Some(synthetic_manifest("b12977", "v1.1.1", b"llama", b"cudart")),
+    );
     let status = provider.status().await.unwrap();
     assert_eq!(status["runtime"]["installed"], true);
     assert_eq!(status["runtime"]["version"], "b12977");

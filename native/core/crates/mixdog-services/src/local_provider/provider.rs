@@ -10,17 +10,18 @@ use tokio_util::sync::CancellationToken;
 
 use super::assets::{
     AssetError, DownloadOptions, Fetcher, LLAMA_CPP_RELEASES_API_BASE, RuntimeReleaseCandidate, RuntimeUpdateError, RuntimeVerification, StageRuntimeOpts,
-    StagedRuntime, check_stable_runtime_release_from, cleanup_staged_runtime, commit_staged_runtime_on_disk, discard_downloads, download_verified_asset,
-    install_model, pinned_runtime_candidate, probe, resumable_installations, sha256_file, stage_and_verify_runtime, verify_runtime_receipt,
+    StagedRuntime, check_stable_runtime_release_from, cleanup_staged_runtime, commit_staged_runtime_on_disk, discard_downloads, download_model_files,
+    install_model, part_path, pinned_runtime_candidate, probe, resumable_installations, sha256_file, stage_and_verify_runtime, verify_runtime_receipt,
 };
-use super::catalog::{Catalog, RuntimeInstallState, exact_file, file_has_data, is_newer_runtime_version};
+use super::catalog::{Catalog, RuntimeInstallState, file_has_data, is_newer_runtime_version};
 use super::change::ChangeSignal;
-use super::context::{local_context_settings, save_local_context, validate_local_context};
+use super::context::{local_context_settings, save_local_context, settings_path, validate_local_context};
 use super::fit::{self, Start};
 use super::hardware::{HardwareProbe, host_of_platform_key, select_gpu};
 use super::hugging_face::{HfHttp, HuggingFaceCatalog};
 use super::installations::{BeginCommit, IN_PROGRESS_PERCENT_CAP, InstallFailure, Installations, Progress, runtime_progress, wait};
 use super::model_state::ModelState;
+use super::registered_models::model_files;
 use super::request_queue::{DEFAULT_LOCAL_IDLE_TTL_SECONDS, IdleSwitchGuard, Kind, QueueError, RequestQueue, Unload};
 use super::server_process::{Health, Launch, Launcher, Ready, ServerProcess, StartSpec, Timing, fetch_props};
 use super::tuning::{Record, Trial};
@@ -118,7 +119,7 @@ impl Unload for ServerUnloader {
 
 struct Receipt {
     model_id: String,
-    files: Value,
+    files: Vec<Value>,
     expires: Instant,
 }
 
@@ -372,7 +373,7 @@ pub(crate) mod tests {
         async fn get_json(&self, _: &str, _: usize) -> Result<Value, String> {
             Err("offline".into())
         }
-        async fn get_range(&self, _: &str, _: u64) -> Result<RangeResponse, String> {
+        async fn get_range(&self, _: &str, _: u64, _: u64) -> Result<RangeResponse, String> {
             Err("offline".into())
         }
     }
@@ -435,6 +436,66 @@ pub(crate) mod tests {
     }
     use sha2::Digest;
 
+    pub(crate) async fn install_fake_bundle(p: &LocalProvider) -> (String, [PathBuf; 3]) {
+        use super::super::registered_models::{bundle_filename, hugging_face_file_url, tests::model};
+        let mut entry = model(8, 32768);
+        let id = entry["id"].as_str().unwrap().to_owned();
+        let contents = [("model", b"base".as_slice()), ("shard", b"ngram"), ("adapter", b"lora")];
+        let revision = "a".repeat(40);
+        let files = contents.map(|(role, bytes)| {
+            let filename = bundle_filename(&id, role, true);
+            json!({
+                "role": role, "filename": filename, "remoteFilename": filename, "url": hugging_face_file_url("owner/name", &revision, &filename),
+                "repository": "owner/name", "revision": revision, "license": "apache-2.0", "size": bytes.len(), "sha256": format!("{:x}", sha2::Sha256::digest(bytes))
+            })
+        });
+        for key in ["url", "remoteFilename", "sha256"] {
+            entry[key] = files[0][key].clone();
+        }
+        entry["size"] = json!(13);
+        entry["files"] = json!(files);
+        p.hf.registry().register(&entry).await.unwrap();
+        std::fs::create_dir_all(p.catalog.model_root()).unwrap();
+        let paths = files.map(|file| p.catalog.model_path(&file));
+        for (path, (_, bytes)) in paths.iter().zip(contents) {
+            std::fs::write(path, bytes).unwrap();
+        }
+        (id, paths)
+    }
+
+    #[tokio::test]
+    async fn a_companion_is_verified_repaired_and_deleted_with_the_weights() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = provider(dir.path());
+        let (id, [primary, shard, adapter]) = install_fake_bundle(&p).await;
+        let run = async |operation: &str| {
+            let busy = p.queue.try_acquire_idle().unwrap();
+            p.start_maintenance(&id, operation).await.unwrap();
+            let (_, _, done) = p.installs.active_job(operation, Some(&id)).unwrap();
+            drop(busy);
+            wait(done).await
+        };
+        std::fs::rename(&adapter, part_path(&adapter)).unwrap();
+        std::fs::write(&adapter, b"oops").unwrap();
+        assert!(run("verify").await.unwrap_err().message.contains("integrity check failed"));
+        assert_eq!(p.catalog.state.get(&id)["verification"]["valid"], false);
+        run("repair").await.unwrap();
+        assert_eq!(std::fs::read(&adapter).unwrap(), b"lora");
+        run("verify").await.unwrap();
+        assert_eq!(p.catalog.state.get(&id)["verification"]["sizeBytes"], 13);
+
+        p.set_context(&id, Some(16384)).await.unwrap();
+        let details = p.model_details(&id).await.unwrap();
+        std::fs::write(part_path(&shard), b"x").unwrap();
+        let error = p.delete_model(details["confirmationToken"].as_str().unwrap()).await.unwrap_err();
+        assert!(error.to_string().contains("model files changed"));
+        let details = p.model_details(&id).await.unwrap();
+        assert_eq!(details["sizeBytes"], 14);
+        p.delete_model(details["confirmationToken"].as_str().unwrap()).await.unwrap();
+        assert!([primary, part_path(&shard), shard, adapter].iter().all(|path| !path.exists()));
+        assert!(!settings_path(&id, dir.path()).exists());
+    }
+
     #[tokio::test]
     async fn details_then_delete_removes_files_and_forgets_the_model() {
         let dir = tempfile::tempdir().unwrap();
@@ -465,11 +526,11 @@ pub(crate) mod tests {
     }
 }
 
-/// The model's weights and partial file as they are on disk; a link or a non-regular file is refused.
+/// The model's files and partial downloads as they are on disk; a link or a non-regular file is refused.
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-fn model_files_blocking(path: &std::path::Path) -> Result<Value, ProviderError> {
+fn model_files_blocking(paths: &[PathBuf]) -> Result<Vec<Value>, ProviderError> {
     let mut files = Vec::new();
-    for file in [path.to_path_buf(), PathBuf::from(format!("{}.part", path.display()))] {
+    for file in paths.iter().flat_map(|path| [path.clone(), part_path(path)]) {
         let meta = match std::fs::symlink_metadata(&file) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -481,7 +542,7 @@ fn model_files_blocking(path: &std::path::Path) -> Result<Value, ProviderError> 
         let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
         files.push(json!({"path": file.to_string_lossy(), "size": meta.len(), "mtimeMs": mtime}));
     }
-    Ok(Value::Array(files))
+    Ok(files)
 }
 impl LocalProvider {
     pub fn new(parts: Parts) -> Arc<Self> {
@@ -759,6 +820,11 @@ impl LocalProvider {
         self.catalog.model_entry(id).ok_or_else(|| ProviderError::Failed("[local-provider] unknown model".into()))
     }
 
+    pub(super) async fn model_installed(&self, entry: &Value) -> Result<bool, ProviderError> {
+        let (catalog, entry) = (self.catalog.clone(), entry.clone());
+        Ok(probe(self.durability, move || catalog.model_installed(&entry)).await?)
+    }
+
     /// Starts (or reuses) llama-server for the model at its configured context window.
     pub async fn ensure_server(self: &Arc<Self>, model_id: &str, cancel: Option<CancellationToken>) -> Result<Value, ProviderError> {
         self.launch_model(model_id, cancel, None, &|| {}).await
@@ -787,20 +853,21 @@ impl LocalProvider {
         })
         .await?;
         let Some((active_slot, executable, runtime_dir)) = resolved_runtime else { return failed("[local-provider] runtime is not installed") };
-        let weights = self.catalog.model_path(&entry);
-        let size = entry["size"].as_i64().unwrap_or(0);
-        let installed = {
-            let weights = weights.clone();
-            probe(self.durability, move || exact_file(&weights, size)).await?
-        };
-        if !installed {
+        if !self.model_installed(&entry).await? {
             return failed(format!("[local-provider] model is not installed: {}", entry["name"].as_str().unwrap_or("")));
+        }
+        let weights = self.catalog.model_path(&entry);
+        let adapter = model_files(&entry).iter().find(|file| file["role"] == "adapter").map(|file| self.catalog.model_path(file));
+        let mut key = format!("{}|{}|{context_window}", executable.display(), weights.display());
+        if let Some(path) = &adapter {
+            key.push('|');
+            key.push_str(&path.to_string_lossy());
         }
         let (this, entry_for_gpu, id, verify_dir) = (self.clone(), entry.clone(), entry["id"].as_str().unwrap_or("").to_owned(), runtime_dir.clone());
         let device = Arc::new(std::sync::OnceLock::new());
         let chosen = device.clone();
         let spec = StartSpec {
-            key: format!("{}|{}|{context_window}", executable.display(), weights.display()),
+            key,
             model_id: id.clone(),
             executable: executable.to_string_lossy().into_owned(),
             cwd: runtime_dir.to_string_lossy().into_owned(),
@@ -874,6 +941,9 @@ impl LocalProvider {
                 Box::new(move |port, key| {
                     let (start, settings) = device.get().expect("prepared launch");
                     let mut args = llama_server_args(port, key, &model, &id, context_window, start.as_ref());
+                    if let Some(path) = &adapter {
+                        args.extend(["--lora".into(), path.to_string_lossy().into_owned()]);
+                    }
                     for setting in settings {
                         setting.append(&mut args);
                     }
@@ -957,9 +1027,10 @@ impl LocalProvider {
                     .and_then(|id| self.catalog.model_entry(id))
                     .ok_or_else(|| ProviderError::Invalid("modelId must identify a model in the Local Provider catalog.".into()))?;
                 let id = entry["id"].as_str().unwrap_or("").to_owned();
-                Ok(self.installs.track("model", Some(&id), move |progress: Progress, cancel| async move {
-                    let installed =
-                        install_model(&this.catalog, this.fetcher.as_ref(), this.durability, &entry, progress, cancel).await.map_err(InstallFailure::from);
+                Ok(self.installs.track_with_commit("model", Some(&id), move |progress: Progress, cancel, commit| async move {
+                    let installed = install_model(&this.catalog, this.fetcher.as_ref(), this.durability, &entry, progress, cancel, commit)
+                        .await
+                        .map_err(InstallFailure::from);
                     // The job completes after the installed models are published, so a read after it sees the model.
                     let _ = this.refresh_installed().await;
                     installed
@@ -1554,13 +1625,13 @@ impl LocalProvider {
         discarded
     }
 
-    async fn model_files(&self, entry: &Value) -> Result<Value, ProviderError> {
-        let path = self.catalog.model_path(entry);
+    async fn file_inventory(&self, entry: &Value) -> Result<Vec<Value>, ProviderError> {
+        let paths: Vec<_> = model_files(entry).iter().map(|file| self.catalog.model_path(file)).collect();
         let root = self.catalog.model_root();
-        if path.parent() != Some(root.as_path()) {
+        if paths.iter().any(|path| path.parent() != Some(root.as_path())) {
             return failed("[local-provider] model path escapes managed storage");
         }
-        probe(self.durability, move || model_files_blocking(&path)).await?
+        probe(self.durability, move || model_files_blocking(&paths)).await?
     }
 
     fn loaded(&self, entry: &Value) -> bool {
@@ -1590,7 +1661,7 @@ impl LocalProvider {
     /// What a deletion would remove, with a five-minute confirmation token.
     pub async fn model_details(&self, model_id: &str) -> Result<Value, ProviderError> {
         let entry = self.entry_of(model_id)?;
-        let files = self.model_files(&entry).await?;
+        let files = self.file_inventory(&entry).await?;
         let mut confirmations = self.confirmations.lock().unwrap();
         confirmations.retain(|_, r| r.expires > Instant::now());
         if confirmations.len() >= MAX_CONFIRMATIONS {
@@ -1598,7 +1669,7 @@ impl LocalProvider {
         }
         let token = uuid::Uuid::new_v4().to_string();
         confirmations.insert(token.clone(), Receipt { model_id: model_id.to_owned(), files: files.clone(), expires: Instant::now() + CONFIRMATION_TTL });
-        let size: u64 = files.as_array().into_iter().flatten().filter_map(|f| f["size"].as_u64()).sum();
+        let size: u64 = files.iter().filter_map(|f| f["size"].as_u64()).sum();
         Ok(json!({
             "modelId": model_id, "name": entry["name"], "files": files, "sizeBytes": size, "source": entry["source"], "sha256": entry["sha256"],
             "confirmationToken": token,
@@ -1612,12 +1683,8 @@ impl LocalProvider {
             return Err(ProviderError::Invalid("operation must be verify, repair or tune.".into()));
         }
         let entry = self.entry_of(model_id)?;
-        if operation == "tune" {
-            let path = self.catalog.model_path(&entry);
-            let size = entry["size"].as_i64().unwrap_or(0);
-            if !probe(self.durability, move || exact_file(&path, size)).await? {
-                return failed("[local-provider] only installed models can be tuned");
-            }
+        if operation == "tune" && !self.model_installed(&entry).await? {
+            return failed("[local-provider] only installed models can be tuned");
         }
         if operation == "repair" {
             self.guard(&entry, None, false, 0)?;
@@ -1634,7 +1701,7 @@ impl LocalProvider {
                         if op == "tune" {
                             return this.tune(&entry, publish, cancel, commit).await.map_err(InstallFailure::from);
                         }
-                        this.maintenance_body(&entry, &op, publish, cancel).await.map_err(InstallFailure::from)
+                        this.maintenance_body(&entry, &op, publish, cancel, commit).await.map_err(InstallFailure::from)
                     })
                     .await
                     .map_err(|e| e.to_string())?
@@ -1643,32 +1710,71 @@ impl LocalProvider {
         Ok(status)
     }
 
-    async fn maintenance_body(&self, entry: &Value, operation: &str, publish: Progress, cancel: CancellationToken) -> Result<Value, ProviderError> {
+    async fn maintenance_body(
+        &self,
+        entry: &Value,
+        operation: &str,
+        publish: Progress,
+        cancel: CancellationToken,
+        commit: BeginCommit,
+    ) -> Result<Value, ProviderError> {
         let id = entry["id"].as_str().unwrap_or("");
-        let path = self.catalog.model_path(entry);
-        let size = entry["size"].as_i64().unwrap_or(0);
+        let files = model_files(entry);
         if operation == "repair" {
             self.guard(entry, Some(operation), false, 0)?;
-            self.model_files(entry).await?;
-            download_verified_asset(
+            self.file_inventory(entry).await?;
+            let single = files.len() == 1;
+            let (publish_bundle, verify_single): (BeginCommit, Option<BeginCommit>) = if single { (Box::new(|| true), Some(commit)) } else { (commit, None) };
+            let result = download_model_files(
+                &self.catalog,
                 self.fetcher.as_ref(),
                 entry,
-                &path,
-                DownloadOptions { on_progress: Some(publish), cancel, force: true, ..DownloadOptions::new(self.durability) },
+                DownloadOptions { on_progress: Some(publish), cancel: cancel.clone(), force: single, ..DownloadOptions::new(self.durability) },
+                publish_bundle,
             )
-            .await?;
-            self.catalog.state.record_verification(id, json!({"valid": true, "sizeBytes": size, "sha256": entry["sha256"]}));
+            .await;
             let _ = self.refresh_installed().await;
+            result?;
+            if !self.model_installed(entry).await? {
+                return failed("[local-provider] model files changed during repair");
+            }
+            if let Some(commit) = verify_single
+                && (cancel.is_cancelled() || !commit())
+            {
+                return failed("aborted");
+            }
+            self.catalog.state.record_verification(id, json!({"valid": true, "sizeBytes": entry["size"], "sha256": entry["sha256"]}));
             return Ok(json!({"modelId": id, "valid": true}));
         }
         publish(serde_json::Map::from_iter([("stage".to_owned(), json!("verifying")), ("percent".into(), Value::Null)]));
-        let files = self.model_files(entry).await?;
-        let file = files.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&path.to_string_lossy())).cloned();
-        let Some(file) = file else { return failed("[local-provider] model file is missing") };
-        let actual = sha256_file(self.durability, &path, &cancel).await?;
-        let file_size = file["size"].as_i64().unwrap_or(-1);
-        let valid = file_size == size && Some(actual.as_str()) == entry["sha256"].as_str();
-        self.catalog.state.record_verification(id, json!({"valid": valid, "sizeBytes": file_size, "sha256": actual}));
+        let inventory = self.file_inventory(entry).await?;
+        let mut bytes = 0u64;
+        let mut primary = String::new();
+        let mut valid = true;
+        let mut missing = false;
+        for (index, asset) in files.iter().enumerate() {
+            let path = self.catalog.model_path(asset);
+            let Some(file) = inventory.iter().find(|f| f["path"].as_str() == Some(&path.to_string_lossy())) else {
+                missing = true;
+                continue;
+            };
+            let actual = sha256_file(self.durability, &path, &cancel).await?;
+            bytes += file["size"].as_u64().unwrap_or_default();
+            valid &= file["size"] == asset["size"] && Some(actual.as_str()) == asset["sha256"].as_str();
+            if index == 0 {
+                primary = actual;
+            }
+        }
+        if cancel.is_cancelled() || !commit() {
+            return failed("aborted");
+        }
+        valid &= !missing;
+        if !missing || files.len() > 1 {
+            self.catalog.state.record_verification(id, json!({"valid": valid, "sizeBytes": bytes, "sha256": primary}));
+        }
+        if missing {
+            return failed("[local-provider] model file is missing");
+        }
         if !valid {
             return failed("[local-provider] model integrity check failed; use Repair to download the pinned asset again");
         }
@@ -1698,13 +1804,13 @@ impl LocalProvider {
                 if this.loaded(&entry) {
                     this.server.stop().await.map_err(ProviderError::Failed)?;
                 }
-                let current = this.model_files(&entry).await?;
+                let current = this.file_inventory(&entry).await?;
                 if current != files {
                     return failed("[local-provider] model files changed; request a new deletion confirmation");
                 }
                 this.confirmations.lock().unwrap().remove(&token);
                 let mut deleted = Vec::new();
-                for f in current.as_array().into_iter().flatten() {
+                for f in &current {
                     let p = f["path"].as_str().unwrap_or("");
                     let path = PathBuf::from(p);
                     probe(this.durability, move || remove_blocking(path)).await?.map_err(|e| ProviderError::Failed(e.to_string()))?;
@@ -1713,10 +1819,13 @@ impl LocalProvider {
                 }
                 let id = entry["id"].as_str().unwrap_or("");
                 let record = super::tuning::path(&this.catalog.data_dir, id);
-                if let Err(e) = probe(this.durability, move || remove_blocking(record)).await?
-                    && e.kind() != std::io::ErrorKind::NotFound
-                {
-                    return failed(e.to_string());
+                let context = (model_files(&entry).len() > 1).then(|| settings_path(id, &this.catalog.data_dir));
+                for path in std::iter::once(record).chain(context) {
+                    if let Err(e) = probe(this.durability, move || remove_blocking(path)).await?
+                        && e.kind() != std::io::ErrorKind::NotFound
+                    {
+                        return failed(e.to_string());
+                    }
                 }
                 this.hf.registry().forget(id).await.map_err(|e| ProviderError::Failed(e.to_string()))?;
                 this.installs.forget_model(id).map_err(|e| ProviderError::Failed(e.to_string()))?;

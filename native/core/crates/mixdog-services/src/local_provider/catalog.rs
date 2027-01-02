@@ -20,7 +20,7 @@ use super::assets::{AssetError, RUNTIME_RECEIPT, part_path, probe};
 use super::context::{ContextLimits, local_context_settings};
 use super::hardware::{Hardware, HardwareProbe};
 use super::model_state::ModelState;
-use super::registered_models::RegisteredModels;
+use super::registered_models::{RegisteredModels, model_files};
 use super::{more_models, platform};
 
 pub(super) const MANIFEST: &str = include_str!("../../data/local-provider-manifest.json");
@@ -234,17 +234,24 @@ pub fn ensure_disk_space(path: &Path, required: i64) -> Result<(), AssetError> {
         return Err(AssetError::DiskCritical(free));
     }
     fs::create_dir_all(path)?;
+    let required = required.saturating_add(DISK_HEADROOM_BYTES);
     match available_bytes(path) {
-        Some(available) if available < required + DISK_HEADROOM_BYTES => {
-            Err(AssetError::Other(format!("[local-provider] not enough free disk space: requires {} bytes", required + DISK_HEADROOM_BYTES)))
-        }
+        Some(available) if available < required => Err(AssetError::Other(format!("[local-provider] not enough free disk space: requires {required} bytes"))),
         _ => Ok(()),
     }
 }
 
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
+fn partial_asset_size(destination: &Path, size: i64) -> Option<i64> {
+    fs::metadata(part_path(destination)).ok().filter(|m| m.is_file() && m.len() as i64 <= size).map(|m| m.len() as i64)
+}
+
 pub fn partial_asset_bytes(destination: &Path, size: i64) -> i64 {
-    fs::metadata(part_path(destination)).ok().filter(|m| m.is_file() && m.len() as i64 <= size).map_or(0, |m| m.len() as i64)
+    partial_asset_size(destination, size).unwrap_or(0)
+}
+
+pub(super) fn downloaded_bytes(path: &Path, size: i64) -> i64 {
+    if exact_file(path, size) { size } else { partial_asset_bytes(path, size) }
 }
 
 pub struct Catalog {
@@ -634,7 +641,17 @@ impl Catalog {
     }
 
     pub fn model_path(&self, entry: &Value) -> PathBuf {
-        self.model_root().join(entry["filename"].as_str().unwrap_or(""))
+        let primary = model_files(entry).first().unwrap_or(entry);
+        self.model_root().join(primary["filename"].as_str().unwrap_or(""))
+    }
+
+    pub(crate) fn model_installed(&self, entry: &Value) -> bool {
+        let files = model_files(entry);
+        !files.is_empty() && files.iter().all(|file| exact_file(&self.model_path(file), file["size"].as_i64().unwrap_or(0)))
+    }
+
+    pub(super) fn model_partial_size(&self, file: &Value) -> Option<i64> {
+        partial_asset_size(&self.model_path(file), file["size"].as_i64().unwrap_or(0))
     }
 
     pub fn context_limits<'a>(entry: &'a Value) -> ContextLimits<'a> {
@@ -649,8 +666,18 @@ impl Catalog {
     fn public_model(&self, entry: &Value, hardware: &Hardware, version: Option<&str>) -> Value {
         let id = entry["id"].as_str().unwrap_or("");
         let state = self.state.get(id);
-        let weights = self.model_path(entry);
+        let files = model_files(entry);
         let size = entry["size"].as_i64().unwrap_or(0);
+        let received: i64 = files
+            .iter()
+            .map(|file| {
+                if let Some(bytes) = self.model_partial_size(file) {
+                    return bytes;
+                }
+                let size = file["size"].as_i64().unwrap_or(0);
+                if files.len() > 1 && exact_file(&self.model_path(file), size) { size } else { 0 }
+            })
+            .sum();
         let ctx = local_context_settings(&Self::context_limits(entry), &self.data_dir).unwrap_or_default();
         let window = ctx["contextWindow"].as_i64().unwrap_or(0);
         let estimate = super::fit::estimate(entry, window).bytes;
@@ -663,7 +690,7 @@ impl Catalog {
         put("name", entry["name"].clone());
         put("description", entry["description"].clone());
         put("sizeBytes", json!(size));
-        put("remainingDownloadBytes", json!(size - partial_asset_bytes(&weights, size)));
+        put("remainingDownloadBytes", json!(size - received));
         put("estimatedVramBytes", json!(estimate));
         put("minimumVramBytes", entry["minimumVramBytes"].clone());
         if let Value::Object(ctx) = ctx {
@@ -690,8 +717,8 @@ impl Catalog {
         }
         put("fit", json!(fit));
         put("compatible", json!(fit != mixdog_protocol::LocalModelFit::TooLarge));
-        put("installed", json!(exact_file(&weights, size)));
-        put("present", json!(weights.exists()));
+        put("installed", json!(self.model_installed(entry)));
+        put("present", json!(files.iter().any(|file| self.model_path(file).exists())));
         Value::Object(row)
     }
 
