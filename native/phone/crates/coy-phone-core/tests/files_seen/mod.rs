@@ -49,6 +49,19 @@ async fn the_session_checkout_comes_first_then_another_registered_project() {
         core.answer(&call, json!({"directory":false,"mtimeMs":4,"size":50}));
     };
     assert!(tokio::join!(host, phone.find_file("other", "a.md")).1.is_ok());
+    // Git names a file from the root of the repository. A percent sign stands for itself outside an address.
+    let host = async {
+        let call = core.asked("thread/read").await;
+        core.answer(&call, json!({"thread":summary("other", 1, json!({"projectPath":"/repo/app", "cwd":"/repo/app"}))}));
+        let call = core.asked("projectFs/stat").await;
+        assert_eq!(call["params"]["rel"], "app/100%25.md");
+        core.refuse(&call, json!({"reason":"domainError","domain":"workspace","code":"ENOENT"}));
+        let call = core.asked("projectFs/stat").await;
+        core.answer(&call, json!({"directory":false,"mtimeMs":4,"size":50}));
+        call["params"]["rel"].clone()
+    };
+    let (rel, found) = tokio::join!(host, phone.find_file("other", "app/100%25.md"));
+    assert_eq!((rel, found.unwrap().path), (json!("100%25.md"), "/repo/app/100%25.md".into()));
     let host = async {
         let call = core.asked("project/list").await;
         core.answer(&call, json!({"projects":[{"path":"/w", "name":"w"}]}));
@@ -58,7 +71,7 @@ async fn the_session_checkout_comes_first_then_another_registered_project() {
     };
     let (_, found) = tokio::join!(host, phone.find_file("a", "/w/name.md"));
     assert_eq!(found, Ok(file()));
-    for path in ["/wrong/name.md", "/w/%2e%2e/name.md", "/w/sub/../../w/name.md"] {
+    for path in ["/wrong/name.md", "file:///w/%2e%2e/name.md", "/w/sub/../../w/name.md"] {
         let host = async {
             let call = core.asked("project/list").await;
             core.answer(&call, json!({"projects":[{"path":"/w", "name":"w"}]}));

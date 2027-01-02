@@ -140,7 +140,7 @@ pub struct SeenPage {
     pub revision: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Stat {
     size: u64,
@@ -207,8 +207,16 @@ impl Connection {
             return Err(Away);
         }
         let place = Place::Session(session.to_owned());
-        let (root, rel) = timeout(PATIENCE, self.locate(&place, path)).await.map_err(|_| Away)??;
-        let stat: Stat = self.seen_call("projectFs/stat", json!({"root": root, "rel": rel})).await?;
+        let (root, mut rel) = timeout(PATIENCE, self.locate(&place, path)).await.map_err(|_| Away)??;
+        let stat = async |rel: &str| self.seen_call::<Stat>("projectFs/stat", json!({"root": root, "rel": rel})).await;
+        let mut found = stat(&rel).await;
+        if found == Err(Gone)
+            && let Some(below) = paths::below_repository(&root, &rel)
+        {
+            rel = below.to_owned();
+            found = stat(&rel).await;
+        }
+        let stat = found?;
         if stat.directory {
             return Err(NotAFile);
         }

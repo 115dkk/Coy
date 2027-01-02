@@ -31,6 +31,20 @@ pub(in crate::connection) fn inside<'a>(root: &str, path: &'a str) -> Option<&'a
     Some(rest)
 }
 
+/// Git and an agent may name a file from the root of a repository, and the project be a folder in it: `packages/app/a.md` in
+/// `/repo/packages/app` is `a.md`.
+pub(super) fn below_repository<'a>(root: &str, rel: &'a str) -> Option<&'a str> {
+    let slashed = root.replace('\\', "/");
+    let ends = slashed.trim_end_matches('/');
+    let lengths = rel.match_indices('/').map(|(at, _)| at);
+    let same = |at: usize| {
+        let (head, windows) = (&rel[..at], drive(ends) || ends.starts_with("//"));
+        let before = ends.len().checked_sub(at).filter(|before| ends.is_char_boundary(*before) && ends[..*before].ends_with('/'));
+        before.is_some_and(|before| ends[before..] == *head || windows && ends[before..].to_lowercase() == head.to_lowercase())
+    };
+    lengths.rev().find(|at| same(*at)).map(|at| &rel[at + 1..])
+}
+
 fn relative(path: &str) -> Result<String, SeenFailure> {
     let mut parts = Vec::new();
     for part in path.split('/') {
@@ -52,7 +66,7 @@ fn relative(path: &str) -> Result<String, SeenFailure> {
 impl Connection {
     pub(super) async fn locate(&self, place: &Place, path: &str) -> Result<(String, String), SeenFailure> {
         let uri = path.strip_prefix("file://");
-        let path = file_links::unescaped(uri.unwrap_or(path)).replace('\\', "/");
+        let path = uri.map_or_else(|| path.to_owned(), file_links::unescaped).replace('\\', "/");
         let path = if uri.is_some() && path.starts_with("localhost/") { &path["localhost".len()..] } else { &path };
         let path = path.strip_prefix('/').filter(|path| drive(path)).unwrap_or(path);
         if uri.is_some() && !absolute(path) {
@@ -116,6 +130,11 @@ mod tests {
         assert_eq!(inside("/home/me", "/home/men/a"), None);
         assert_eq!(inside("/", "/a"), Some("a"));
         assert_eq!(inside("/", "//host/share"), None);
+        assert_eq!(below_repository("/repo/packages/app", "packages/app/src/a.md"), Some("src/a.md"));
+        assert_eq!(below_repository(r"C:\repo\App\", "app/a.md"), Some("a.md"));
+        for (root, rel) in [("/repo/app", "ap/a.md"), ("/repo/my-app", "app/a.md"), ("/repo/app", "app.md"), ("/repo/앱", "b/a.md")] {
+            assert_eq!(below_repository(root, rel), None, "{root} {rel}");
+        }
         assert_eq!(relative("a/./b/../c"), Ok("a/c".into()));
         for path in ["..", "a/../../c", "a/D:/c", "../inside/a"] {
             assert_eq!(relative(path), Err(Outside));
