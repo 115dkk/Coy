@@ -148,5 +148,45 @@
     "after": "0.30.0",
     "path": "/config/getToolModuleSettings/localProvider/models/*/architecture",
     "why": "Coy proposes more models since then, and says of each for which computer it is."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/runtime/version",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/runtime/pinnedVersion",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/runtime/release",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/runtime/downloadBytes",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getToolModuleSettings/localProvider/runtime/version",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getToolModuleSettings/localProvider/runtime/pinnedVersion",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getToolModuleSettings/localProvider/runtime/release",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
+  },
+  {
+    "after": "0.37.0",
+    "path": "/config/getToolModuleSettings/localProvider/runtime/downloadBytes",
+    "why": "Coy brings llama.cpp b13865 since then, and an installed runtime moves to it by itself."
   }
 ]

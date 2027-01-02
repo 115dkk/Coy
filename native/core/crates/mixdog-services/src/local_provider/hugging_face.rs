@@ -217,7 +217,7 @@ fn preview_model(mut files: Vec<Value>, size: i64, plan: &Value) -> Value {
     let digest = format!("{:x}", hash.finalize());
     let id = format!("hf-{}", &digest[..24]);
     let mut model = base.as_object().unwrap().clone();
-    model.remove("role");
+    model.shift_remove("role");
     model.insert("id".into(), json!(id));
     model.insert("name".into(), json!(name));
     model.insert("filename".into(), json!(format!("{id}.gguf")));
