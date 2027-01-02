@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use mixdog_fsio::Unlaned;
+use mixdog_hwp::HangulFormat;
+use mixdog_office_pdf::preview::preview_format;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -28,9 +30,6 @@ const MAX_PAGE_WIDTH: f64 = 2400.0;
 const DEFAULT_PAGE_WIDTH: f64 = 1200.0;
 /// An Office password is at most 255 characters ([MS-OFFCRYPTO] 2.3.4).
 const MAX_PASSWORD_LENGTH: usize = 255;
-
-/// The extensions a document converts from (`PREVIEW_FORMATS` of `document-preview.mjs`).
-const PREVIEW_FORMATS: [&str; 14] = ["docx", "doc", "docm", "dotx", "rtf", "odt", "xlsx", "xls", "xlsm", "ods", "pptx", "ppt", "pptm", "odp"];
 
 /// The PDF a document previews as: the file, and the revision of the document it was made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +72,7 @@ pub struct PagesRequest {
     pub pages: Vec<u64>,
     pub max_width: u32,
     pub cache_root: String,
-    /// Of a PDF that is encrypted itself.
+    /// For a PDF or Hangul document drawn directly from the encrypted source.
     pub password: String,
     pub cancel: CancellationToken,
 }
@@ -175,19 +174,25 @@ impl Methods {
         self.unlocked.lock().unwrap_or_else(PoisonError::into_inner).remove(thread);
     }
 
-    async fn convert(&self, ctx: &CallCtx, root: &str, rel: &str, password: &str) -> Result<PdfPreview, CodedError> {
+    /// `Some` asks for individual pages, which Hangul can draw straight from the source like a PDF.
+    async fn source(&self, ctx: &CallCtx, root: &str, rel: &str, page_password: Option<&str>) -> Result<PdfPreview, CodedError> {
         assert_approved_root(ctx, root)?;
         let file = project_entry_path_in(root, rel)?;
-        // A PDF needs no conversion: it is rasterized in place, so the editor can show it with the same page viewer as converted
-        // documents.
-        if has_pdf_extension(&file) {
+        let path = file.to_string_lossy();
+        let hangul = HangulFormat::of_name(&path);
+        let password = page_password.unwrap_or_default();
+        if !password.is_empty() && hangul.is_none() {
+            self.unlocked.lock().unwrap_or_else(PoisonError::into_inner).insert(ctx.thread.clone());
+        }
+        if path.to_lowercase().ends_with(".pdf") || (page_password.is_some() && hangul.is_some()) {
             let (mtime_ms, size, is_file) = stat(&file)?;
             if !is_file {
                 return Err(CodedError::new("not_a_file", "Not a file."));
             }
-            return Ok(PdfPreview { path: file.to_string_lossy().into_owned(), format: "pdf".to_owned(), mtime_ms, size, cached: true });
+            let format = hangul.map_or("pdf", HangulFormat::extension).to_owned();
+            return Ok(PdfPreview { path: path.into_owned(), format, mtime_ms, size, cached: true });
         }
-        if preview_format(&file).is_none() {
+        if preview_format(&path).is_none() {
             return Err(CodedError::new("no_preview_for_type", "This file type has no built-in document preview."));
         }
         self.engine
@@ -203,7 +208,7 @@ impl Methods {
     async fn preview(&self, ctx: CallCtx) -> HandlerResult {
         let root = text_param(ctx.params.get("root"));
         let rel = text_param(ctx.params.get("rel"));
-        let pdf = self.convert(&ctx, &root, &rel, "").await?;
+        let pdf = self.source(&ctx, &root, &rel, None).await?;
         Ok(outcome(preview_value(&pdf), self.is_unlocked(&ctx.thread)))
     }
 
@@ -218,11 +223,8 @@ impl Methods {
         let pages = requested_pages(options.get("pages"))?;
         let max_width = requested_width(options.get("maxWidth"));
         let password = requested_password(options.get("password"))?;
-        if !password.is_empty() {
-            self.unlocked.lock().unwrap_or_else(PoisonError::into_inner).insert(ctx.thread.clone());
-        }
         let cache_root = text_param(ctx.params.get("cacheRoot"));
-        let mut pdf = self.convert(&ctx, &root, &rel, &password).await?;
+        let mut pdf = self.source(&ctx, &root, &rel, Some(&password)).await?;
         let render = |pdf: &PdfPreview| {
             self.engine.preview_pages(PagesRequest {
                 pdf: pdf.path.clone(),
@@ -230,12 +232,12 @@ impl Methods {
                 max_width,
                 cache_root: cache_root.clone(),
                 // What another document was converted to has none.
-                password: if pdf.format == "pdf" { password.clone() } else { String::new() },
+                password: if pdf.format == "pdf" || HangulFormat::of_extension(&pdf.format).is_some() { password.clone() } else { String::new() },
                 cancel: ctx.cancel.clone(),
             })
         };
         let mut rendered = render(&pdf).await?;
-        // The PDF is mutable: if it changed while rasterizing, the pixels may belong to either revision. Re-render once against
+        // If the source changed while rasterizing, the pixels may belong to either revision. Re-render once against
         // the new one and report that revision so the renderer's binding resets.
         let (mtime_ms, size, _) = stat(Path::new(&pdf.path))?;
         if mtime_ms != pdf.mtime_ms || size != pdf.size {
@@ -442,22 +444,6 @@ fn assert_approved_root(ctx: &CallCtx, root: &str) -> Result<(), CodedError> {
         }
     }
     Err(CodedError::new("path_not_approved", format!("path is not approved for this call: {root}")))
-}
-
-fn has_pdf_extension(file: &Path) -> bool {
-    file.to_string_lossy().to_lowercase().ends_with(".pdf")
-}
-
-/// `documentPreviewFormat`: the convertible format of this filename, if any.
-fn preview_format(file: &Path) -> Option<String> {
-    let text = file.to_string_lossy();
-    let name = text.rsplit(['\\', '/']).next().unwrap_or("");
-    let dot = name.rfind('.')?;
-    if dot + 1 == name.len() {
-        return None;
-    }
-    let extension = name[dot + 1..].to_lowercase();
-    PREVIEW_FORMATS.contains(&extension.as_str()).then_some(extension)
 }
 
 #[cfg(test)]
@@ -716,16 +702,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pdf_that_changes_while_it_is_rasterised_is_rendered_again_and_reports_the_new_revision() {
+    async fn a_source_that_changes_while_it_is_rasterised_is_rendered_again_and_reports_the_new_revision() {
         let engine = Arc::new(Scripted::default());
         let registry = served(&engine);
         let root = tempfile::tempdir().unwrap();
         let base = root.path();
-        std::fs::write(base.join("a.pdf"), b"%PDF").unwrap();
-        *engine.touch_during_first_render.lock().unwrap() = Some(base.join("a.pdf"));
-        let answer = call(&registry, "document.previewPages", json!({"root": base.to_string_lossy(), "rel": "a.pdf"}), &[base], "t").await.unwrap();
-        assert_eq!(engine.renders.lock().unwrap().len(), 2);
-        assert_eq!(answer.value["size"], "a longer revision".len());
+        for name in ["a.pdf", "a.hwp", "a.hwpx"] {
+            std::fs::write(base.join(name), b"first").unwrap();
+            *engine.touch_during_first_render.lock().unwrap() = Some(base.join(name));
+            let answer = call(&registry, "document.previewPages", json!({"root": base.to_string_lossy(), "rel": name}), &[base], "t").await.unwrap();
+            assert_eq!(std::mem::take(&mut *engine.renders.lock().unwrap()).len(), 2);
+            assert_eq!(answer.value["size"], "a longer revision".len());
+        }
     }
 
     #[tokio::test]

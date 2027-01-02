@@ -17,9 +17,11 @@ path = "tests/features/main.rs"
 base64 = { workspace = true }
 flate2 = { workspace = true }
 mixdog-fsio = { workspace = true }
+mixdog-hwp = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-office-com = { workspace = true }
 mixdog-office-crypto = { workspace = true }
+mixdog-ooxml-text = { workspace = true }
 mixdog-pdf = { workspace = true }
 mixdog-raster = { workspace = true }
 mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }

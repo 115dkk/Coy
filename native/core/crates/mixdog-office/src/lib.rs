@@ -25,7 +25,7 @@ pub mod contracts;
 pub mod describe;
 pub mod dispatch;
 pub mod engine;
-/// The Hangul (.hwp, .hwpx) backend: fields, table cells and text through `mixdog-hwp`.
+/// The Hangul (.hwp, .hwpx) backend: fields, table cells, text, page previews and PDF export through `mixdog-hwp`.
 pub mod hwp;
 pub mod inline_audit;
 pub mod inspect;

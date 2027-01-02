@@ -113,7 +113,11 @@ impl<P: WriteProof, H: Host, C: SessionCloser, R: RenderEngine, B: BatchHost> Ma
             return Ok(answer);
         }
         let cwd = self.author.env.cwd;
-        let read_only = READ_ONLY_ACTIONS.contains(&action.as_str()) && args.get("autoFix") != Some(&Value::Bool(true));
+        // An implicit PDF export opens the Hangul input, not an editable copy named after the PDF.
+        let export = action == "save"
+            && args.get("output").and_then(Value::as_str).is_some_and(crate::hwp::is_pdf)
+            && args.get("path").and_then(Value::as_str).is_some_and(|path| mixdog_office_base::formats::document_format(path) == Ok("hwp"));
+        let read_only = export || (READ_ONLY_ACTIONS.contains(&action.as_str()) && args.get("autoFix") != Some(&Value::Bool(true)));
         let env = self.call_env(signal);
         let resolved = resolve_session(&env, args, read_only).await?;
         let handle = resolved.opened.handle.clone();

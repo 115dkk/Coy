@@ -1,8 +1,8 @@
 //! The capability tables, loaded once from `data/capabilities.json` and `data/tool-defs.json`.
 //!
-//! Both files are exported from Node's capability modules by
+//! The tables originated in Node's capability modules, recorded by
 //! `benchmarks/rust-core/recorders/record-office-capability-tables.mjs` with key order kept. The text in them is the
-//! model-facing contract and stays byte for byte as Node wrote it, Korean examples included; nothing here rewrites it.
+//! model-facing contract, including the native Hangul page and PDF support.
 
 use std::sync::OnceLock;
 

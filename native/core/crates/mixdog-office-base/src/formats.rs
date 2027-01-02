@@ -54,7 +54,7 @@ pub fn is_ooxml_format(format: &str) -> bool {
 
 /// The formats no page image can be made of here: their review reads the document's structure.
 pub fn is_unpaged_format(format: &str) -> bool {
-    is_tabular_format(format) || format == "hwp"
+    is_tabular_format(format)
 }
 
 /// The binary formats of Office 97-2003 are not packages: nothing here reads them directly. `open` converts one to its

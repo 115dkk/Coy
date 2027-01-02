@@ -225,7 +225,7 @@ impl RenderedPages {
 /// `requestedPages`: the pages of the call, each once, in the order given (every page when none are named). More than
 /// twelve explicit pages are refused before any is checked; a page that is not a whole number inside the document is
 /// named.
-fn requested_pages(page_count: usize, pages: Option<&[f64]>) -> Result<Vec<usize>, AnalysisError> {
+pub fn requested_pages(page_count: usize, pages: Option<&[f64]>) -> Result<Vec<usize>, AnalysisError> {
     let explicit = pages.filter(|pages| !pages.is_empty());
     let all: Vec<f64>;
     let selected = match explicit {

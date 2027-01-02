@@ -12,6 +12,7 @@
 
 mod cache;
 mod convert;
+mod hangul;
 mod pages;
 mod scratch;
 
@@ -26,6 +27,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use mixdog_fonts::registry::Registry;
+use mixdog_hwp::HangulFormat;
 use mixdog_office_base::write_note::WriteNote;
 use mixdog_office_com::{CallOptions, OfficeCom};
 use mixdog_ooxml::soffice::{RenderFormat, Soffice};
@@ -146,7 +148,7 @@ pub fn preview_format(path: &str) -> Option<&'static str> {
         return None;
     }
     let extension = name[dot + 1..].to_lowercase();
-    FORMATS.into_iter().find(|format| *format == extension)
+    FORMATS.into_iter().find(|format| *format == extension).or_else(|| HangulFormat::of_extension(&extension).map(HangulFormat::extension))
 }
 
 /// The Office application family that opens each previewable extension.
@@ -433,7 +435,7 @@ pub struct PagesOptions {
     pub max_width: u32,
     /// Where the page cache lives; empty keeps pages in memory only.
     pub cache_root: String,
-    /// Of a PDF that is encrypted itself: its pages stay in memory only.
+    /// Protected PDFs keep their pages in memory only. A Hangul password and its pages live for this call only.
     pub password: String,
     pub cancel: CancellationToken,
 }
@@ -450,6 +452,7 @@ struct State {
     conversions: cache::Conversions,
     unlocked: cache::Unlocked,
     pages: pages::MemoryPages,
+    hangul: Mutex<Option<hangul::Held>>,
 }
 
 /// Document previews over a set of engines. Clones share their caches.
@@ -476,8 +479,7 @@ impl DocumentPreview {
         convert::preview_pdf(self, path, options).await
     }
 
-    /// `documentPreviewPages(pdfPath, { pages, maxWidth, signal, cacheRoot, renderPages })`: rasterised pages of a converted
-    /// document, for surfaces that cannot display a PDF. The answer carries the page count so the viewer can ask for the rest.
+    /// Rasterise a PDF or a Hangul source directly. The answer carries the page count so the viewer can ask for the rest.
     pub async fn preview_pages(&self, pdf: &Path, options: PagesOptions) -> Result<PreviewPages, PreviewError> {
         pages::preview_pages(self, pdf, options).await
     }

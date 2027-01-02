@@ -194,12 +194,18 @@ pub(crate) fn start_worker(worker: u32, proc: Proc, events: UnboundedSender<Even
 
     mixdog_rt::spawn("exthost.worker.stderr", TaskClass::Work, async move {
         let Some(mut stderr) = stderr else { return };
+        // A layout engine can report the same overflow for every paragraph. Always drain the pipe, even after the log cap.
+        let mut left = 64 * 1024;
         let mut buf = [0u8; 4096];
         while let Ok(n) = stderr.read(&mut buf).await {
             if n == 0 {
                 break;
             }
-            tracing::debug!(worker, "{}", String::from_utf8_lossy(&buf[..n]).trim_end());
+            if left > 0 {
+                let take = n.min(left);
+                tracing::debug!(worker, "{}", String::from_utf8_lossy(&buf[..take]).trim_end());
+                left -= take;
+            }
         }
     });
 

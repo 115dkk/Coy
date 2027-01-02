@@ -13,6 +13,10 @@ pub enum HwpError {
     NotHangul,
     #[error("this Hangul document is password-protected — open it in Hangul with the password, remove the password, and save a copy")]
     PasswordProtected,
+    #[error("the password for this Hangul document is incorrect")]
+    WrongPassword,
+    #[error("cannot render this Hangul document: {detail}")]
+    Render { detail: String },
     #[error("this Hangul document is locked for distribution (배포용 문서): its author lets it be read, not edited — ask the author for an ordinary copy")]
     DistributionLocked,
     /// Locked for distribution in a form with no published key, or holding only the notice that a newer program is needed.

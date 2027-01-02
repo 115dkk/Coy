@@ -10,6 +10,8 @@ use mixdog_exthost::{ExtHostConfig, ExtHostPool, RenderBrowserConfig};
 use mixdog_protocol::ThreadId;
 use serde_json::{Value, json};
 
+use crate::hwp_fixture::{hwp, hwpx, p, t};
+
 const PNG_MAGIC: [u8; 4] = [0x89, 0x50, 0x4e, 0x47];
 
 fn pool(workers: usize) -> ExtHostPool {
@@ -75,6 +77,93 @@ async fn a_path_outside_the_approved_set_is_refused_by_both_methods() {
         assert!(chunks.is_empty(), "{method}");
         assert!(matches!(outcome, Err(ExtError::Failed { .. })), "{method}: refused, got {outcome:?}");
     }
+    pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hangul_pages_follow_the_source_revision_and_width_without_a_pdf() {
+    let pool = pool(1);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    let body = p(&t("첫 장"));
+    for (rel, bytes) in [("책.HWP", hwp(&body)), ("책.hwpx", hwpx(&body))] {
+        mixdog_testkit::write(root.join(rel), &bytes);
+        let params = |page, width| json!({"root":root, "rel":rel, "cacheRoot":cache, "options":{"pages":[page], "maxWidth":width}});
+        let (chunks, answer) = ask(&pool, "document.previewPages", params(1, 320), &[root]).await;
+        assert!(chunks.is_empty());
+        let value = answer.unwrap();
+        assert_eq!(value["format"], if rel.ends_with("HWP") { "hwp" } else { "hwpx" });
+        assert_eq!(value["size"], bytes.len());
+        assert!(value["mtimeMs"].as_f64().unwrap() > 0.0);
+        assert_eq!(value["pageCount"], 1);
+        let page = &value["pages"][0];
+        assert_eq!(page["page"], 1);
+        assert_eq!(page["mime"], "image/png");
+        assert_eq!(page["width"], 320);
+        assert!(page["height"].as_u64().unwrap() > 0);
+        assert!(page["base64"].as_str().unwrap().starts_with("iVBORw0KGgo"));
+        assert!(mixdog_testkit::exists(cache.join("document-preview-pages")));
+        assert!(!mixdog_testkit::exists(cache.join("document-previews")));
+        let wider = ask(&pool, "document.previewPages", params(1, 640), &[root]).await.1.unwrap();
+        assert_eq!(wider["pages"][0]["width"], 640);
+        let error = refusal(ask(&pool, "document.previewPages", params(2, 320), &[root]).await.1);
+        assert_eq!(error, ("failed".into(), "render page out of range: 2 (document has 1)".into()));
+    }
+    let two = hwpx(&(body + &p(&t("둘째 장")).replace("pageBreak=\"0\"", "pageBreak=\"1\"")));
+    mixdog_testkit::write(root.join("책.hwpx"), &two);
+    let params = json!({"root":root, "rel":"책.hwpx", "cacheRoot":cache, "options":{"pages":[2,1], "maxWidth":320}});
+    let value = ask(&pool, "document.previewPages", params, &[root]).await.1.unwrap();
+    assert_eq!(value["size"], two.len());
+    assert_eq!(value["pageCount"], 2);
+    assert_eq!(value["pages"][0]["page"], 1);
+    assert_eq!(value["pages"][1]["page"], 2);
+    pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hangul_password_errors_match_office_and_never_leave_a_page() {
+    let pool = pool(1);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    let document = rhwp::parser::parse_document(&hwpx(&p(&t("비밀")))).unwrap();
+    let binary = rhwp::serializer::serialize_hwp_with_password(&document, b"abc123").unwrap();
+    let package = rhwp::serializer::serialize_hwpx_with_password(&document, b"abc123").unwrap();
+    for (rel, bytes) in [("locked.hwp", binary), ("locked.hwpx", package)] {
+        mixdog_testkit::write(root.join(rel), bytes);
+        let params = |password: &str| json!({"root":root, "rel":rel, "cacheRoot":cache, "options":{"password":password, "maxWidth":320}});
+        let opened = ask(&pool, "document.previewPages", params("abc123"), &[root]).await.1.unwrap();
+        assert_eq!(opened["pages"][0]["width"], 320);
+        let missing = refusal(ask(&pool, "document.previewPages", params(""), &[root]).await.1);
+        assert_eq!(missing.0, "OFFICE_PREVIEW_PASSWORD_PROTECTED");
+        assert_eq!(missing.1, "This file is password-protected and can't be previewed. (OFFICE_PREVIEW_PASSWORD_PROTECTED)");
+        let wrong = refusal(ask(&pool, "document.previewPages", params("incorrect"), &[root]).await.1);
+        assert_eq!(wrong.0, "OFFICE_PREVIEW_WRONG_PASSWORD");
+        assert_eq!(wrong.1, "That password didn't work. (OFFICE_PREVIEW_WRONG_PASSWORD)");
+        assert_eq!(refusal(ask(&pool, "document.preview", params(""), &[root]).await.1), missing);
+    }
+    assert!(!mixdog_testkit::exists(cache.join("document-preview-pages")));
+    pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_whole_hangul_preview_prints_every_page_once() {
+    let pool = pool(1);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let bytes = hwpx(&(p(&t("하나")) + &p(&t("둘")).replace("pageBreak=\"0\"", "pageBreak=\"1\"")));
+    mixdog_testkit::write(root.join("book.hwpx"), &bytes);
+    let params = json!({"root":root, "rel":"book.hwpx", "cacheRoot":root.join("cache")});
+    let pdf = ask(&pool, "document.preview", params.clone(), &[root]).await.1.unwrap();
+    assert_eq!(pdf["format"], "hwpx");
+    assert_eq!(pdf["size"], bytes.len());
+    assert_eq!(pdf["cached"], false);
+    let printed = mixdog_testkit::read(pdf["path"].as_str().unwrap());
+    assert_eq!(mixdog_pdf::document::Document::open(printed, &Default::default()).unwrap().num_pages(), 2);
+    let again = ask(&pool, "document.preview", params, &[root]).await.1.unwrap();
+    assert_eq!(again["cached"], true);
+    assert_eq!(again["path"], pdf["path"]);
     pool.close().await;
 }
 

@@ -91,6 +91,8 @@ fn a_distribution_document_reads_as_the_one_it_was_made_from() {
         + &p(&table(1, 2, &[cell(0, 0, "이름"), cell(0, 1, "값")]));
     let ordinary = hwp(&body);
     let bytes = locked(&ordinary);
+    let mut pages = mixdog_hwp::HwpPages::open(&bytes, None).unwrap();
+    assert_eq!(pages.picture(1, 320).unwrap().png, mixdog_hwp::HwpPages::open(&ordinary, None).unwrap().picture(1, 320).unwrap().png);
     let expected = read(&ordinary);
     let found = read(&bytes);
     assert!(!expected.distribution_locked);

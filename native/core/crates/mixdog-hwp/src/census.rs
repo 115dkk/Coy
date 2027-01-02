@@ -67,6 +67,7 @@ struct Budget {
     container: u64,
     objects: usize,
     covered: u64,
+    breaks: Option<usize>,
 }
 
 fn cap(lowered: u64, built_in: u64) -> u64 {
@@ -80,6 +81,7 @@ impl Budget {
             container: cap(limits.max_container_bytes, CONTAINER_MAX_INFLATED_BYTES),
             objects: MAX_OBJECTS,
             covered: MAX_COVERED,
+            breaks: None,
         }
     }
 
@@ -107,6 +109,20 @@ impl Budget {
         if compressed { self.decompress(data, name) } else { self.inflate(data, name) }
     }
 
+    fn paper(&self, side: u32) -> Result<(), HwpError> {
+        if self.breaks.is_some() && side > crate::pages::MAX_PAPER {
+            return Err(HwpError::TooComplex { detail: "a sheet of paper is over 72 inches across".into() });
+        }
+        Ok(())
+    }
+
+    fn page_break(&mut self) -> Result<(), HwpError> {
+        if let Some(left) = &mut self.breaks {
+            *left = left.checked_sub(1).ok_or_else(|| HwpError::TooComplex { detail: "too many page breaks".into() })?;
+        }
+        Ok(())
+    }
+
     fn object(&mut self) -> Result<(), HwpError> {
         self.objects =
             self.objects.checked_sub(1).ok_or_else(|| HwpError::TooComplex { detail: format!("more than {MAX_OBJECTS} paragraphs, cells and objects") })?;
@@ -128,13 +144,21 @@ fn damaged(detail: impl ToString) -> HwpError {
 
 /// Reads the container of `bytes` within `limits` (0 keeps a built-in cap).
 pub fn census(bytes: &[u8], limits: &Limits) -> Result<Census, HwpError> {
+    inspect(bytes, Budget::new(limits))
+}
+
+// Reject a book of forced page breaks before asking the engine to lay it out.
+pub fn for_layout(bytes: &[u8]) -> Result<Census, HwpError> {
+    inspect(bytes, Budget { breaks: Some(crate::pages::MAX_PAGES), ..Budget::new(&Limits::default()) })
+}
+
+fn inspect(bytes: &[u8], mut budget: Budget) -> Result<Census, HwpError> {
     if bytes.len() as u64 > OFFICE_MAX_BYTES {
         return Err(HwpError::TooLarge { bytes: bytes.len() as u64 });
     }
     if rhwp::parser::detect_format(bytes) == rhwp::parser::FileFormat::DrmProtected {
         return Err(HwpError::RightsManaged);
     }
-    let mut budget = Budget::new(limits);
     match hangul_format(bytes) {
         Some(HangulFormat::Hwp) if bytes.starts_with(b"HWP") => {
             let version = bytes[17..bytes.len().min(24)].iter().map(|&b| char::from(b)).filter(|c| c.is_ascii_digit() || *c == '.').collect();
@@ -270,6 +294,7 @@ const TAG_PARA_TEXT: u16 = 0x10 + 51;
 const TAG_CTRL_HEADER: u16 = 0x10 + 55;
 const TAG_LIST_HEADER: u16 = 0x10 + 56;
 const TAG_SHAPE_COMPONENT: u16 = 0x10 + 60;
+const TAG_PAGE_DEF: u16 = 0x10 + 57;
 const TAG_TABLE: u16 = 0x10 + 61;
 const TAG_EQUATION: u16 = 0x10 + 72;
 
@@ -310,6 +335,11 @@ fn section_records(data: &[u8], budget: &mut Budget) -> Result<(usize, usize), H
             tables.retain(|&level| level <= record.level);
         }
         match record.tag {
+            TAG_PAGE_DEF => {
+                for &side in record.data.as_chunks::<4>().0.iter().take(2) {
+                    budget.paper(u32::from_le_bytes(side))?;
+                }
+            }
             TAG_TABLE => {
                 tables.insert(record.level);
             }
@@ -321,7 +351,12 @@ fn section_records(data: &[u8], budget: &mut Budget) -> Result<(usize, usize), H
                     budget.cell(u16::from_le_bytes([row_low, row_high]), u16::from_le_bytes([column_low, column_high]))?;
                 }
             }
-            TAG_PARA_HEADER | TAG_CTRL_HEADER | TAG_SHAPE_COMPONENT => budget.object()?,
+            TAG_PARA_HEADER | TAG_CTRL_HEADER | TAG_SHAPE_COMPONENT => {
+                budget.object()?;
+                if record.tag == TAG_PARA_HEADER && record.data.get(11).is_some_and(|flags| flags & 4 != 0) {
+                    budget.page_break()?;
+                }
+            }
             TAG_PARA_TEXT => characters += para_text_characters(record.data),
             TAG_EQUATION => equations += 1,
             _ => {}
@@ -471,6 +506,16 @@ fn count_xml(xml: &str, budget: &mut Budget, census: &mut Census) -> Result<(), 
                 match name {
                     "t" if open => inside_text += 1,
                     "equation" => census.equations += 1,
+                    "pagePr" => {
+                        for attr in tag.attributes().flatten() {
+                            if matches!(attr.key.local_name().as_ref(), "width" | "height") {
+                                budget.paper(attr.value.trim().parse().unwrap_or_default())?;
+                            }
+                        }
+                    }
+                    "p" if tag.attributes().flatten().any(|attr| attr.key.local_name().as_ref() == "pageBreak" && attr.value == "1") => {
+                        budget.page_break()?;
+                    }
                     "cellSpan" => {
                         let span = |name: &str| {
                             let found = tag.attributes().flatten().find(|attribute| attribute.key.local_name().as_ref() == name);

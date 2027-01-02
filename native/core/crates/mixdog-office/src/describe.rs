@@ -152,7 +152,11 @@ fn format_description(catalog: &FormatCatalog, format: &str, backend: &str, targ
     description.insert("designs".to_owned(), office_design_catalog(format, None)?);
     description.insert(
         "nextAction".to_owned(),
-        Value::from("If exact fields are unknown, add operation for its compact contract; otherwise call create/open/batch directly."),
+        Value::from(if format == "hwp" {
+            "Open a form, fill it by snapshot address, then render to check the pages. Use render or save with output ending in .pdf to export the whole form."
+        } else {
+            "If exact fields are unknown, add operation for its compact contract; otherwise call create/open/batch directly."
+        }),
     );
     Ok(Value::Object(description))
 }
