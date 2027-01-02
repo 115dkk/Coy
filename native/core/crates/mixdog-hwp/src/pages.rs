@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use mixdog_ooxml_text::{CONTAINER_MAX_INFLATED_BYTES, PART_MAX_INFLATED_BYTES};
 use pdf_writer::{Content, Name, Pdf, Rect, Ref};
@@ -188,15 +188,54 @@ fn shrunk(image: &tiny_skia::Pixmap, by: usize) -> Option<tiny_skia::Pixmap> {
     Some(small)
 }
 
-static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
-    let defaults = PdfExportOptions::default();
-    let mut db = usvg::fontdb::Database::new();
-    db.load_system_fonts();
-    db.set_serif_family(defaults.fallback_serif);
-    db.set_sans_serif_family(defaults.fallback_sans);
-    db.set_monospace_family(defaults.fallback_mono);
-    Arc::new(db)
-});
+/// The faces of this computer, and what stands in for one that a document names and that is not here.
+struct Fonts {
+    faces: Arc<usvg::fontdb::Database>,
+    instead: PdfExportOptions,
+}
+
+// A face with a weight to choose comes last: it is drawn at its lightest.
+const SERIF: [&str; 7] = ["Batang", "HCR Batang", "Noto Serif CJK KR", "NanumMyeongjo", "KoPubWorldBatang", "UnBatang", "Noto Serif KR"];
+const SANS: [&str; 7] = ["Malgun Gothic", "HCR Dotum", "Noto Sans CJK KR", "NanumGothic", "Pretendard", "UnDotum", "Noto Sans KR"];
+const MONO: [&str; 4] = ["D2Coding", "GulimChe", "Noto Sans Mono CJK KR", "NanumGothicCoding"];
+
+impl Fonts {
+    /// A line of text is left out whole, with its digits, where none of its families is here. So each stand-in is a family that is, and has Hangul.
+    fn choose(mut faces: usvg::fontdb::Database) -> Option<Self> {
+        let here = |wanted: &[&str]| {
+            let is_here = |name: &&&str| faces.faces().any(|face| face.families.iter().any(|(family, _)| family == **name));
+            wanted.iter().find(is_here).map(|name| (*name).to_owned())
+        };
+        let (serif, sans) = (here(&SERIF), here(&SANS));
+        let any = || {
+            let has_hangul = |data: &[u8], at| ttf_parser::Face::parse(data, at).is_ok_and(|face| face.glyph_index('가').is_some());
+            let mut with = faces.faces().filter(|face| faces.with_face_data(face.id, has_hangul) == Some(true));
+            with.find_map(|face| Some(face.families.first()?.0.clone()))
+        };
+        let sans = sans.or_else(|| serif.clone()).or_else(any)?;
+        let serif = serif.unwrap_or_else(|| sans.clone());
+        let mono = here(&MONO).unwrap_or_else(|| sans.clone());
+        faces.set_serif_family(&serif);
+        faces.set_sans_serif_family(&sans);
+        faces.set_monospace_family(&mono);
+        let instead = PdfExportOptions { fallback_serif: serif, fallback_sans: sans, fallback_mono: mono, ..Default::default() };
+        Some(Self { faces: Arc::new(faces), instead })
+    }
+
+    /// Looked for once in a process, and again as long as there are none.
+    fn of_this_computer() -> Result<Arc<Self>, HwpError> {
+        static FOUND: Mutex<Option<Arc<Fonts>>> = Mutex::new(None);
+        let mut found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(fonts) = &*found {
+            return Ok(Arc::clone(fonts));
+        }
+        let mut faces = usvg::fontdb::Database::new();
+        faces.load_system_fonts();
+        let fonts = Arc::new(Self::choose(faces).ok_or(HwpError::NoFont)?);
+        *found = Some(Arc::clone(&fonts));
+        Ok(fonts)
+    }
+}
 
 fn pixels(bytes: &[u8]) -> usize {
     imagesize::blob_size(bytes).map_or(0, |size| if size.width.max(size.height) > 16384 { usize::MAX } else { size.width.saturating_mul(size.height) })
@@ -206,11 +245,12 @@ fn parse(svg: &str) -> Result<usvg::Tree, HwpError> {
     if svg.len() > MAX_BYTES {
         return Err(render("the page is too large"));
     }
+    let fonts = Fonts::of_this_computer()?;
     // usvg's default string resolver reads local files. Use the same closed resolver for print and preview.
     let refused = AtomicBool::new(false);
     let remaining = AtomicUsize::new(MAX_PIXELS);
     let options = usvg::Options {
-        fontdb: Arc::clone(&FONTS),
+        fontdb: Arc::clone(&fonts.faces),
         font_resolver: usvg::FontResolver { select_fallback: pdf_font_fallback_selector_with_limits(4096, 65536), ..Default::default() },
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_string: Box::new(|_, _| {
@@ -228,7 +268,7 @@ fn parse(svg: &str) -> Result<usvg::Tree, HwpError> {
         },
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(&apply_pdf_font_options(svg, &PdfExportOptions::default()), &options).map_err(render)?;
+    let tree = usvg::Tree::from_str(&apply_pdf_font_options(svg, &fonts.instead), &options).map_err(render)?;
     if refused.load(Ordering::Relaxed) {
         return Err(render("the page contains an external or oversized picture"));
     }
@@ -238,6 +278,22 @@ fn parse(svg: &str) -> Result<usvg::Tree, HwpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stand_in_is_a_face_that_is_here_and_has_hangul() {
+        assert!(Fonts::choose(usvg::fontdb::Database::new()).is_none(), "no page with its lines but without its words");
+        let all = Fonts::of_this_computer().unwrap();
+        let hangul = all.faces.query(&usvg::fontdb::Query { families: &[usvg::fontdb::Family::SansSerif], ..Default::default() }).unwrap();
+        // The same face under a name that nobody knows, as on a computer with one Korean font of its own.
+        let mut faces = usvg::fontdb::Database::new();
+        let mut face = all.faces.face(hangul).unwrap().clone();
+        face.families = vec![("My Hangul".into(), face.families[0].1)];
+        faces.push_face_info(face);
+        let alone = Fonts::choose(faces).unwrap();
+        for generic in [usvg::fontdb::Family::Serif, usvg::fontdb::Family::SansSerif, usvg::fontdb::Family::Monospace] {
+            assert_eq!(alone.faces.family_name(&generic), "My Hangul");
+        }
+    }
 
     #[test]
     fn a_page_cannot_load_an_image_from_a_path_or_address() {

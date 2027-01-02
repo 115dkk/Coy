@@ -15,6 +15,8 @@ pub enum HwpError {
     PasswordProtected,
     #[error("the password for this Hangul document is incorrect")]
     WrongPassword,
+    #[error("this computer has no font with Hangul letters — install one, or switch on Documents in Coy's Settings → Skills and plugins, which does")]
+    NoFont,
     #[error("cannot render this Hangul document: {detail}")]
     Render { detail: String },
     #[error("this Hangul document is locked for distribution (배포용 문서): its author lets it be read, not edited — ask the author for an ordinary copy")]

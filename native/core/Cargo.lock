@@ -6444,6 +6444,7 @@ dependencies = [
  "resvg 0.45.1",
  "rhwp",
  "thiserror 2.0.27",
+ "ttf-parser",
  "zip",
 ]
 

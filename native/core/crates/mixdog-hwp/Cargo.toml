@@ -23,6 +23,7 @@ mixdog-ooxml-text = { workspace = true }
 quick-xml = "0.42"
 rhwp = { workspace = true }
 thiserror = { workspace = true }
+ttf-parser = { workspace = true }
 zip = { workspace = true }
 mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 

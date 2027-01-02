@@ -675,6 +675,8 @@ test('Node follows native inputs, not unrelated Rust, benchmark or retired produ
     'native/core/build-support/dev_only.rs',
     'native/core/crates/mixdog-testkit/parity/sample.json',
     'native/core/crates/mixdog-office-author/assets/page/pptx-html-measure.js',
+    'native/core/crates/mixdog-office-author/assets/page/pdf-print.js',
+    'native/core/crates/mixdog-office-author/assets/page/pdf-margins.js',
     'native/core/crates/mixdog-office-author/assets/page/pptx-cell-runs.test.mjs',
     'native/core/vendor/fancy-regex-differential/Cargo.lock',
     'native/desktop/Cargo.lock',
