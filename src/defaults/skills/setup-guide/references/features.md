@@ -3,8 +3,8 @@
 - `set_builtin_enabled` turns on Visualize (`visualize`) or Media generation
   (`media`) without installation.
 - `install_builtin`: `git`, `office`, `memory`, `voice`, `tidy`, `localProvider`.
-  Do not promise system Git or LibreOffice. Toggle Memory later with
-  `set_memory_enabled`. Local Provider prepares the runtime, not models
+  Do not promise system Git, LibreOffice or the Gecko engine. Toggle Memory
+  later with `set_memory_enabled`. Local Provider prepares the runtime, not models
   (`local-provider`).
 - Browser Use (`browser`) and Computer Use (`computer`): check `status features`
   for a live bridge. Coy's desktop cannot install them through `setup`. Leave
