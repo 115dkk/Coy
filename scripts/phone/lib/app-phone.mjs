@@ -256,7 +256,7 @@ export class AppPhone {
     this.said.push(answer);
     await emulator.see(/휴대폰으로 보내기.*이 휴대폰/);
     await emulator.see(/받음/);
-    await emulator.see(word('열기'));
+    await emulator.see(word('파일 열기'));
     await emulator.picture('sent-by-the-agent');
   }
 
