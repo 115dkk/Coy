@@ -20,7 +20,7 @@ arrayvec = { version = "0.7" }
 base64 = { version = "0.23" }
 base64ct = { version = "1", default-features = false, features = ["alloc"] }
 bstr = { version = "1" }
-bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc"] }
+bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
 chacha20 = { version = "0.10", default-features = false, features = ["rng", "xchacha"] }
 chrono = { version = "0.4", features = ["serde"] }
 cipher = { version = "0.5", default-features = false, features = ["block-padding", "stream-wrapper"] }
@@ -112,9 +112,8 @@ unicode-properties = { version = "0.1" }
 uuid = { version = "1", features = ["v4", "v7"] }
 winnow = { version = "1" }
 writeable = { version = "0.6", default-features = false, features = ["alloc"] }
-yoke = { version = "0.8", default-features = false, features = ["alloc", "derive"] }
+yoke = { version = "0.8", features = ["derive"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
-zerofrom = { version = "0.1", default-features = false, features = ["alloc", "derive"] }
 zeroize = { version = "1", features = ["derive"] }
 zerotrie = { version = "0.2", default-features = false, features = ["alloc", "yoke", "zerofrom"] }
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
@@ -159,7 +158,6 @@ zlib-rs = { version = "0.6" }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 brotli = { version = "9" }
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
-bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 cbc = { version = "0.2", features = ["alloc"] }
 cipher = { version = "0.5", default-features = false, features = ["alloc"] }
 fontdb = { version = "0.23" }
@@ -176,7 +174,7 @@ syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-trai
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
 uuid = { version = "1", default-features = false, features = ["serde"] }
-yoke = { version = "0.8" }
+write-fonts = { version = "0.56", features = ["read"] }
 zbus_utils = { version = "6" }
 
 [target.x86_64-unknown-linux-gnu.build-dependencies]
@@ -188,7 +186,6 @@ zbus_utils = { version = "6" }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 brotli = { version = "9" }
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
-bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 errno = { version = "0.3" }
 fontdb = { version = "0.23" }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
@@ -198,7 +195,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
-yoke = { version = "0.8" }
+write-fonts = { version = "0.56", features = ["read"] }
 
 [target.x86_64-apple-darwin.build-dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
@@ -207,7 +204,6 @@ bitflags = { version = "2", default-features = false, features = ["std"] }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 brotli = { version = "9" }
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
-bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 errno = { version = "0.3" }
 fontdb = { version = "0.23" }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
@@ -217,7 +213,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
-yoke = { version = "0.8" }
+write-fonts = { version = "0.56", features = ["read"] }
 
 [target.aarch64-apple-darwin.build-dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
@@ -225,7 +221,6 @@ bitflags = { version = "2", default-features = false, features = ["std"] }
 [target.x86_64-pc-windows-msvc.dependencies]
 brotli = { version = "9" }
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
-bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 fontdb = { version = "0.23" }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
@@ -244,7 +239,7 @@ windows-result = { version = "0.4" }
 windows-strings = { version = "0.5", default-features = false, features = ["std"] }
 windows-sys-26f2e2773eea2a46 = { package = "windows-sys", version = "0.101", features = ["Win32_Globalization", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
 windows-sys-d4189bed749088b6 = { package = "windows-sys", version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Devices_Communication", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WNet", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-yoke = { version = "0.8" }
+write-fonts = { version = "0.56", features = ["read"] }
 
 [target.x86_64-pc-windows-msvc.build-dependencies]
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
