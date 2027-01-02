@@ -1,9 +1,10 @@
 //! The user hooks a session's life fires, as the session layer sees them. The bus and the
 //! payloads are the host's (`mixdog-core` `run_host::lifecycle_hooks::BusLifecycleHooks`); a
 //! session only says when:
-//! - **`SessionStart`**: a runtime built its session (`thread/start`), before anything else uses
+//! - **`SessionStart`**: a runtime built its session (`thread/start`, the session tool), before anything else uses
 //!   it, or a person cleared its context (`thread/contextClear`). The context the handlers add is
-//!   stored ahead of the first user turn ([`session_start_rows`]).
+//!   stored ahead of the first user turn ([`session_start_rows`]). An earlier conversation that goes on ([`goes_on`]) starts with
+//!   its runtime's first turn, whose prompt carries that context: a person may open a conversation only to read it.
 //! - **`UserPromptSubmit`**: every turn, after its prompt row and before the model is asked. A
 //!   block refuses the turn; added context rides the turn.
 //! - **`Stop`**: a turn completed, after its final text.
@@ -32,7 +33,7 @@ pub struct PromptVerdict {
 
 #[async_trait]
 pub trait LifecycleHooks: Send + Sync {
-    /// `SessionStart` with its `source` (`startup`, `clear`): the context the handlers add. Best-effort: a hook problem adds none.
+    /// `SessionStart` with its `source` (`startup`, `resume`, `clear`): the context the handlers add. Best-effort: a hook problem adds none.
     async fn session_start(&self, _thread: &ThreadId, _header: &Header, _source: &str) -> Vec<String> {
         Vec::new()
     }
@@ -54,6 +55,12 @@ pub trait LifecycleHooks: Send + Sync {
 pub struct NoLifecycleHooks;
 
 impl LifecycleHooks for NoLifecycleHooks {}
+
+/// Whether a runtime goes on with an earlier conversation: one it `loaded`, or a new session made of another's history or of an
+/// import. An agent's session starts with `SubagentStart` instead.
+pub(super) fn goes_on(loaded: bool, header: &Header) -> bool {
+    !super::close::is_worker(header) && (loaded || header.contains_key("inheritedFromSessionId") || header.contains_key("importOrigin"))
+}
 
 /// The rows `dispatchSessionStart` puts before the first user turn for the handlers' context
 /// (joined with a blank line): the context as a `system-reminder` user message, then the context

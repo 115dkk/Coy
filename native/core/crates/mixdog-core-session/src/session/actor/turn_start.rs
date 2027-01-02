@@ -1105,6 +1105,7 @@ impl SessionActor {
             cache_tail: self.deps.cache_tail.clone(),
             agent_turn,
             lifecycle: self.deps.lifecycle.clone(),
+            resumes: self.start_owed,
             skill_selection,
             goal_reminder,
             notice,

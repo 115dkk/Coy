@@ -2370,6 +2370,8 @@ pub(crate) struct SessionActor {
     agent_idle_at: Option<tokio::time::Instant>,
     /// Loaded by an open (a read, a status pass, a carried mark), and no turn has run since: what a sidebar's read loads.
     only_read: bool,
+    /// An earlier conversation goes on here, and no turn that stays in it has carried what the `SessionStart` hooks add.
+    start_owed: bool,
     /// The completion receipts held when the producers were last asked what they still hold, while their answer is awaited:
     /// a receipt recorded after the question is not theirs to let go.
     receipts_asked: Option<std::collections::HashSet<String>>,
@@ -2820,6 +2822,7 @@ impl SessionActor {
             rest_at: None,
             agent_idle_at,
             only_read: false,
+            start_owed: false,
             receipts_asked: None,
             receipts_shed_at: None,
             receipts_unlistable: false,
@@ -3044,6 +3047,7 @@ impl SessionActor {
     fn boot(&mut self, init: Init) -> Option<SettingsFollow> {
         let mut created_at = None;
         self.restored_queue = matches!(init, Init::Open { .. });
+        self.start_owed = super::lifecycle_hooks::goes_on(matches!(init, Init::Open { .. }), &self.projected.header);
         match init {
             Init::Create { session, tx, value, seed, settings, kept } => {
                 self.seed = seed;

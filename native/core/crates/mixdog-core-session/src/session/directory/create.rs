@@ -397,7 +397,7 @@ impl SessionDirectory {
     /// ahead of the first user turn as a reminder and its ack (`rt.session.messages.push(..)`, `updatedAt` stamped with
     /// them). Best-effort: a hook problem, or rows that could not be stored, never fail the creation; a caller that gave
     /// up stops the wait (`runAbortable(signal, ..)`).
-    pub(super) async fn session_started(&self, handle: &Arc<SessionHandle>, ctx: &CallContext) {
+    pub async fn session_started(&self, handle: &Arc<SessionHandle>, ctx: &CallContext) {
         let header = handle.cell.header.load_full();
         let context = tokio::select! {
             context = self.inner.deps.lifecycle.session_start(&handle.id, &header, "startup") => context,

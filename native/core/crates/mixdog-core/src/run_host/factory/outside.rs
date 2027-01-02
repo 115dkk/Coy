@@ -547,7 +547,7 @@ pub(super) struct Outside {
     pub(super) injected: bool,
     pub(super) goal_reminder: Option<GoalReminder>,
     pub(super) notice: CarriedNotice,
-    pub(super) turn_context: String,
+    pub(super) turn_context: super::super::lifecycle_hooks::TurnContext,
     pub(super) unattended: bool,
     pub(super) generation: u64,
     pub(super) asked: Arc<std::sync::atomic::AtomicBool>,

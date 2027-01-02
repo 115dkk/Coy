@@ -153,6 +153,63 @@ async fn a_cleared_context_begins_with_what_the_hooks_add() {
     assert_eq!(context.len(), 4);
 }
 
+#[test]
+fn what_goes_on_has_a_history_and_is_no_agents() {
+    let header = |value: Value| value.as_object().cloned().expect("a header");
+    let agent = json!({ "owner": "agent", "inheritedFromSessionId": "sess_source" });
+    for (loaded, value, goes_on) in [
+        (false, json!({ "owner": "cli" }), false),
+        (true, json!({ "owner": "cli" }), true),
+        (false, json!({ "owner": "cli", "inheritedFromSessionId": "sess_source" }), true),
+        (false, json!({ "owner": "cli", "importOrigin": { "key": "claude:f1" } }), true),
+        (false, agent.clone(), false),
+        (true, agent, false),
+    ] {
+        assert_eq!(super::lifecycle_hooks::goes_on(loaded, &header(value.clone())), goes_on, "loaded: {loaded}, {value}");
+    }
+}
+
+/// The turns of a stored conversation are told that it goes on until one of them has carried what the hooks added, or a person clears it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_loaded_conversation_goes_on_until_a_turn_carried_it_or_a_clear() {
+    let rig = Rig::new();
+    let (told, carries) = (Arc::new(Mutex::new(Vec::new())), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    rig.set_script({
+        let (told, carries) = (told.clone(), carries.clone());
+        Arc::new(move |run| {
+            lock(&told).push(run.resumes);
+            run.notice.carry(super::prompt_notice::Revisions { start: carries.load(std::sync::atomic::Ordering::SeqCst), ..Default::default() });
+            echo()(run)
+        })
+    });
+    let fired = Arc::new(Fired::default());
+    let first = sessions(&rig, &fired);
+    let id = start_thread(&first).await.id.clone();
+    let say = async |handle: &super::SessionHandle, op: &str| {
+        turn(handle, op, op).await;
+        eventually_on!(&[&handle.cell.stepped], || super::tests::settled_idle(handle).then_some(())).await;
+    };
+    say(&first.handle(&id).expect("loaded"), "op-1").await;
+    first.shutdown().await;
+
+    let second = sessions(&rig, &fired);
+    let handle = second.open_handle(&id, &mixdog_core_api::CallContext::internal("test")).await.expect("reopened");
+    say(&handle, "op-2").await;
+    carries.store(true, std::sync::atomic::Ordering::SeqCst);
+    say(&handle, "op-3").await;
+    say(&handle, "op-4").await;
+    second.shutdown().await;
+    assert_eq!(*lock(&told), [false, true, true, false]);
+
+    let third = sessions(&rig, &fired);
+    let handle = third.open_handle(&id, &mixdog_core_api::CallContext::internal("test")).await.expect("reopened");
+    eventually_on!(&[&handle.cell.stepped], || super::tests::settled_idle(&handle).then_some(())).await;
+    handle.request(super::tests::request("thread/contextClear", json!({ "threadId": id, "opId": "clear" }), "clear")).await.expect("clear");
+    say(&handle, "op-5").await;
+    assert_eq!(fired.of("SessionStart", &id), ["/ws", "/ws:clear"]);
+    assert_eq!(lock(&told).last(), Some(&false), "the clear was the start");
+}
+
 /// `reportTurnError`: a failed turn fires `StopFailure` with its message's class, a stopped one
 /// with `unknown`; a completed turn fires none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -6,6 +6,7 @@
 //! conversation, answered or not. A prompt put back as it was typed acknowledges nothing, so every reminder stays pending.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering;
 
@@ -28,6 +29,9 @@ pub struct Revisions {
     pub setup: Option<i64>,
     /// `pendingDeferredToolDelta`.
     pub deferred: Option<i64>,
+    /// What the `SessionStart` hooks added as an earlier conversation went on ([`super::lifecycle_hooks::goes_on`]). No header
+    /// stages it: the runtime that owes it holds it.
+    pub start: bool,
 }
 
 struct Cell(AtomicI64);
@@ -59,6 +63,7 @@ struct Cells {
     workspace: Cell,
     setup: Cell,
     deferred: Cell,
+    start: AtomicBool,
 }
 
 /// Where a run records the reminders it carried.
@@ -75,6 +80,7 @@ impl CarriedNotice {
         cells.workspace.put(revisions.workspace);
         cells.setup.put(revisions.setup);
         cells.deferred.put(revisions.deferred);
+        cells.start.store(revisions.start, Ordering::SeqCst);
     }
 
     /// The revisions carried, handed out once.
@@ -87,6 +93,7 @@ impl CarriedNotice {
             workspace: cells.workspace.take(),
             setup: cells.setup.take(),
             deferred: cells.deferred.take(),
+            start: cells.start.swap(false, Ordering::SeqCst),
         }
     }
 }

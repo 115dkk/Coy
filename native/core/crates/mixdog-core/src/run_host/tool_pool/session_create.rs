@@ -722,6 +722,10 @@ impl CreateHost for DirectoryCreate {
         let header = task_session_header(&params, &self.config.agent(), now);
         let id = self.directory.create_session(header, params).await.map_err(|e| format!("{e:?}"))?;
         self.directory.start_on_ready_route(&id).await;
+        // Before the session enters a worktree, as a new task does: a hook may bring the Project up to date that the worktree is made of.
+        if let Some(handle) = self.directory.handle(&id) {
+            self.directory.session_started(&handle, &mixdog_core_api::call::CallContext::internal("session-tool")).await;
+        }
         Ok(id.as_str().to_owned())
     }
 

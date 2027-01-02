@@ -445,7 +445,7 @@ fn run_agent_boxed(run: Run) -> Pin<Box<dyn Future<Output = Result<mixdog_agent:
 }
 
 struct DriveContext {
-    turn_context: String,
+    turn_context: super::super::lifecycle_hooks::TurnContext,
     injected: bool,
     generation: u64,
     tool_progress: Arc<dyn mixdog_core_api::domain::tool::ProgressSink>,
@@ -688,6 +688,7 @@ async fn prepare_drive(
         notice: carried_notice,
         transcripts,
         lifecycle,
+        resumes,
     } = run;
     // whileTurnDispatched and the runtime entry (`runtime-state.mjs`): the run is live from here to the end of the drive.
     let _live = super::super::turn_liveness::TurnLiveness::begin(&liveness, &thread, &header, progress.subscribe(), cancel.clone());
@@ -813,6 +814,17 @@ async fn prepare_drive(
     if let Some(transcript) = transcripts.as_ref().and_then(|files| files.turn(thread.as_str(), &header, &prior, &stored_ids)) {
         transcript.row(mixdog_services::memory::ingest_shape::with_item_id(input_body.clone(), input_item.as_str()));
     }
+    // The hooks learn that an earlier conversation goes on before they are asked about its prompt. A turn stopped meanwhile leaves
+    // the start owed.
+    let start = if resumes {
+        let rows = prior.iter().chain([&input_body]);
+        tokio::select! {
+            added = super::super::lifecycle_hooks::resumed(&*lifecycle, &thread, &header, rows) => Some(added),
+            () = cancel.cancelled() => None,
+        }
+    } else {
+        None
+    };
     // `dispatchPromptSubmit` (`turn-prepare.mjs:185-208`), after the prompt row and before the model is asked: a handler's
     // block refuses the turn (`prompt blocked by hook: <reason>`), a hook failure decides nothing, and the context the
     // handlers add joins the turn's own as the context this turn carries. The wait ends with the turn (`turn.awaitTurn`):
@@ -835,7 +847,7 @@ async fn prepare_drive(
             Value::Null,
         ));
     }
-    let turn_context = super::super::lifecycle_hooks::turn_context(own_context.as_deref(), &verdict.context);
+    let turn_context = super::super::lifecycle_hooks::TurnContext { start, own: own_context, prompt: verdict.context };
     let compaction_guard = mixdog_agent::limits::CompactionGuard::default();
     let outside = parts.outside_agents();
     let start = match parts.preflight_turn(&thread, &turn, &header, &cancel).await {

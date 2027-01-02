@@ -334,9 +334,10 @@ pub(crate) fn retell_notices(header: &Header) -> impl Iterator<Item = HeaderChan
 }
 
 /// Of the reminders a turn `carried`, those its input still tells as a compaction left it in the conversation (`kept`): a
-/// compaction takes the settings notice out of it where the prompt it has rebuilt states the settings.
+/// compaction takes the settings notice out of it where the prompt it has rebuilt states the settings. The start's hooks have run
+/// whatever is left of their words.
 pub(crate) fn still_told(carried: Revisions, kept: Option<&Value>) -> Revisions {
-    let Some(suffix) = kept.and_then(told_suffix) else { return Revisions::default() };
+    let Some(suffix) = kept.and_then(told_suffix) else { return Revisions { start: carried.start, ..Revisions::default() } };
     Revisions { settings: carried.settings.filter(|_| suffix.contains(notice::NOTICE_OPEN)), ..carried }
 }
 
@@ -369,6 +370,7 @@ pub fn told_by(message: &Value, header: &Header, mode_instructions: Option<&str>
         workspace: staged(workspace_notice(header)),
         setup: staged(setup_notice(header)),
         deferred: None,
+        start: false,
     }
 }
 
