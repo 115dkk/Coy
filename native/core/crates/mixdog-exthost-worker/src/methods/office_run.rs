@@ -104,7 +104,7 @@ impl BatchHost for Machine {
         async move {
             create_chart_pdf(&Unlaned, &font_env, &pdf.to_string_lossy(), &block, width, None).map_err(|error| error.to_string())?;
             let note: Arc<dyn WriteNote> = Arc::new(NoWriteNote);
-            let options = RenderPagesOptions { pages: Some(vec![1.0]), max_width: (width * 3.0).round(), maximum_scale: 3.0, cancel: None, write_images: true };
+            let options = RenderPagesOptions { pages: Some(vec![1.0]), max_width: (width * 3.0).round(), maximum_scale: 3.0, ..RenderPagesOptions::default() };
             let rendered = render_pdf_pages(lanes, fonts, note, &pdf, options).await.map_err(|error| error.to_string())?;
             rendered.images.first().map(|image| image.path().to_owned()).ok_or_else(|| "the chart rendered no page".to_owned())
         }

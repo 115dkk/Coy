@@ -74,6 +74,7 @@ fn render_options(params: &Value, cancel: &CancellationToken) -> RenderPagesOpti
         maximum_scale: number_or(params.get("maximumScale"), defaults.maximum_scale),
         cancel: Some(cancel.clone()),
         write_images: false,
+        ..defaults
     }
 }
 

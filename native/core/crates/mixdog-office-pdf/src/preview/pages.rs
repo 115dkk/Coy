@@ -232,7 +232,7 @@ async fn unchanged_since(preview: &DocumentPreview, pdf: &Path, before: Identity
 
 pub(super) async fn preview_pages(preview: &DocumentPreview, pdf: &Path, options: PagesOptions) -> Result<PreviewPages, PreviewError> {
     // Pages of a document opened with its password stay in memory only, like its PDF.
-    let cache_root = if in_scratch(pdf) { String::new() } else { options.cache_root.clone() };
+    let cache_root = if in_scratch(pdf) || !options.password.is_empty() { String::new() } else { options.cache_root.clone() };
     let wanted = if options.pages.is_empty() { vec![1] } else { options.pages.clone() };
     let target = pdf.to_path_buf();
     let info = job(preview.lanes.interactive_io, move |lane: &InLane<InteractiveIo>| mixdog_fsio::metadata(lane, &target).ok())
@@ -257,7 +257,7 @@ pub(super) async fn preview_pages(preview: &DocumentPreview, pdf: &Path, options
         }
     }
     if !missing.is_empty() {
-        let rendered = preview.renderer.render_pages(pdf.to_path_buf(), missing, options.max_width, options.cancel.clone()).await?;
+        let rendered = preview.renderer.render_pages(pdf.to_path_buf(), missing, options.max_width, options.password.clone(), options.cancel.clone()).await?;
         page_count = rendered.page_count;
         let images: Vec<PreviewPage> = rendered.images.into_iter().map(fresh).collect();
         let unchanged = match (&revision, identity) {

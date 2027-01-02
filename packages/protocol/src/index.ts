@@ -5925,7 +5925,7 @@ accessToken?: string,
  */
 page?: JsonValue,
 /**
- * A picture made for the phone's screen, with what the file is: `{width, height, known?}` in pixels, `known` the version the phone holds (`fitted::FitAsk`).
+ * A picture made for the phone's screen, with what the file is: `{width, height, known?, drawn?}` in pixels, `known` the version the phone holds, `drawn` for a screen that draws no SVG itself (`fitted::FitAsk`).
  */
 fit?: JsonValue, };
 

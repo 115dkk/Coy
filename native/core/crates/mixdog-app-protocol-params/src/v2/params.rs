@@ -5154,7 +5154,7 @@ pub struct ProjectFsPreviewFileParams {
     /// An HTML page as a paired phone builds it, instead of what the file is: `{known?, first?}` answers its text, `{ranges}` pieces of its file, `{assets, room}` many of the files it names (`visualize_pane::project_page`, `project_assets`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<JsonValue>,
-    /// A picture made for the phone's screen, with what the file is: `{width, height, known?}` in pixels, `known` the version the phone holds (`fitted::FitAsk`).
+    /// A picture made for the phone's screen, with what the file is: `{width, height, known?, drawn?}` in pixels, `known` the version the phone holds, `drawn` for a screen that draws no SVG itself (`fitted::FitAsk`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<JsonValue>,
 }

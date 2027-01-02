@@ -73,6 +73,8 @@ pub struct PagesRequest {
     pub pages: Vec<u64>,
     pub max_width: u32,
     pub cache_root: String,
+    /// Of a PDF that is encrypted itself.
+    pub password: String,
     pub cancel: CancellationToken,
 }
 
@@ -227,6 +229,8 @@ impl Methods {
                 pages: pages.clone(),
                 max_width,
                 cache_root: cache_root.clone(),
+                // What another document was converted to has none.
+                password: if pdf.format == "pdf" { password.clone() } else { String::new() },
                 cancel: ctx.cancel.clone(),
             })
         };

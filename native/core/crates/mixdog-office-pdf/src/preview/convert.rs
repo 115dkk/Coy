@@ -33,11 +33,11 @@ use super::{
 
 const NOT_A_PREVIEW_TYPE: &str = "This file type has no built-in document preview.";
 
-fn password_protected() -> PreviewError {
+pub(super) fn password_protected() -> PreviewError {
     PreviewError::coded("This file is password-protected and can't be previewed.", OFFICE_PREVIEW_PASSWORD_PROTECTED)
 }
 
-fn wrong_password() -> PreviewError {
+pub(super) fn wrong_password() -> PreviewError {
     PreviewError::coded("That password didn't work.", OFFICE_PREVIEW_WRONG_PASSWORD)
 }
 

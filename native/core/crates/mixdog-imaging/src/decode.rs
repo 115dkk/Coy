@@ -430,6 +430,17 @@ fn within(peak: u64, budget: u64) -> Result<(), ImagingError> {
 /// document declares. The raster retains straight alpha like the other decoders; tiny-skia renders premultiplied
 /// sRGB. Metadata uses sharp's default density (72 DPI).
 pub fn rasterize_svg(bytes: &[u8], pixel_limit: u64, fit: Option<(u32, u32)>) -> Result<Decoded, ImagingError> {
+    svg_raster(bytes, |declared_width, declared_height| match fit {
+        Some((box_width, box_height)) => Ok(crate::resize::output_size(declared_width, declared_height, box_width, box_height, true)),
+        None => {
+            check_pixels(declared_width, declared_height, pixel_limit)?;
+            Ok((declared_width, declared_height))
+        }
+    })
+}
+
+/// An SVG rasterized at the size that `sized` makes of its declared one.
+pub(crate) fn svg_raster(bytes: &[u8], sized: impl FnOnce(u32, u32) -> Result<(u32, u32), ImagingError>) -> Result<Decoded, ImagingError> {
     use resvg::{tiny_skia, usvg};
     let options = svg_options();
     let text = crate::svg_limits::document_text(bytes)?;
@@ -437,13 +448,7 @@ pub fn rasterize_svg(bytes: &[u8], pixel_limit: u64, fit: Option<(u32, u32)>) ->
     let tree = usvg::Tree::from_xmltree(&document, &options).map_err(|_| corrupt(Format::Svg, Stage::Header))?;
     let size = tree.size().to_int_size();
     let (declared_width, declared_height) = (size.width(), size.height());
-    let (width, height) = match fit {
-        Some((box_width, box_height)) => crate::resize::output_size(declared_width, declared_height, box_width, box_height, true),
-        None => {
-            check_pixels(declared_width, declared_height, pixel_limit)?;
-            (declared_width, declared_height)
-        }
-    };
+    let (width, height) = sized(declared_width, declared_height)?;
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or_else(|| ImagingError::environment("cannot allocate SVG raster"))?;
     let transform = tiny_skia::Transform::from_scale(width as f32 / declared_width as f32, height as f32 / declared_height as f32);
     resvg::render(&tree, transform, &mut pixmap.as_mut());

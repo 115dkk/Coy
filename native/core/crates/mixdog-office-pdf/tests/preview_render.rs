@@ -127,7 +127,7 @@ impl PreviewEngines for Fake {
 struct NoPages;
 
 impl PageRenderer for NoPages {
-    fn render_pages(&self, _: PathBuf, _: Vec<u64>, _: u32, _: CancellationToken) -> BoxFuture<'_, Result<RawPages, PreviewError>> {
+    fn render_pages(&self, _: PathBuf, _: Vec<u64>, _: u32, _: String, _: CancellationToken) -> BoxFuture<'_, Result<RawPages, PreviewError>> {
         Box::pin(async { Err(PreviewError::plain("no rasteriser")) })
     }
 }
@@ -182,7 +182,7 @@ struct Pixels {
 }
 
 impl PageRenderer for Pixels {
-    fn render_pages(&self, _pdf: PathBuf, pages: Vec<u64>, max_width: u32, _cancel: CancellationToken) -> BoxFuture<'_, Result<RawPages, PreviewError>> {
+    fn render_pages(&self, _: PathBuf, pages: Vec<u64>, max_width: u32, _: String, _: CancellationToken) -> BoxFuture<'_, Result<RawPages, PreviewError>> {
         Box::pin(async move {
             let mut calls = self.calls.lock().expect("calls");
             calls.push((pages.clone(), max_width));
@@ -528,4 +528,36 @@ fn a_changed_pdf_is_rasterized_again_and_older_revisions_are_pruned() {
     let root = Path::new(&p.f.cache_root).join("document-preview-pages");
     assert!(mixdog_testkit::exists(&root));
     assert_eq!(mixdog_testkit::entry_names(&root).len(), 1);
+}
+
+/// One red page of 100 x 100 points that opens with `open sesame` (RC4, 128 bits).
+const LOCKED: &str = "\
+    JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEg\
+    Pj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAxMDAgMTAwXSAvQ29udGVudHMgNCAwIFIgPj4KZW5kb2JqCjQgMCBvYmoK\
+    PDwgL0xlbmd0aCAyNCA+PgpzdHJlYW0KXoCAcWoTC7Q+EI0b1N8WPcKigpIxqpHXCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvRmlsdGVyIC9TdGFuZGFyZCAvViAyIC9SIDMg\
+    L0xlbmd0aCAxMjggL1AgLTQgL08gPDExYTA4MzQzODAzNTI4YTVjODU2YmIzMTlhNmJkZTBjYTE5MDllNDhlOGQwODUzZTZjODk0MzE2OTA3OTc5NWY+IC9VIDwwYTYwOTU2NjJkZGRm\
+    NTIxM2EzZjdkMjlhNDM4YWEwYjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwPiA+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAw\
+    MDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjAyIDAwMDAwIG4gCjAwMDAwMDAyNzYgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2\
+    IC9Sb290IDEgMCBSIC9FbmNyeXB0IDUgMCBSIC9JRCBbPDAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYjBjMGQwZTBmPiA8MDAwMTAyMDMwNDA1MDYwNzA4MDkwYTBiMGMwZDBlMGY+XSA+\
+    PgpzdGFydHhyZWYKNDgzCiUlRU9GCg==";
+
+#[test]
+fn an_encrypted_pdf_is_drawn_with_its_password_and_its_pages_reach_no_disk() {
+    use base64::Engine;
+    let f = fixture("locked", "locked.pdf", &base64::engine::general_purpose::STANDARD.decode(LOCKED).expect("base64"));
+    let tokens = mixdog_rt::testing::tokens();
+    let pages = mixdog_office_pdf::preview::RasterPages::new(tokens, Arc::default(), Arc::new(mixdog_office_base::write_note::NoWriteNote));
+    let preview = DocumentPreview::new(tokens, Arc::new(Fake::new(false, &[])), Arc::new(pages));
+    let open = |password: &str| {
+        let options = PagesOptions { max_width: 320, cache_root: f.cache_root.clone(), password: password.into(), ..PagesOptions::default() };
+        block(preview.preview_pages(&f.source, options))
+    };
+    let code = |password: &str| open(password).expect_err("no page").code().map(str::to_owned);
+    assert_eq!(code("").as_deref(), Some("OFFICE_PREVIEW_PASSWORD_PROTECTED"));
+    assert_eq!(code("sesame").as_deref(), Some("OFFICE_PREVIEW_WRONG_PASSWORD"));
+    let drawn = open("open sesame").expect("pages");
+    assert_eq!((drawn.page_count, drawn.pages[0].width, drawn.pages[0].height), (1, 200, 200));
+    assert!(!Path::new(&f.cache_root).join("document-preview-pages").exists());
+    // As another document that was opened with its password, for as long as the process lives.
+    assert_eq!(open("").expect("from memory").pages, drawn.pages);
 }

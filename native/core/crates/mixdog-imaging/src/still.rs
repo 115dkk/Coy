@@ -16,8 +16,10 @@ use crate::decode::Raster;
 use crate::decode::decode;
 use crate::decode::decode_to_fit;
 use crate::decode::png_reader;
+use crate::decode::svg_raster;
 use crate::resize::fit_inside_owned;
 use crate::resize::fit_inside_view;
+use crate::resize::output_size;
 use crate::tool_jpeg::attachment_bounds;
 
 pub(crate) use webp::encode_lossy as encode_webp;
@@ -119,6 +121,17 @@ pub fn encode_fitted(bytes: &[u8], width: u32, height: u32) -> Option<Fitted> {
     Some(Fitted { width: drawn.0, height: drawn.1, data })
 }
 
+/// The SVG in `bytes` drawn as large as it goes inside `width` x `height`, for a screen that draws none itself. `None` for any other
+/// picture.
+pub fn svg_drawn(bytes: &[u8], width: u32, height: u32) -> Option<Fitted> {
+    if Format::sniff(bytes) != Some(Format::Svg) {
+        return None;
+    }
+    let drawn = svg_raster(bytes, |own_width, own_height| Ok(output_size(own_width, own_height, width, height, false))).ok()?;
+    let data = webp::encode_lossy(&drawn.raster, DISPLAY.quality).ok()?;
+    Some(Fitted { width: drawn.width, height: drawn.height, data })
+}
+
 fn moves(bytes: &[u8]) -> bool {
     match Format::sniff(bytes) {
         Some(Format::Gif) => true,
@@ -150,5 +163,14 @@ mod tests {
         assert_eq!(crate::drawn_size(&encode_fitted(&png(40, 20), 100, 300).unwrap().data), Some((40, 20)));
         assert!(encode_fitted(b"GIF89a\x01\x00\x01\x00\x00\x00\x00;", 100, 100).is_none());
         assert!(encode_fitted(b"not a picture", 100, 100).is_none());
+    }
+
+    #[test]
+    fn a_small_svg_is_drawn_as_large_as_the_screen_and_nothing_else_is() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>"#;
+        let drawn = svg_drawn(svg, 800, 600).unwrap();
+        assert_eq!((drawn.width, drawn.height, crate::drawn_size(&drawn.data)), (800, 400, Some((800, 400))));
+        assert!(encode_fitted(svg, 800, 600).is_none());
+        assert!(svg_drawn(&png(40, 20), 800, 600).is_none());
     }
 }

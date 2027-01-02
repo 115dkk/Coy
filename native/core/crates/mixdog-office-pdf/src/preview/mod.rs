@@ -287,7 +287,15 @@ pub struct RawImage {
 
 /// `renderPages(path, { pages, maxWidth, signal })` of `documentPreviewPages`.
 pub trait PageRenderer: Send + Sync {
-    fn render_pages(&self, pdf: PathBuf, pages: Vec<u64>, max_width: u32, cancel: CancellationToken) -> BoxFuture<'_, Result<RawPages, PreviewError>>;
+    /// `password`: of a PDF that is encrypted itself.
+    fn render_pages(
+        &self,
+        pdf: PathBuf,
+        pages: Vec<u64>,
+        max_width: u32,
+        password: String,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<RawPages, PreviewError>>;
 }
 
 /// The page rasteriser of a process: [`render_pdf_pages`] with its images kept in memory. The PDF may be the user's own file,
@@ -305,18 +313,32 @@ impl RasterPages {
 }
 
 impl PageRenderer for RasterPages {
-    fn render_pages(&self, pdf: PathBuf, pages: Vec<u64>, max_width: u32, cancel: CancellationToken) -> BoxFuture<'_, Result<RawPages, PreviewError>> {
+    fn render_pages(
+        &self,
+        pdf: PathBuf,
+        pages: Vec<u64>,
+        max_width: u32,
+        password: String,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<RawPages, PreviewError>> {
         Box::pin(async move {
             let options = RenderPagesOptions {
                 pages: Some(pages.iter().map(|page| *page as f64).collect()),
                 max_width: f64::from(max_width),
                 cancel: Some(cancel.clone()),
                 write_images: false,
+                password: (!password.is_empty()).then_some(password),
                 ..RenderPagesOptions::default()
             };
-            let rendered = render_pdf_pages(self.lanes, Arc::clone(&self.registry), Arc::clone(&self.note), &pdf, options)
-                .await
-                .map_err(|error| if cancel.is_cancelled() { PreviewError::aborted() } else { PreviewError::plain(error.message) })?;
+            let rendered =
+                render_pdf_pages(self.lanes, Arc::clone(&self.registry), Arc::clone(&self.note), &pdf, options).await.map_err(|error| {
+                    match error.message.as_str() {
+                        _ if cancel.is_cancelled() => PreviewError::aborted(),
+                        "No password given" => convert::password_protected(),
+                        "Incorrect Password" => convert::wrong_password(),
+                        _ => PreviewError::plain(error.message),
+                    }
+                })?;
             let images = rendered
                 .images
                 .iter()
@@ -411,12 +433,14 @@ pub struct PagesOptions {
     pub max_width: u32,
     /// Where the page cache lives; empty keeps pages in memory only.
     pub cache_root: String,
+    /// Of a PDF that is encrypted itself: its pages stay in memory only.
+    pub password: String,
     pub cancel: CancellationToken,
 }
 
 impl Default for PagesOptions {
     fn default() -> Self {
-        Self { pages: vec![1], max_width: 1200, cache_root: String::new(), cancel: CancellationToken::new() }
+        Self { pages: vec![1], max_width: 1200, cache_root: String::new(), password: String::new(), cancel: CancellationToken::new() }
     }
 }
 

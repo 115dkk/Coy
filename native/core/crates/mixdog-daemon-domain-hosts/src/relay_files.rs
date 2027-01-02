@@ -59,7 +59,7 @@ impl mixdog_exthost::PaneFiles for WorkspacePaneFiles {
         shown: mixdog_exthost::PaneShown,
     ) -> Result<serde_json::Value, CoreError> {
         let shown = mixdog_workspace::media_lease::PaneHold { pane: shown.pane, shown: shown.shown };
-        let fit = fit.map(|fit| mixdog_workspace::fitted::FitAsk { width: fit.width, height: fit.height, known: fit.known });
+        let fit = fit.map(|fit| mixdog_workspace::fitted::FitAsk { width: fit.width, height: fit.height, known: fit.known, drawn: false });
         self.0.visualize_pane_file(req, scope_of(scope), index, fit, shown).await
     }
 
