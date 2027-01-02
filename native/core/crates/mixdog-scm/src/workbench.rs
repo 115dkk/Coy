@@ -15,6 +15,7 @@ use crate::error::ScmFailure;
 use crate::git::RunOptions;
 use crate::inspect::history;
 use crate::inspect::status::cached_git_root;
+use crate::mutate::LITERAL;
 use crate::mutate::stash_ref;
 use crate::repo::on_lane;
 
@@ -123,7 +124,7 @@ impl Scm {
         let options = RunOptions { max_output: Some(DIFF_MAX), ..RunOptions::read() };
         let patch = async |context: u64| {
             let around = format!("-U{context}");
-            let mut args = vec!["--no-optional-locks", "diff"];
+            let mut args = vec!["--no-optional-locks", LITERAL, "diff"];
             args.extend(history::DISPLAY_DIFF_ARGS);
             args.push(&around);
             args.extend(base.as_deref());

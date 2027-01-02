@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::super::diff::{Section, sections, spec};
 use super::super::fs::{CONTEXT, GitFile, GitStatus};
-use super::git::{Which, call, pattern};
+use super::git::{Which, call};
 
 pub struct Staged {
     /// The files that were staged as they are.
@@ -75,7 +75,7 @@ impl Staged {
             for paths in names.lists() {
                 ask("git/unstage", json!({ "paths": paths })).await;
             }
-            all &= ask("git/applyPatch", json!({ "path": pattern(path), "patch": patch, "reverse": false })).await;
+            all &= ask("git/applyPatch", json!({ "path": path, "patch": patch, "reverse": false })).await;
         }
         all
     }

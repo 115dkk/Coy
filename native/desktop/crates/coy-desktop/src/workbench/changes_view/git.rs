@@ -1,7 +1,7 @@
 //! What the changes and the diffs do with Git: each act as the calls of the core that it takes, and each refusal as a kind that has words of
 //! its own or is told in Git's. What the core does, tried against it on 2026-12-23:
-//! - A path is a pattern to Git, so `[id].ts` would also hit `i.ts`; `:(literal)` before it says that it is none. A list has 500 paths at most.
-//!   `git/applyPatch` knows no such word: there the signs of a pattern are escaped, or it leaves the file out and says nothing.
+//! - The core tells Git that a path is no pattern, so `[id].ts` does not hit `i.ts`. Any sign of Git's own before it (`:(exclude)`) would belong to
+//!   the name. A list has 500 paths at most.
 //! - `git/revertFile` deletes a new file for good. New files go to the bin of the system instead (`projectFs/trash`).
 //! - The core switches a branch only in a project that it has a record of, which `project/create` makes for the folder of a session. With it
 //!   comes a file in the folder (`.coy/project.id`), by which the core knows the project again (`is_marker`). Git sees a new file in it. It is
@@ -24,16 +24,6 @@ use crate::strings::{t, t_with};
 
 /// How many paths the core takes at once.
 const PATHS: usize = 500;
-
-/// The path that Git takes for this file and for no other.
-pub fn literal(path: &str) -> String {
-    format!(":(literal){path}")
-}
-
-/// The pattern that fits this path and no other, for the call that has no other way to say it.
-pub fn pattern(path: &str) -> String {
-    path.chars().flat_map(|sign| "*?[\\".contains(sign).then_some('\\').into_iter().chain([sign])).collect()
-}
 
 /// Which files an act is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +48,7 @@ impl Which {
     pub(super) fn lists(&self) -> Vec<Value> {
         match self {
             Which::All => vec![json!(["."])],
-            Which::These(paths) => paths.chunks(PATHS).map(|paths| paths.iter().map(|path| literal(path)).collect()).collect(),
+            Which::These(paths) => paths.chunks(PATHS).map(|paths| json!(paths)).collect(),
         }
     }
 }
@@ -177,7 +167,7 @@ impl Act {
             Act::Unstage(which) => which.lists().into_iter().map(|paths| call("git/unstage", json!({ "paths": paths }))).collect(),
             Act::Discard { followed, whole, new } => {
                 let back = |path: String| call("git/revertFile", json!({ "path": path, "untracked": false, "mode": "worktree" }));
-                let back: Vec<_> = if *whole { vec![back(".".to_owned())] } else { followed.iter().map(|path| back(literal(path))).collect() };
+                let back: Vec<_> = if *whole { vec![back(".".to_owned())] } else { followed.iter().cloned().map(back).collect() };
                 let trash = |path: &FilePath| {
                     let (root, rel) = match path.is_elsewhere() {
                         true => (if path.parent().is_empty() { "/" } else { path.parent() }, path.name()),
@@ -230,7 +220,7 @@ impl Act {
             Act::Revert(hash) => one("git/revertCommit", json!({ "value": hash })),
             Act::CherryPick(hash) => one("git/cherryPickCommit", json!({ "value": hash })),
             Act::Ignore(path) => one("git/ignore", json!({ "path": path, "scope": "file" })),
-            Act::Hunk { path, patch, unstage } => one("git/applyPatch", json!({ "path": pattern(path), "patch": patch, "reverse": unstage })),
+            Act::Hunk { path, patch, unstage } => one("git/applyPatch", json!({ "path": path, "patch": patch, "reverse": unstage })),
         }
     }
 
@@ -586,12 +576,16 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
 
 /// Stages all that has changed, but not the core's marker, wherever in the repository there is one: only when Git follows it already.
 async fn stage_all(client: &Client, cwd: &Value) -> Result<Value, Refusal> {
-    call(client, "git/stage", json!({ "cwd": cwd, "paths": [".", ":(exclude,top,glob)**/.coy/project.id"] })).await?;
-    let status: GitStatus = serde_json::from_value(call(client, "git/status", json!({ "cwd": cwd })).await?).unwrap_or_default();
-    // One that Git does not follow is not in the list.
-    let followed = Which::unstaged(status.files.iter().filter(|file| is_marker(&file.path) && file.is_unstaged()));
-    for paths in followed.lists() {
-        call(client, "git/stage", json!({ "cwd": cwd, "paths": paths })).await?;
+    let markers = async || {
+        let status: GitStatus = serde_json::from_value(call(client, "git/status", json!({ "cwd": cwd, "skipLineStats": true })).await?).unwrap_or_default();
+        Ok::<_, Refusal>(status.files.into_iter().filter(|file| file.index == "A" && is_marker(&file.path)).map(|file| file.path).collect::<Vec<_>>())
+    };
+    // One that the person has staged by hand is theirs.
+    let before = markers().await?;
+    call(client, "git/stage", json!({ "cwd": cwd, "paths": ["."] })).await?;
+    let new = markers().await?.into_iter().filter(|path| !before.contains(path)).collect();
+    for paths in Which::These(new).lists() {
+        call(client, "git/unstage", json!({ "cwd": cwd, "paths": paths })).await?;
     }
     Ok(Value::Null)
 }
@@ -662,10 +656,9 @@ mod tests {
     #[test]
     fn a_name_with_brackets_is_no_pattern() {
         let act = Act::Stage(Which::These(vec!["app/[id]/page.tsx".into()]));
-        assert_eq!(steps(act), [("git/stage", json!({ "paths": [":(literal)app/[id]/page.tsx"] }))]);
+        assert_eq!(steps(act), [("git/stage", json!({ "paths": ["app/[id]/page.tsx"] }))]);
         let act = Act::Hunk { path: "app/[id]/page.tsx".into(), patch: "x".into(), unstage: false };
-        assert_eq!(steps(act), [("git/applyPatch", json!({ "path": "app/\\[id]/page.tsx", "patch": "x", "reverse": false }))]);
-        assert_eq!((pattern("새 파일.md"), pattern(r"a*?\b")), ("새 파일.md".to_owned(), r"a\*\?\\b".to_owned()));
+        assert_eq!(steps(act), [("git/applyPatch", json!({ "path": "app/[id]/page.tsx", "patch": "x", "reverse": false }))]);
         assert_eq!(steps(Act::Unstage(Which::All)), [("git/unstage", json!({ "paths": ["."] }))]);
     }
 
@@ -698,7 +691,7 @@ mod tests {
         assert_eq!(
             steps(act),
             [
-                ("git/revertFile", json!({ "path": ":(literal)a.rs", "untracked": false, "mode": "worktree" })),
+                ("git/revertFile", json!({ "path": "a.rs", "untracked": false, "mode": "worktree" })),
                 ("projectFs/trash", json!({ "root": "/w/demo", "rel": "새 파일.md" })),
                 ("projectFs/trash", json!({ "root": "/w", "rel": "above.txt" })),
             ]
@@ -898,19 +891,26 @@ mod tests {
         let (calls, _) = played(all(), |_, _| Ok(changed(&["a", "b"]))).await;
         assert_eq!(changes(calls), done(&[back(".")]));
         let (calls, _) = played(all(), |_, _| Ok(changed(&["a", "b", "later"]))).await;
-        assert_eq!(changes(calls), done(&[back(":(literal)a"), back(":(literal)b")]));
+        assert_eq!(changes(calls), done(&[back("a"), back("b")]));
     }
 
     #[tokio::test]
     async fn a_commit_of_everything_leaves_the_marker_of_the_core_out() {
         let commit = || Act::Commit { message: "x".into(), all: true, push: false };
-        let all = ("git/stage", json!({ "paths": [".", ":(exclude,top,glob)**/.coy/project.id"] }));
+        let all = ("git/stage", json!({ "paths": ["."] }));
+        let out = ("git/unstage", json!({ "paths": ["sub/.coy/project.id"] }));
         let made = ("git/commit", json!({ "message": "x" }));
-        let marker = |index: &str| json!({ "files": [{ "path": ".coy/project.id", "index": index, "worktree": "M", "untracked": index == "?" }] });
-        let (calls, _) = played(commit(), |_, _| Ok(marker("?"))).await;
-        assert_eq!(changes(calls), done(&[all.clone(), made.clone()]));
-        let (calls, _) = played(commit(), |_, _| Ok(marker(" "))).await;
-        assert_eq!(changes(calls), done(&[all, ("git/stage", json!({ "paths": [":(literal).coy/project.id"] })), made]), "Git follows it");
+        let marker = |index: &str| json!({ "files": [{ "path": "sub/.coy/project.id", "index": index, "worktree": " ", "untracked": index == "?" }] });
+        for (before, after, left_out) in [("?", "A", true), ("A", "A", false), (" ", "M", false), ("?", "?", false)] {
+            let all_is_staged = std::cell::Cell::new(false);
+            let (calls, _) = played(commit(), |method, _| {
+                all_is_staged.set(all_is_staged.get() || method == "git/stage");
+                Ok(marker(if all_is_staged.get() { after } else { before }))
+            })
+            .await;
+            let steps: Vec<_> = [Some(&all), left_out.then_some(&out), Some(&made)].into_iter().flatten().cloned().collect();
+            assert_eq!(changes(calls), done(&steps), "{before} and then {after}");
+        }
     }
 
     /// A repository on `main` with `whole` staged as it is and `some` staged in part, whose first stash is the one that is made here.
@@ -943,8 +943,8 @@ mod tests {
                 ("git/stash", json!({ "message": "" })),
                 ("project/selectProjectBranch", json!({ "input": input })),
                 ("git/stashPop", json!({})),
-                ("git/stage", json!({ "paths": [":(literal)whole"] })),
-                ("git/unstage", json!({ "paths": [":(literal)some"] })),
+                ("git/stage", json!({ "paths": ["whole"] })),
+                ("git/unstage", json!({ "paths": ["some"] })),
                 ("git/applyPatch", json!({ "path": "some", "patch": patch, "reverse": false })),
             ])
         };

@@ -184,6 +184,42 @@ async fn a_diff_has_as_many_lines_around_it_as_are_asked_for() {
     assert_eq!((new["diff"].as_str().unwrap().contains("+one"), &new["fullContext"]), (true, &json!(true)));
 }
 
+/// The desktop and the phone send the names as Git tells them, without a sign of their own. Where that changes, nothing can be staged any more.
+#[tokio::test]
+async fn a_name_is_taken_as_it_is_and_from_the_top_of_the_repository() {
+    let desk = Desk::new();
+    // As a pattern the first one means the second.
+    let (odd, like) = ("app/[id].txt", "app/i.txt");
+    let all = |text: &str| [odd, like].map(|name| desk.write(name, text));
+    all("one\n");
+    git(&desk.repo, &["add", "."]);
+    git(&desk.repo, &["commit", "-qm", "second"]);
+    all("two\n");
+    let below = desk.repo.join("app");
+    let ask = |method: &'static str, params: Value| desk.ask_in(&below, method, params);
+    let staged = || git(&desk.repo, &["diff", "--cached", "--name-only"]);
+    let alone = |patch: &str| patch.contains("[id].txt") && !patch.contains("i.txt b");
+
+    let patch = ask("git/diff", json!({ "path": odd, "worktreeOnly": true, "context": 3 })).await.unwrap()["diff"].as_str().unwrap().to_owned();
+    assert!(alone(&patch), "{patch}");
+    ask("git/stage", json!({ "paths": [odd] })).await.unwrap();
+    assert_eq!(staged(), odd);
+    ask("git/unstage", json!({ "paths": [odd] })).await.unwrap();
+    assert_eq!(staged(), "");
+    ask("git/applyPatch", json!({ "path": odd, "patch": patch })).await.unwrap();
+    assert_eq!(staged(), odd);
+    ask("git/stage", json!({ "paths": ["."] })).await.unwrap();
+    assert_eq!(staged(), format!("{odd}\n{like}"));
+    ask("git/commit", json!({ "message": "third" })).await.unwrap();
+    let head = git(&desk.repo, &["rev-parse", "HEAD"]);
+    let of_commit = async |path: &str| ask("git/showDiff", json!({ "hash": head, "path": path })).await.unwrap().as_str().unwrap().to_owned();
+    assert!(alone(&of_commit(odd).await));
+    assert!(of_commit(".").await.contains("i.txt b"), "all of it");
+    all("three\n");
+    ask("git/revertFile", json!({ "path": odd, "untracked": false, "mode": "worktree" })).await.unwrap();
+    assert_eq!(git(&desk.repo, &["diff", "--name-only"]), like);
+}
+
 #[tokio::test]
 async fn what_does_nothing_is_not_a_success() {
     let desk = Desk::new();
