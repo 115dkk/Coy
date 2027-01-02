@@ -1,5 +1,5 @@
 //! How the document is drawn: the band with the file's name and what can be done, a line for what a person has to know, and the text, the
-//! page, the picture or the comparison below it.
+//! page, the picture, the pages or the comparison below it.
 
 use std::borrow::Cow;
 
@@ -9,7 +9,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex};
 
 use super::*;
-use crate::fonts::{CodeText, Fonts};
+use crate::fonts::{self, CodeText, Fonts};
 use crate::transcript::markdown_text;
 use crate::widgets::{self, Look, fact};
 use crate::workbench::diff::{AsCode, TWO, viewer};
@@ -61,11 +61,22 @@ impl FileDocument {
                 cx.notify();
             }));
         }
+        if let Some(pages) = self.shown_pages().filter(|pages| pages.read(cx).is_large()) {
+            let whole = pages.read(cx).whole;
+            let (id, icon, label) = if whole { ("width", IconName::Maximize, "Fit to width") } else { ("fit", IconName::Minimize, "Fit to the pane") };
+            buttons.push(button(id, Icon::new(icon), t(cx, label), false, |this, _, cx| {
+                if let Some(pages) = this.shown_pages() {
+                    pages.update(cx, |pages, cx| pages.turn(cx));
+                }
+            }));
+        }
         // The other way to look at it.
         let other = match self.face {
             Face::Text if self.sheet.is_some() && language::is_markdown(name) => Some((Icon::new(IconName::BookOpen), "Show as a page", Face::Page)),
             Face::Text if self.picture.is_some() => Some((Icon::new(Lucide::Image), "Show as a picture", Face::Picture)),
+            Face::Text if self.pages.is_some() => Some((Icon::new(IconName::BookOpen), "Show as a page", Face::Pages)),
             Face::Picture if picture::is_drawn(name) => Some((Icon::new(Lucide::FileCode), "Show the text", Face::Text)),
+            Face::Pages if pages::is_text(name) => Some((Icon::new(Lucide::FileCode), "Show the text", Face::Text)),
             Face::Page | Face::Difference => Some((Icon::new(Lucide::FileCode), "Show the text", Face::Text)),
             _ => None,
         };
@@ -89,7 +100,9 @@ impl FileDocument {
             .child(h_flex().flex_1().min_w_0().children(parent).child(name))
             .children(
                 self.about(cx)
-                    .map(|about| widgets::facts_at_end(about.into_iter().map(fact)).flex_none().px(px(8.)).text_size(app.font_meta).text_color(app.text_muted)),
+                    .map(|about| widgets::facts_at_end(about.into_iter().map(fact)).flex_none().px(px(8.)).text_size(app.font_meta).text_color(app.text_muted))
+                    // The number of the page counts while one scrolls.
+                    .map(|about| about.font_features(fonts::figures())),
             )
             .children(buttons)
     }
@@ -98,6 +111,9 @@ impl FileDocument {
     fn about(&self, cx: &App) -> Option<Vec<String>> {
         if self.face == Face::Picture {
             return self.picture.as_ref()?.read(cx).about().map(Vec::from);
+        }
+        if let Some(pages) = self.shown_pages() {
+            return pages.read(cx).about().map(|about| vec![about]);
         }
         if self.saves_slowly {
             return Some(vec![format!("{}…", t(cx, "Saving"))]);
@@ -119,7 +135,7 @@ impl FileDocument {
 
     /// What a person has to know or to decide.
     fn bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let sheet = self.sheet.as_ref().filter(|_| self.face != Face::Picture)?;
+        let sheet = self.sheet.as_ref().filter(|_| !matches!(self.face, Face::Picture | Face::Pages))?;
         let button = |id: &'static str, label: &str, act: Act| {
             let button = widgets::button(id, t(cx, label), Look::Plain, true, app);
             // The button goes away with what it was for, and the keys belong to the document again. A question gives them back to it, too.
@@ -306,6 +322,7 @@ impl Render for FileDocument {
         let says = |words| side::says(words, None, &app).px(px(18.)).into_any_element();
         let body = match (self.face, &self.shows) {
             (Face::Picture, _) => self.picture.clone().map(IntoElement::into_any_element),
+            (Face::Pages, _) => self.shown_pages().map(IntoElement::into_any_element),
             (_, Shows::Binary) => Some(says(t(cx, "Binary file — in-app editing is unavailable."))),
             (_, Shows::TooLarge) => Some(says(t(cx, "File exceeds the 10 MB in-app viewing cap."))),
             (_, Shows::Failed(trouble)) => Some(says(trouble.words(cx))),

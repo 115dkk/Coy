@@ -1,4 +1,5 @@
-//! A file as a document: its text in the Kit's code editor, a Markdown file also as a page, a picture as a picture.
+//! A file as a document: its text in the Kit's code editor, a Markdown file also as a page, a picture as a picture, and a document of Word, Excel
+//! or PowerPoint or a PDF as its pages.
 //!
 //! The agent writes files all the time, so a file that changes on the disk is the normal case. A document without changes of its own goes
 //! along, and whoever reads stays at the line where they are. One with changes says so and leaves it to the person which one holds.
@@ -37,12 +38,14 @@ mod face;
 mod find;
 mod habits;
 mod language;
+mod pages;
 pub(super) mod picture;
 mod place;
 mod text;
 
 use find::{FindBar, FindEvent, GoTo};
 use habits::Habits;
+use pages::{NoPages, Pages};
 use picture::Picture;
 use place::Place;
 use text::{Heard, Mine, Paper, Step, heard};
@@ -81,6 +84,8 @@ enum Face {
     /// Markdown as a page.
     Page,
     Picture,
+    /// A document as its pages.
+    Pages,
     /// What the disk says beside what the person has changed.
     Difference,
 }
@@ -202,6 +207,7 @@ struct FileDocument {
     face: Face,
     sheet: Option<Sheet>,
     picture: Option<Entity<Picture>>,
+    pages: Option<(Entity<Pages>, Subscription)>,
     page: Option<Entity<TextViewState>>,
     /// The pictures of the page, by their addresses; `None` while one is on its way.
     pictures: HashMap<SharedString, Option<Drawing>>,
@@ -239,11 +245,26 @@ impl FileDocument {
     fn new(folder: Folder, path: FilePath, at: Option<Spot>, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> FileDocument {
         let focus = cx.focus_handle();
         let _focused = cx.on_focus(&focus, window, |this, window, cx| this.pass_focus(window, cx));
-        let is_picture = picture::is_picture(path.name());
+        let (is_picture, has_pages) = (picture::is_picture(path.name()), pages::has_pages(path.name()));
         FileDocument {
             // Who comes for a line wants the text, also of a picture that is one.
-            face: if is_picture && at.is_none() { Face::Picture } else { Face::Text },
+            face: match () {
+                _ if is_picture && at.is_none() => Face::Picture,
+                _ if has_pages && (at.is_none() || !pages::is_text(path.name())) => Face::Pages,
+                _ => Face::Text,
+            },
             picture: is_picture.then(|| cx.new(|_| Picture::new())),
+            pages: has_pages.then(|| {
+                let pages = cx.new(|cx| Pages::new(window, cx));
+                // An older core makes none, and the file is what it was without them.
+                let hears = cx.subscribe_in(&pages, window, |this, _, _: &NoPages, window, cx| {
+                    if let Some((pages, _)) = this.pages.take() {
+                        pages.update(cx, |pages, cx| pages.let_go(window, cx));
+                    }
+                    this.turn_to(Face::Text, window, cx);
+                });
+                (pages, hears)
+            }),
             folder,
             path,
             core,
@@ -290,6 +311,9 @@ impl FileDocument {
         if let Some(picture) = self.picture.clone().filter(|_| self.face == Face::Picture) {
             return picture.update(cx, |picture, cx| picture.read(&disk, &self.path, window, cx));
         }
+        if let Some(pages) = self.shown_pages() {
+            return pages.update(cx, |pages, cx| pages.read(disk, &self.path, cx));
+        }
         if self.saving.is_some() {
             self.read_after = true;
             return;
@@ -325,7 +349,9 @@ impl FileDocument {
     /// The disk says that something changed. A read that is under way goes on to its end, and another follows it: if each change began a new one,
     /// a file that is written all the time, like a log, would be shown as it was at the beginning.
     fn read_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reading.is_some() {
+        if let Some(pages) = self.shown_pages() {
+            pages.update(cx, |pages, cx| pages.changed(cx));
+        } else if self.reading.is_some() {
             self.read_after = true;
         } else {
             self.read(window, cx);
@@ -735,7 +761,7 @@ impl FileDocument {
                 self.page = Some(cx.new(|cx| TextViewState::markdown(&text, cx)));
             }
             // It was not read while the other was looked at.
-            Face::Picture => self.read(window, cx),
+            Face::Picture | Face::Pages => self.read(window, cx),
             Face::Text if self.sheet.is_none() => self.read(window, cx),
             _ => {}
         }
@@ -805,8 +831,25 @@ impl FileDocument {
         cx.notify();
     }
 
+    /// The pages, while they are what is looked at.
+    fn shown_pages(&self) -> Option<Entity<Pages>> {
+        self.pages.as_ref().filter(|_| self.face == Face::Pages).map(|(pages, _)| pages.clone())
+    }
+
+    /// Whether there is a text to turn to. Most pictures and documents have none.
+    fn has_text(&self) -> bool {
+        match self.face {
+            Face::Picture => picture::is_drawn(self.path.name()),
+            Face::Pages => pages::is_text(self.path.name()),
+            _ => true,
+        }
+    }
+
     /// The frame gives the keys to the document, and the document to what is in it.
     fn pass_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pages) = self.shown_pages() {
+            return pages.update(cx, |pages, cx| pages.take_keys(window, cx));
+        }
         if let Some(sheet) = self.sheet.as_ref().filter(|_| self.face == Face::Text) {
             sheet.editor.update(cx, |editor, cx| editor.focus(window, cx));
         }
@@ -836,6 +879,9 @@ impl FileDocument {
     }
 
     fn find(&mut self, replaces: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_text() {
+            return;
+        }
         if self.face != Face::Text {
             self.show(Face::Text, window, cx);
         }
@@ -855,6 +901,9 @@ impl FileDocument {
     }
 
     fn ask_for_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_text() {
+            return;
+        }
         if self.face != Face::Text {
             self.show(Face::Text, window, cx);
         }
@@ -1037,6 +1086,9 @@ impl Document for FileDocument {
         if let Some(picture) = &self.picture {
             picture.update(cx, |picture, cx| picture.let_go(window, cx));
         }
+        if let Some((pages, _)) = &self.pages {
+            pages.update(cx, |pages, cx| pages.let_go(window, cx));
+        }
         self.let_pictures_go(window, cx);
     }
 
@@ -1058,6 +1110,9 @@ impl Document for FileDocument {
 
     fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core;
+        if let Some((pages, _)) = &self.pages {
+            pages.update(cx, |pages, cx| pages.cut_off(cx));
+        }
         if self.watch.is_some() {
             self.read(window, cx);
         }
@@ -1066,7 +1121,7 @@ impl Document for FileDocument {
 
     fn reopened(&mut self, at: Option<Spot>, window: &mut Window, cx: &mut Context<Self>) {
         self.at = at;
-        if self.at.is_some() && self.face != Face::Text {
+        if self.at.is_some() && self.face != Face::Text && self.has_text() {
             let focused = self.focus.contains_focused(window, cx);
             self.face = Face::Text;
             (self.page, self.difference) = (None, None);
