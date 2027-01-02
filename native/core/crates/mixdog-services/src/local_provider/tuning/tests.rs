@@ -284,7 +284,7 @@ async fn the_winner_reaches_a_waiting_request_and_a_cancelled_rerun_preserves_it
     assert_eq!(job["candidate"], "ubatch-2048");
     assert_eq!((job["done"].as_u64(), job["total"].as_u64()), (Some(1), Some(4)));
     // One of four trials, and the whole text of the second is read.
-    while p.installs.status().pop().unwrap()["percent"] != 37 {
+    while p.installs.status().pop().unwrap()["percent"].as_f64() != Some(37.0) {
         tokio::task::yield_now().await;
     }
     let request = {
